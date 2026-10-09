@@ -256,9 +256,10 @@ extension CloudModelClient {
 
     /// GET `<base>/models`. Surfaces the real failure reason for the settings UI.
     func fetchOpenAICompatibleModelsThrowing(baseURL: String, apiKey: String? = nil) async throws -> [String] {
-        guard let url = OpenAICompatibleURL.models(from: baseURL) else {
+        guard let configured = OpenAICompatibleURL.models(from: baseURL) else {
             throw OpenAICompatibleCheckError.invalidURL
         }
+        let url = await EndpointValidator.connectionTarget(for: configured)
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -325,9 +326,10 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        guard let url = OpenAICompatibleURL.chatCompletions(from: baseURL) else {
+        guard let configured = OpenAICompatibleURL.chatCompletions(from: baseURL) else {
             throw ModelError.invalidURL
         }
+        let url = await EndpointValidator.connectionTarget(for: configured)
 
         let messages = Self.buildCustomEndpointMessages(
             prompt: prompt,
@@ -384,9 +386,10 @@ extension CloudModelClient {
         systemPrompt: String = "",
         tools: [[String: Any]] = []
     ) async throws -> String {
-        guard let url = OpenAICompatibleURL.chatCompletions(from: baseURL) else {
+        guard let configured = OpenAICompatibleURL.chatCompletions(from: baseURL) else {
             throw ModelError.invalidURL
         }
+        let url = await EndpointValidator.connectionTarget(for: configured)
 
         let messages = Self.buildCustomEndpointMessages(
             prompt: prompt,

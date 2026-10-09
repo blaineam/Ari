@@ -2309,6 +2309,9 @@ struct APISettingsViewMacOS: View {
                         .foregroundColor(.red)
                 }
             }
+            if !availableOllamaModels.isEmpty || ollamaCheckSucceeded {
+                ThisMacLoopbackNote(urlString: ollamaURL)
+            }
 
             Button(action: {
                 if let url = URL(string: "https://ollama.ai") {
@@ -2424,6 +2427,9 @@ struct APISettingsViewMacOS: View {
                         .font(.caption)
                         .foregroundColor(.red)
                 }
+            }
+            if !availableDrawThingsModels.isEmpty || drawThingsCheckSucceeded {
+                ThisMacLoopbackNote(urlString: drawThingsURL)
             }
 
             Button(action: {

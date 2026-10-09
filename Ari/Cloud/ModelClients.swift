@@ -1846,7 +1846,7 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+        guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/chat") else {
             throw ModelError.invalidURL
         }
@@ -1918,7 +1918,7 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+        guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/chat") else {
             throw ModelError.invalidURL
         }
@@ -2046,7 +2046,7 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+        guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/generate") else {
             throw ModelError.invalidURL
         }
@@ -2155,7 +2155,7 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+        guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/generate") else {
             throw ModelError.invalidURL
         }
@@ -2213,7 +2213,7 @@ extension CloudModelClient {
     /// validation buttons so the user can tell connection failures
     /// apart from a server that simply has no models pulled.
     func fetchOllamaModelsThrowing(baseURL: String) async throws -> [String] {
-        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+        guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/tags") else {
             throw OllamaCheckError.invalidURL
         }

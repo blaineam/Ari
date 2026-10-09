@@ -284,7 +284,7 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
     /// when the server runs with `--model-browser`, a metadata override with the
     /// real model names — that override is the authoritative catalog.
     func fetchCatalog() async throws -> DrawThingsCatalog {
-        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
+        guard let validated = await EndpointValidator.connectionURL(baseURL) else {
             UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
             throw DrawThingsError.invalidServerURL
         }
@@ -326,7 +326,7 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
     /// Asks the server which of these files it has. Useful when `Echo` can't
     /// enumerate the models folder but the files are actually there.
     func filesExist(_ files: [String]) async throws -> [String: Bool] {
-        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
+        guard let validated = await EndpointValidator.connectionURL(baseURL) else {
             throw DrawThingsError.invalidServerURL
         }
         var request = FileListRequest()
@@ -380,7 +380,7 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
         _ request: DrawThingsGenerationRequest,
         continuation: AsyncThrowingStream<DrawThingsEvent, Error>.Continuation
     ) async throws {
-        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
+        guard let validated = await EndpointValidator.connectionURL(baseURL) else {
             throw DrawThingsError.invalidServerURL
         }
 

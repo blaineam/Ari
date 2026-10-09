@@ -115,6 +115,9 @@ struct CustomEndpointsSettingsView: View {
                 Label(ok, systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundColor(.green)
+                if let root = OpenAICompatibleURL.apiRoot(from: endpoint.wrappedValue.baseURL) {
+                    ThisMacLoopbackNote(urlString: root.absoluteString)
+                }
             } else if let err = failures[id] {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)

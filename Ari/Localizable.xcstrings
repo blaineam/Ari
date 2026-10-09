@@ -15461,6 +15461,58 @@
         }
       }
     },
+    "Connected (this Mac, via localhost)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden (dieser Mac, über localhost)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (este Mac, mediante localhost)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté (ce Mac, via localhost)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso (questo Mac, tramite localhost)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み（このMac、localhost経由）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨(이 Mac, localhost 경유)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (este Mac, via localhost)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接（此 Mac，通过 localhost）"
+          }
+        }
+      }
+    },
     "Connected - %lld models available": {
       "localizations": {
         "zh-Hans": {
@@ -50963,6 +51015,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questi comandi vengono eseguiti senza chiedere conferma. Fai clic su ✕ per rimuoverli."
+          }
+        }
+      }
+    },
+    "This address is this Mac's own (for example its Tailscale name), which a Mac can't connect to itself. Ari connects to 127.0.0.1 on the same port instead; the saved address is unchanged so your other devices keep using it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Adresse gehört diesem Mac (zum Beispiel sein Tailscale-Name), und ein Mac kann sich nicht mit sich selbst darüber verbinden. Ari verbindet sich stattdessen mit 127.0.0.1 am selben Port; die gespeicherte Adresse bleibt unverändert, damit deine anderen Geräte sie weiter verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta dirección es la de este Mac (por ejemplo, su nombre de Tailscale), y un Mac no puede conectarse a sí mismo a través de ella. Ari se conecta a 127.0.0.1 en el mismo puerto; la dirección guardada no cambia, así que tus otros dispositivos la siguen usando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette adresse est celle de ce Mac (par exemple son nom Tailscale), et un Mac ne peut pas s’y connecter à lui-même. Ari se connecte plutôt à 127.0.0.1 sur le même port ; l’adresse enregistrée ne change pas, vos autres appareils continuent donc de l’utiliser."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo indirizzo è quello di questo Mac (ad esempio il suo nome Tailscale), e un Mac non può collegarsi a sé stesso tramite esso. Ari si collega invece a 127.0.0.1 sulla stessa porta; l’indirizzo salvato non cambia, così gli altri dispositivi continuano a usarlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドレスはこのMac自身のもの（Tailscale名など）で、Macは自分自身にこのアドレスで接続できません。代わりにAriは同じポートの127.0.0.1に接続します。保存されたアドレスは変わらないため、他のデバイスは引き続きそれを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 주소는 이 Mac 자신의 주소(예: Tailscale 이름)이며, Mac은 이 주소로 자기 자신에게 연결할 수 없습니다. 대신 Ari는 같은 포트의 127.0.0.1에 연결합니다. 저장된 주소는 바뀌지 않으므로 다른 기기는 계속 이 주소를 사용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este endereço é do próprio Mac (por exemplo, o nome no Tailscale), e um Mac não consegue se conectar a si mesmo por ele. O Ari se conecta a 127.0.0.1 na mesma porta; o endereço salvo não muda, então seus outros dispositivos continuam usando-o."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此地址是这台 Mac 自己的地址（例如其 Tailscale 名称），而 Mac 无法通过它连接到自身。Ari 会改为连接同一端口上的 127.0.0.1；已保存的地址不变，因此你的其他设备仍可继续使用。"
           }
         }
       }

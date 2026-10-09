@@ -100,6 +100,14 @@ Ari Changelog
   the background now, the denoiser is loaded once per clip instead of once per
   frame, and unpacking a downloaded model no longer blocks the interface
   either. "Process video…" benefits the same way.
+* Draw Things, Ollama and custom endpoints on the Mac that runs them. A Mac
+  can't connect to its own Tailscale address, so a server URL like
+  http://my-mac.tailnet.ts.net:7888 — the one your iPhone needs — failed on
+  the Mac hosting the server. Ari on the Mac now notices when an endpoint's
+  host is the Mac itself (its tailnet name or address, a LAN address, or its
+  .local name) and connects to 127.0.0.1 on the same port instead; the status
+  row says "Connected (this Mac, via localhost)". The saved URL doesn't change,
+  so your other devices keep using it. HTTPS addresses are left alone.
 
 7.0.3
 --------------------

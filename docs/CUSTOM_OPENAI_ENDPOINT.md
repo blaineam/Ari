@@ -64,6 +64,19 @@ primitive. Anything off your network must be `https://`.
 Case, a trailing dot (`nas.local.`), IPv6 brackets (`[::1]`) and an IPv6 zone id
 (`fe80::1%en0`) are all normalized before the check.
 
+### This Mac's own address (macOS)
+
+A Mac can't connect to its own Tailscale Serve address (its MagicDNS name or
+its 100.x / `fd7a:` IP). So before connecting to a Draw Things, Ollama or custom
+endpoint, Ari on macOS checks whether the host is this Mac — one of its
+interface addresses (getifaddrs), a name that resolves to one, its hostname /
+`.local` name, or the MagicDNS name its tailnet address reverse-resolves to —
+and if so connects to `127.0.0.1` on the same port. Only the connection target
+changes; the saved URL (which syncs to the iPhone) stays as typed. HTTPS URLs
+are never rewritten, since that would change SNI and certificate checks.
+Verdicts are cached and dropped on every network path change. Code:
+`Ari/Cloud/SelfHostLoopback.swift` (`EndpointValidator.connectionURL`).
+
 ## Fortress Mode
 
 Fortress Mode blocks providers that send data to third parties. This provider is
