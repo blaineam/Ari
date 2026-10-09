@@ -183,7 +183,14 @@ struct ModelImportControl: View {
             Button {
                 picking = true
             } label: {
-                Label("Import Model…", systemImage: "square.and.arrow.down.on.square")
+                // Built like the "Download from Custom URL" row beside it, so
+                // the two share one icon column and one text edge.
+                HStack {
+                    Image(systemName: "square.and.arrow.down")
+                        .frame(width: 22)
+                    Text("Import Model…")
+                    Spacer()
+                }
             }
             .disabled(center.isImporting)
             .accessibilityIdentifier("importModelButton")
@@ -442,10 +449,12 @@ struct PictureModelRow: View {
                 } else {
                     checkpoint.isReferenced ? Text("Referenced") : Text("Copied")
                 }
-                if let unsupported, !missing {
-                    Text("·")
-                    Text(unsupported)
-                }
+            }
+            if let unsupported, !missing {
+                // Its own line: squeezed into the row above it wrapped into a
+                // narrow column beside the size.
+                Text(unsupported)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if missing {
                 Label {
@@ -509,21 +518,62 @@ struct PictureModelRow: View {
 /// as On-Device Pictures, so a checkpoint imported from here is visible here.
 struct PictureModelsList: View {
 
+    /// The Mac's Local Models page draws every row as a rounded card;
+    /// inside an iOS List the rows are the list's own.
+    var cards: Bool = false
+
     @ObservedObject private var diffusion = LocalDiffusion.shared
 
     var body: some View {
         let _ = diffusion.revision
         let models = diffusion.listedModels().filter { $0.isImported || diffusion.isInstalled($0) }
         if !models.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: cards ? 12 : 8) {
                 Text("Picture Models")
                     .font(.headline)
                     .padding(.top, 8)
                 ForEach(models) { model in
+                    if cards {
+                        PictureModelRow(model: model)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.1)))
+                    } else {
+                        PictureModelRow(model: model)
+                        Divider()
+                    }
+                }
+                if cards {
+                    PictureModelPicker()
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.1)))
+                } else {
+                    PictureModelPicker()
+                }
+            }
+        }
+    }
+}
+
+/// The picture models as a List section of their own (iOS Local Models).
+struct PictureModelsSection: View {
+
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+
+    var body: some View {
+        let _ = diffusion.revision
+        let models = diffusion.listedModels().filter { $0.isImported || diffusion.isInstalled($0) }
+        if !models.isEmpty {
+            Section {
+                ForEach(models) { model in
                     PictureModelRow(model: model)
-                    Divider()
                 }
                 PictureModelPicker()
+            } header: {
+                Text("Picture Models")
             }
         }
     }
@@ -793,6 +843,175 @@ struct PictureModelBrowserView: View {
         switch entry.kind {
         case .coreML: diffusion.cancelDownload(LocalDiffusionCatalog.model(from: entry))
         case .checkpoint: diffusion.cancelDownload(id: entry.id)
+        }
+    }
+}
+
+// MARK: - Picture settings for one conversation
+
+/// The settings this conversation's pictures are made with, each showing its
+/// effective value and where it comes from — this conversation, the model's
+/// own settings, or the model type's default — with a way back to the
+/// model's value. Changes are kept with the conversation and sync with it.
+struct ConversationPictureSettingsView: View {
+
+    @State var conversation: Conversation
+    var onChange: (Conversation) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+
+    private var overrides: PictureOverrides { conversation.pictureOverrides ?? PictureOverrides() }
+
+    private func update(_ change: (inout PictureOverrides) -> Void) {
+        var value = overrides
+        change(&value)
+        conversation.pictureOverrides = value.isEmpty ? nil : value
+        onChange(conversation)
+    }
+
+    var body: some View {
+        let model = diffusion.pictureModel(for: conversation)
+        NavigationStack {
+            Form {
+                if let model {
+                    let resolved = PictureSettingsResolution.effective(for: model, conversation: conversation.pictureOverrides)
+                    let fields = Set(PictureSettingsResolution.fields(for: model))
+                    Section {
+                        Text(model.displayName)
+                            .font(.headline)
+                    } footer: {
+                        Text("Settings here apply to this conversation only, over the model's own settings.")
+                    }
+                    Section {
+                        if fields.contains(.size) {
+                            field(.size, resolved.sources) {
+                                Picker("Size", selection: Binding(
+                                    get: { resolved.settings.size },
+                                    set: { value in update { $0.size = value } }
+                                )) {
+                                    ForEach(CheckpointGenerationSettings.sizes, id: \.self) { value in
+                                        Text(verbatim: "\(value) × \(value)").tag(value)
+                                    }
+                                }
+                            } reset: { update { $0.size = nil } }
+                        }
+                        field(.steps, resolved.sources) {
+                            Stepper(value: Binding(
+                                get: { resolved.settings.steps },
+                                set: { value in update { $0.steps = value } }
+                            ), in: CheckpointGenerationSettings.stepRange) {
+                                Text("Steps: \(resolved.settings.steps)")
+                            }
+                        } reset: { update { $0.steps = nil } }
+                        field(.guidance, resolved.sources) {
+                            Stepper(value: Binding(
+                                get: { Double(resolved.settings.guidance) },
+                                set: { value in update { $0.guidance = Float(value) } }
+                            ), in: 1...20, step: 0.5) {
+                                Text("Guidance: \(String(format: "%.1f", resolved.settings.guidance))")
+                            }
+                        } reset: { update { $0.guidance = nil } }
+                        if fields.contains(.sampler) {
+                            field(.sampler, resolved.sources) {
+                                Picker("Sampler", selection: Binding(
+                                    get: { resolved.settings.sampler },
+                                    set: { value in update { $0.sampler = value } }
+                                )) {
+                                    Text(verbatim: "DPM++ 2M Karras").tag(DiffusionSampler.dpmPlusPlus2MKarras)
+                                    Text(verbatim: "Euler").tag(DiffusionSampler.euler)
+                                }
+                            } reset: { update { $0.sampler = nil } }
+                        }
+                        field(.negativePrompt, resolved.sources) {
+                            TextField("Negative prompt", text: Binding(
+                                get: { resolved.settings.negativePrompt },
+                                set: { value in update { $0.negativePrompt = value } }
+                            ), axis: .vertical)
+                            .lineLimit(1...4)
+                        } reset: { update { $0.negativePrompt = nil } }
+                        field(.seed, resolved.sources) {
+                            Toggle("Random seed", isOn: Binding(
+                                get: { resolved.settings.seed == nil },
+                                set: { random in
+                                    update {
+                                        if random {
+                                            $0.randomSeed = true
+                                            $0.seed = nil
+                                        } else {
+                                            $0.randomSeed = nil
+                                            $0.seed = UInt32.random(in: 0...999_999)
+                                        }
+                                    }
+                                }
+                            ))
+                            if let seed = resolved.settings.seed {
+                                TextField("Seed", value: Binding(
+                                    get: { Int(seed) },
+                                    set: { value in update { $0.seed = UInt32(clamping: max(0, value)); $0.randomSeed = nil } }
+                                ), format: .number)
+                            }
+                        } reset: { update { $0.seed = nil; $0.randomSeed = nil } }
+                        if fields.contains(.eightBitUNet) {
+                            field(.eightBitUNet, resolved.sources) {
+                                Toggle("8-bit U-Net", isOn: Binding(
+                                    get: { resolved.settings.unetBits() == 8 },
+                                    set: { value in update { $0.eightBitUNet = value } }
+                                ))
+                            } reset: { update { $0.eightBitUNet = nil } }
+                        }
+                    }
+                    if !overrides.isEmpty {
+                        Section {
+                            Button("Reset All to Model Settings") {
+                                conversation.pictureOverrides = nil
+                                onChange(conversation)
+                            }
+                        }
+                    }
+                } else {
+                    Text("This conversation has no picture model on this device. Choose one under Select Model › Local Models.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(Text("Picture Settings"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 520)
+        #endif
+    }
+
+    /// One setting with its source line and, when this conversation set it,
+    /// a way back to the model's value.
+    @ViewBuilder
+    private func field<Control: View>(
+        _ field: PictureSettingField,
+        _ sources: [PictureSettingField: PictureSettingSource],
+        @ViewBuilder control: () -> Control,
+        reset: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            control()
+            HStack {
+                switch sources[field] ?? .defaults {
+                case .conversation: Text("Set for this conversation")
+                case .model: Text("From the model's settings")
+                case .defaults: Text("Default for this model")
+                }
+                Spacer()
+                if sources[field] == .conversation {
+                    Button("Reset to Model Default", action: reset)
+                        .buttonStyle(.borderless)
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
     }
 }

@@ -52,6 +52,20 @@ Ari Changelog
   dispatch (the same transport and privacy rules as any dispatched prompt),
   with the step count, estimate and preview streaming back while it works,
   and the finished picture landing in the conversation.
+* A picture model per conversation. The cog menu's Select Model › Local
+  Models now lists every picture model as well — downloaded, imported,
+  copied, linked, or on another of your devices — and choosing one makes it
+  that conversation's picture model without touching its text model.
+  Picture Settings… in the same menu adjusts size, steps, guidance,
+  sampler, negative prompt, seed and 8-bit for this conversation alone,
+  showing for each whether the value comes from the conversation, the
+  model's own settings or the model type's default, with a reset per
+  setting. The choices are saved with the conversation and sync with it.
+* The Local Models page lines up: on the Mac every section shares one inset
+  and one rounded card for its rows (Vision Support, the Hugging Face token
+  and Custom Model no longer sit at their own indents, and Import Model…
+  aligns with Download from Custom URL); on iPhone the token controls are
+  one row and picture models have a section of their own.
 * Watching a picture form. Every picture made inside Ari — Core ML or a
   checkpoint — shows a live preview in the chat that sharpens every couple
   of steps, a bar, "Step 12 of 25" and an estimate of the time left. The

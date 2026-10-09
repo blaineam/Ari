@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CheckpointKit
 import os
 #if canImport(UIKit)
 import UIKit
@@ -103,6 +104,13 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
     var codeSessionWorkspacePaths: [String] = []
     var codeSessionIsActive: Bool = false
 
+    /// The picture model this conversation makes pictures with (a local
+    /// model id, or a remote tag for a model on another device); nil uses
+    /// the default from On-Device Pictures.
+    var pictureModelID: String? = nil
+    /// This conversation's own picture settings, over the model's.
+    var pictureOverrides: PictureOverrides? = nil
+
     // Explicit memberwise initializer (needed because custom init(from:) suppresses the default one)
     init(
         id: UUID = UUID(),
@@ -124,7 +132,9 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         remoteDispatchTargetDeviceID: String? = nil,
         remoteDispatchWorkspacePath: String? = nil,
         codeSessionWorkspacePaths: [String] = [],
-        codeSessionIsActive: Bool = false
+        codeSessionIsActive: Bool = false,
+        pictureModelID: String? = nil,
+        pictureOverrides: PictureOverrides? = nil
     ) {
         self.id = id
         self.title = title
@@ -146,6 +156,8 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         self.remoteDispatchWorkspacePath = remoteDispatchWorkspacePath
         self.codeSessionWorkspacePaths = codeSessionWorkspacePaths
         self.codeSessionIsActive = codeSessionIsActive
+        self.pictureModelID = pictureModelID
+        self.pictureOverrides = pictureOverrides
     }
 
     // MARK: - CodingKeys
@@ -158,6 +170,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         case lastSelectedDeviceID
         case codeSessionWorkspacePaths, codeSessionIsActive
         case remoteDispatchIsSticky, remoteDispatchTargetDeviceID, remoteDispatchWorkspacePath
+        case pictureModelID, pictureOverrides
     }
 
     // Custom decoder to handle missing keys from older conversation files
@@ -199,6 +212,8 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         remoteDispatchIsSticky = try container.decodeIfPresent(Bool.self, forKey: .remoteDispatchIsSticky) ?? false
         remoteDispatchTargetDeviceID = try container.decodeIfPresent(String.self, forKey: .remoteDispatchTargetDeviceID)
         remoteDispatchWorkspacePath = try container.decodeIfPresent(String.self, forKey: .remoteDispatchWorkspacePath)
+        pictureModelID = try container.decodeIfPresent(String.self, forKey: .pictureModelID)
+        pictureOverrides = try? container.decodeIfPresent(PictureOverrides.self, forKey: .pictureOverrides)
     }
 }
 

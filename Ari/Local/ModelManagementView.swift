@@ -524,52 +524,61 @@ struct ModelManagementView: View {
                     // targets per control. Without it a destructive-role Button
                     // in the same Form row HStack "captures" the whole row so
                     // tapping Re-validate fires the Clear confirmation.
-                    HStack(spacing: 12) {
-                        Button(hfPrimaryButtonTitle) { saveOrValidateHuggingFaceToken() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
-                            .disabled(hfTokenValidating ||
-                                      (hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hfTokenIsSaved))
-                        Spacer()
-                        if hfTokenIsSaved {
-                            Button(role: .destructive) {
-                                showingHFTokenClearConfirm = true
-                            } label: {
-                                Text("Clear")
+                    // One row under the field, not five: List gives every row
+                    // its own separator and label inset, which is what made
+                    // this section look indented against the rest of the page.
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            Button(hfPrimaryButtonTitle) { saveOrValidateHuggingFaceToken() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.regular)
+                                .disabled(hfTokenValidating ||
+                                          (hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hfTokenIsSaved))
+                            Spacer()
+                            if hfTokenIsSaved {
+                                Button(role: .destructive) {
+                                    showingHFTokenClearConfirm = true
+                                } label: {
+                                    Text("Clear")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.regular)
+                                .tint(.red)
+                                .disabled(hfTokenValidating)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
-                            .tint(.red)
-                            .disabled(hfTokenValidating)
                         }
-                    }
 
-                    HStack {
-                        if hfTokenValidating {
-                            ProgressView().scaleEffect(0.7)
-                            Text("Validating…").font(.caption).foregroundColor(.secondary)
-                        } else if hfTokenIsSaved {
-                            Label("Token saved", systemImage: "checkmark.circle.fill")
+                        HStack {
+                            if hfTokenValidating {
+                                ProgressView().scaleEffect(0.7)
+                                Text("Validating…").font(.caption).foregroundColor(.secondary)
+                            } else if hfTokenIsSaved {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("Token saved")
+                                }
                                 .font(.caption)
                                 .foregroundColor(.green)
-                        } else {
-                            Text("No token configured").font(.caption).foregroundColor(.secondary)
+                            } else {
+                                Text("No token configured").font(.caption).foregroundColor(.secondary)
+                            }
                         }
-                    }
 
-                    if let status = hfTokenStatus {
-                        Text(status)
+                        if let status = hfTokenStatus {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundColor(hfTokenStatusIsError ? .red : .green)
+                        }
+
+                        Link("Generate a token at huggingface.co/settings/tokens →",
+                             destination: URL(string: "https://huggingface.co/settings/tokens")!)
                             .font(.caption)
-                            .foregroundColor(hfTokenStatusIsError ? .red : .green)
+
+                        Text("Required for gated repos like Gemma. Read scope is enough. Stored in the iCloud Keychain.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-
-                    Link("Generate a token at huggingface.co/settings/tokens →",
-                         destination: URL(string: "https://huggingface.co/settings/tokens")!)
-                        .font(.caption)
-
-                    Text("Required for gated repos like Gemma. Read scope is enough. Stored in the iCloud Keychain.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    .padding(.vertical, 4)
                 }
                 .confirmationDialog(
                     "Remove the saved Hugging Face token?",
@@ -590,16 +599,17 @@ struct ModelManagementView: View {
                     } label: {
                         HStack {
                             Image(systemName: "link.circle")
+                                .frame(width: 22)
                             Text("Download from Custom URL")
                             Spacer()
                         }
                     }
                     ModelImportControl()
-                    // Picture models imported from here are listed here too,
-                    // not only under Voice & Media — that is where a
-                    // checkpoint imported from this page seemed to vanish.
-                    PictureModelsList()
                 }
+                // Picture models imported from here are listed here too, not
+                // only under Voice & Media — that is where a checkpoint
+                // imported from this page seemed to vanish.
+                PictureModelsSection()
                 // Vision/Multimodal mmproj Section - only shown when vision is enabled
                 if isLocalVisionEnabled {
                     MmprojManagementSection()
@@ -796,13 +806,12 @@ struct ModelManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Downloaded Models")
                 .font(.headline)
-                .padding(.horizontal)
 
             if downloadedModels.isEmpty {
                 Text("No models downloaded yet")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                    .padding(.horizontal)
+                    .modelCard()
             }
 
             ForEach(downloadedModels, id: \.name) { model in
@@ -835,10 +844,7 @@ struct ModelManagementView: View {
                     }
                     Spacer()
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(8)
+                .modelCard()
                 .contextMenu {
                     // Vision/mmproj association menu
                     if mmprojManager.downloadedMmproj.isEmpty {
@@ -913,7 +919,6 @@ struct ModelManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available Models")
                 .font(.headline)
-                .padding(.horizontal)
             
             ForEach(availableModels, id: \.0) { model in
                 HStack {
@@ -986,10 +991,7 @@ struct ModelManagementView: View {
                         .buttonStyle(.borderless)
                     }
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(8)
+                .modelCard()
             }
         }
     }
@@ -998,7 +1000,6 @@ struct ModelManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Hugging Face Access Token")
                 .font(.headline)
-                .padding(.horizontal)
 
             VStack(alignment: .leading, spacing: 8) {
                 SecureField(hfTokenIsSaved ? "Enter a new token to replace the saved one" : "hf_...", text: $hfTokenInput)
@@ -1058,10 +1059,7 @@ struct ModelManagementView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
-            .padding()
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(8)
-            .padding(.horizontal)
+            .modelCard()
             .confirmationDialog(
                 "Remove the saved Hugging Face token?",
                 isPresented: $showingHFTokenClearConfirm,
@@ -1081,32 +1079,27 @@ struct ModelManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Custom Model")
                 .font(.headline)
-                .padding(.horizontal)
 
             Button {
                 showingCustomURLSheet = true
             } label: {
                 HStack {
                     Image(systemName: "link.circle")
-                        .font(.system(size: 20))
+                        .frame(width: 22)
                     Text("Download from Custom URL")
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 12)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(8)
+                .modelCard()
             }
             .buttonStyle(.plain)
 
             ModelImportControl()
-                .padding(.horizontal)
+                .modelCard()
 
-            PictureModelsList()
-                .padding(.horizontal)
+            PictureModelsList(cards: true)
         }
     }
 
@@ -1118,7 +1111,6 @@ struct ModelManagementView: View {
                 Image(systemName: "eye.circle.fill")
                     .foregroundColor(.blue)
             }
-            .padding(.horizontal)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("MLX VLM (Vision Language Model) models have built-in vision support — no separate mmproj file is needed!")
@@ -1129,7 +1121,7 @@ struct ModelManagementView: View {
                     .font(.caption)
                     .foregroundColor(.blue)
             }
-            .padding(.horizontal)
+            .modelCard()
         }
     }
 
@@ -1270,7 +1262,6 @@ struct ModelManagementView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Pending Custom Downloads")
                 .font(.headline)
-                .padding(.horizontal)
 
             ForEach(pendingCustomDownloadNames, id: \.self) { name in
                 HStack {
@@ -1321,10 +1312,7 @@ struct ModelManagementView: View {
                         .buttonStyle(.borderless)
                     }
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(8)
+                .modelCard()
             }
         }
     }
@@ -1912,3 +1900,19 @@ final class ModelsDirectoryObserver: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
     }
 }
+
+
+#if os(macOS)
+private extension View {
+    /// The one row style on the Mac Local Models page: a rounded card that
+    /// spans the column, its content inset the same in every section, so
+    /// headers, rows, the token field, Custom Model and Import Model… all
+    /// share one leading edge.
+    func modelCard() -> some View {
+        padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.1)))
+    }
+}
+#endif

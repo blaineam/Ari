@@ -184,6 +184,114 @@ enum CheckpointSupport {
     }
 }
 
+// MARK: - Picture settings precedence
+
+/// What a conversation changes about its pictures. Every field nil means
+/// "use the model's setting".
+struct PictureOverrides: Codable, Hashable, Sendable {
+    var size: Int?
+    var steps: Int?
+    var guidance: Float?
+    var sampler: DiffusionSampler?
+    var negativePrompt: String?
+    /// Set to fix the seed for this conversation; `randomSeed` true forces a
+    /// new seed each time even when the model fixes one.
+    var seed: UInt32?
+    var randomSeed: Bool?
+    var eightBitUNet: Bool?
+
+    var isEmpty: Bool { self == PictureOverrides() }
+}
+
+enum PictureSettingField: String, CaseIterable, Sendable {
+    case size, steps, guidance, sampler, negativePrompt, seed, eightBitUNet
+}
+
+/// Where an effective picture setting came from.
+enum PictureSettingSource: Equatable, Sendable {
+    case conversation
+    case model
+    case defaults
+}
+
+/// conversation overrides › the model's own settings › the architecture's
+/// defaults. The model's settings are stored whole, so a field counts as
+/// the model's only where it differs from the default.
+enum PictureSettingsResolution {
+
+    static func resolve(
+        defaults: CheckpointGenerationSettings,
+        model: CheckpointGenerationSettings,
+        conversation: PictureOverrides?
+    ) -> (settings: CheckpointGenerationSettings, sources: [PictureSettingField: PictureSettingSource]) {
+        var result = model
+        var sources: [PictureSettingField: PictureSettingSource] = [:]
+        func base(_ field: PictureSettingField, _ differs: Bool) {
+            sources[field] = differs ? .model : .defaults
+        }
+        base(.size, model.size != defaults.size)
+        base(.steps, model.steps != defaults.steps)
+        base(.guidance, model.guidance != defaults.guidance)
+        base(.sampler, model.sampler != defaults.sampler)
+        base(.negativePrompt, model.negativePrompt != defaults.negativePrompt)
+        base(.seed, model.seed != defaults.seed)
+        base(.eightBitUNet, model.eightBitUNet != defaults.eightBitUNet)
+
+        guard let conversation else { return (result, sources) }
+        if let size = conversation.size, CheckpointGenerationSettings.sizes.contains(size) {
+            result.size = size; sources[.size] = .conversation
+        }
+        if let steps = conversation.steps, CheckpointGenerationSettings.stepRange.contains(steps) {
+            result.steps = steps; sources[.steps] = .conversation
+        }
+        if let guidance = conversation.guidance, CheckpointGenerationSettings.guidanceRange.contains(guidance) {
+            result.guidance = guidance; sources[.guidance] = .conversation
+        }
+        if let sampler = conversation.sampler { result.sampler = sampler; sources[.sampler] = .conversation }
+        if let negative = conversation.negativePrompt { result.negativePrompt = negative; sources[.negativePrompt] = .conversation }
+        if conversation.randomSeed == true {
+            result.seed = nil; sources[.seed] = .conversation
+        } else if let seed = conversation.seed {
+            result.seed = seed; sources[.seed] = .conversation
+        }
+        if let eightBit = conversation.eightBitUNet { result.eightBitUNet = eightBit; sources[.eightBitUNet] = .conversation }
+        return (result, sources)
+    }
+
+    /// Core ML models make pictures at their converted size with one
+    /// scheduler, so only steps, guidance, negative prompt and seed apply.
+    static func coreMLDefaults(_ model: LocalDiffusionModel) -> CheckpointGenerationSettings {
+        CheckpointGenerationSettings(
+            steps: 20, guidance: 7.5, size: model.nativeSize, sampler: .dpmPlusPlus2MKarras,
+            negativePrompt: "", eightBitUNet: nil, seed: nil
+        )
+    }
+
+    static func fields(for model: LocalDiffusionModel) -> [PictureSettingField] {
+        guard let checkpoint = model.checkpoint else { return [.steps, .guidance, .negativePrompt, .seed] }
+        var fields: [PictureSettingField] = [.size, .steps, .guidance, .sampler, .negativePrompt, .seed]
+        if CheckpointSupport.runsOriginals, !checkpoint.isCompact, checkpoint.family == .sdxl { fields.append(.eightBitUNet) }
+        return fields
+    }
+
+    /// The effective settings for a model in a conversation.
+    static func effective(for model: LocalDiffusionModel, conversation: PictureOverrides?) -> (settings: CheckpointGenerationSettings, sources: [PictureSettingField: PictureSettingSource]) {
+        if let checkpoint = model.checkpoint {
+            return resolve(
+                defaults: CheckpointGenerationSettings.defaults(for: checkpoint),
+                model: CheckpointGenerationSettings.load(modelID: model.id, info: checkpoint),
+                conversation: conversation
+            )
+        }
+        let defaults = coreMLDefaults(model)
+        var overrides = conversation
+        overrides?.size = nil
+        overrides?.sampler = nil
+        overrides?.eightBitUNet = nil
+        return resolve(defaults: defaults, model: defaults, conversation: overrides)
+    }
+}
+
 /// How one checkpoint makes its pictures. Kept per model — an SDXL merge, a
 /// v-prediction NoobAI model and an SD 1.5 model want different numbers —
 /// as JSON in UserDefaults under `CheckpointSettings.<model id>`.
@@ -195,6 +303,8 @@ struct CheckpointGenerationSettings: Codable, Equatable {
     var negativePrompt: String
     /// Hold the U-Net at 8 bits. Nil means automatic: on below 24 GB.
     var eightBitUNet: Bool?
+    /// A fixed seed, or nil for a new random one each picture.
+    var seed: UInt32? = nil
 
     static let sizes = [512, 768, 1024, 1152]
     static let stepRange = 5...80

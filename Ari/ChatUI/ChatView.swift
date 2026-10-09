@@ -790,6 +790,7 @@ struct ChatView: View {
     @State private var showingPhotoStudio = false
     /// Screenshot scene only; people reach the showcase from the studios.
     @State private var showingShowcase = false
+    @State private var showingPictureSettings = false
     #if os(macOS)
     // Both of these open windows rather than sheets on the Mac; the booleans
     // above are what the iOS covers bind to.
@@ -2198,6 +2199,13 @@ struct ChatView: View {
                 NavigationStack { PhotoStudioHost() }
             }
         }
+        .sheet(isPresented: $showingPictureSettings) {
+            if let conversation = chatModel.current {
+                ConversationPictureSettingsView(conversation: conversation) { updated in
+                    chatModel.update(updated)
+                }
+            }
+        }
         .sheet(isPresented: $showingShowcase) {
             ModelShowcaseView()
         }
@@ -2713,6 +2721,14 @@ struct ChatView: View {
             Divider()
             
             modelSelectionMenu
+
+            if LocalDiffusion.shared.pictureModel(for: chatModel.current) != nil {
+                Button {
+                    showingPictureSettings = true
+                } label: {
+                    Label("Picture Settings…", systemImage: "slider.horizontal.3")
+                }
+            }
             
             Divider()
             
@@ -3300,6 +3316,60 @@ struct ChatView: View {
         )
     }
     
+    // MARK: - Picture model for this conversation
+
+    /// Every picture model — downloaded, imported, copied, linked, or on
+    /// another device — in the Local Models menu. Choosing one makes it this
+    /// conversation's picture model; text models are unaffected, and a
+    /// conversation that hasn't chosen uses the default from On-Device
+    /// Pictures.
+    @ViewBuilder
+    private var pictureModelMenuSection: some View {
+        let local = LocalDiffusion.shared.selectableModels()
+        let remote = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices,
+                                                  excluding: DeviceIdentification.deviceID)
+        if !local.isEmpty || !remote.isEmpty {
+            let chosen = chatModel.current?.pictureModelID
+            Divider()
+            Section("Picture Models") {
+                Button {
+                    setConversationPictureModel(nil)
+                } label: {
+                    HStack {
+                        Text("Default (\(LocalDiffusion.shared.preferredInstalledModel?.displayName ?? LocalDiffusion.shared.preferredRemotePictureModel?.name ?? "—"))")
+                        if chosen == nil { Image(systemName: "checkmark") }
+                    }
+                }
+                ForEach(local) { model in
+                    Button {
+                        setConversationPictureModel(model.id)
+                    } label: {
+                        HStack {
+                            Label(model.displayName, systemImage: "photo")
+                            if chosen == model.id { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+                ForEach(remote) { model in
+                    Button {
+                        setConversationPictureModel(model.id)
+                    } label: {
+                        HStack {
+                            Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
+                            if chosen == model.id { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func setConversationPictureModel(_ id: String?) {
+        guard var conversation = chatModel.current else { return }
+        conversation.pictureModelID = id
+        chatModel.update(conversation)
+    }
+
     // MARK: - Model Selection Menu
     private var modelSelectionMenu: some View {
         Menu("Select Model") {
@@ -3352,6 +3422,7 @@ struct ChatView: View {
                         }
                     }
                 }
+                pictureModelMenuSection
             } label: {
                 HStack {
                     Label("Local Models", systemImage: "cpu")
@@ -9886,7 +9957,7 @@ struct ChatView: View {
               conv.selectedProvider == .local || conv.selectedProvider == .appleIntelligence,
               selectedImages.isEmpty,
               !text.isEmpty,
-              let remote = LocalDiffusion.shared.preferredRemotePictureModel
+              let remote = LocalDiffusion.shared.remotePictureModel(for: conv)
         else { return false }
         if inputText.isEmpty { inputText = text }
         queuePromptForRemoteDispatch(
@@ -9955,7 +10026,7 @@ struct ChatView: View {
                     currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
                 }
             } else if provider == .local || provider == .appleIntelligence, selectedImages.isEmpty,
-                      LocalDiffusion.shared.preferredInstalledModel != nil {
+                      LocalDiffusion.shared.pictureModel(for: chatModel.current) != nil {
                 // An on-device image model is installed: the picture is made
                 // here, so the conversation keeps its local selection.
             } else if provider == .local || provider == .ollama || provider == .openAICompatible {
@@ -12433,7 +12504,7 @@ struct ChatView: View {
             // Calculate target image model based on current provider
             let provider = currentConv.selectedProvider
             if provider == .local || provider == .appleIntelligence, selectedImages.isEmpty,
-               let onDevice = LocalDiffusion.shared.preferredInstalledModel {
+               let onDevice = LocalDiffusion.shared.pictureModel(for: currentConv) {
                 pendingImageGenerationTargetModel = String(localized: "\(onDevice.displayName) on this device")
             } else if provider == .local || provider == .ollama || provider == .openAICompatible || provider == .drawThings {
                 pendingImageGenerationTargetModel = "Draw Things"
@@ -12468,7 +12539,7 @@ struct ChatView: View {
         // can't do, so that still goes to Draw Things or the cloud.
         if (currentConvProvider == .local || currentConvProvider == .appleIntelligence)
             && isImageRequest && !isVideoRequest
-            && selectedImages.isEmpty && LocalDiffusion.shared.preferredInstalledModel != nil {
+            && selectedImages.isEmpty && LocalDiffusion.shared.pictureModel(for: currentConv) != nil {
             hasUsedNonCloudModel = true
             hasShownPrivacyWarningThisSession = false
             pendingIsImageRequest = true
@@ -13270,7 +13341,9 @@ struct ChatView: View {
         // Check if conversation's provider supports image generation
         if conversationProvider == .local || conversationProvider == .appleIntelligence,
            inputImageDataArray.isEmpty,
-           let onDevice = await MainActor.run(body: { LocalDiffusion.shared.preferredInstalledModel }) {
+           let onDevice = await MainActor.run(body: { [pictureConversation = targetConversation] in
+               LocalDiffusion.shared.pictureModel(for: pictureConversation)
+           }) {
             // Made on this device with an installed Core ML model.
             imageProvider = .local
             imageModel = onDevice.displayName
@@ -13421,7 +13494,13 @@ struct ChatView: View {
         // An on-device picture shows its steps in the same live row.
         if imageProvider == .local {
             let progressConversationID = targetConversation.id
+            let context = LocalDiffusion.PictureContext(
+                modelID: targetConversation.pictureModelID,
+                overrides: targetConversation.pictureOverrides
+            )
             await MainActor.run {
+                // This conversation's picture model and settings.
+                LocalDiffusion.shared.generationContext = context
                 LocalDiffusion.shared.progressHandler = { local in
                     var progress = DrawThingsProgress()
                     progress.isOnDevice = true
@@ -13438,7 +13517,10 @@ struct ChatView: View {
         }
         defer {
             if imageProvider == .local {
-                Task { @MainActor in LocalDiffusion.shared.progressHandler = nil }
+                Task { @MainActor in
+                    LocalDiffusion.shared.progressHandler = nil
+                    LocalDiffusion.shared.generationContext = nil
+                }
             }
             bot.selectedModelClient.drawThingsProgressHandler = nil
             // Drop the live row on every exit, not just a clean finish. A run

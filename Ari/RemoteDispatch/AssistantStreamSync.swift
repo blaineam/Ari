@@ -133,6 +133,8 @@ enum ConversationMerge {
     static func significance(from old: Conversation, to new: Conversation) -> Significance {
         if old.messages.count != new.messages.count { return .structural }
         if old.title != new.title { return .structural }
+        // Picture model and settings chosen on another device travel too.
+        if old.pictureModelID != new.pictureModelID || old.pictureOverrides != new.pictureOverrides { return .structural }
 
         var sawContentDifference = false
         for (a, b) in zip(old.messages, new.messages) {

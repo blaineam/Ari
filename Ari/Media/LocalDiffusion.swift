@@ -661,6 +661,48 @@ final class LocalDiffusion: ObservableObject {
 
     func didImport() { revision += 1 }
 
+    /// The conversation a generation is for: its picture model and its own
+    /// settings. Set by whoever starts the generation, cleared after.
+    struct PictureContext: Sendable {
+        var modelID: String?
+        var overrides: PictureOverrides?
+    }
+    var generationContext: PictureContext?
+
+    /// A conversation's chosen local picture model, if it can run here. A
+    /// remote tag naming this very device counts as local.
+    func pictureModel(forID id: String?) -> LocalDiffusionModel? {
+        guard var id else { return nil }
+        if let remote = RemotePictureModel.parse(tag: id) {
+            guard remote.deviceID == DeviceIdentification.deviceID else { return nil }
+            id = remote.modelID
+        }
+        return selectableModels().first { $0.id == id }
+    }
+
+    /// The picture model a conversation makes pictures with here: its own
+    /// choice when that runs on this device, else the default.
+    func pictureModel(for conversation: Conversation?) -> LocalDiffusionModel? {
+        _ = revision
+        if let chosen = conversation?.pictureModelID {
+            if let model = pictureModel(forID: chosen) { return model }
+            // Chosen, but on another device: nothing to make it with here.
+            if RemotePictureModel.parse(tag: chosen) != nil { return nil }
+        }
+        return preferredInstalledModel
+    }
+
+    /// The model on another device a conversation's pictures go to: its own
+    /// choice if it names one that is online, else the default's.
+    func remotePictureModel(for conversation: Conversation?) -> RemotePictureModel? {
+        let online = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices, excluding: DeviceIdentification.deviceID)
+        if let chosen = conversation?.pictureModelID {
+            guard let parsed = RemotePictureModel.parse(tag: chosen) else { return nil }
+            return online.first { $0.deviceID == parsed.deviceID && $0.modelID == parsed.modelID }
+        }
+        return preferredRemotePictureModel
+    }
+
     /// Every model a picture can be made with right now — what each picture
     /// picker offers. Core ML downloads, imported Core ML folders and
     /// checkpoints, copied or referenced, alike.
@@ -942,8 +984,12 @@ final class LocalDiffusion: ObservableObject {
         currentRunUsesGPU = model.checkpoint != nil
         defer { stage = nil; progress = nil; currentCancel = nil; currentRunUsesGPU = false }
 
-        let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).steps } ?? steps
-        let size = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).size } ?? model.nativeSize
+        // conversation › model › architecture defaults.
+        var effective = PictureSettingsResolution.effective(for: model, conversation: generationContext?.overrides).settings
+        if !negativePrompt.isEmpty { effective.negativePrompt = negativePrompt }
+        let totalSteps = effective.steps
+        let size = model.checkpoint != nil ? effective.size : model.nativeSize
+        let pictureSeed = seed ?? effective.seed ?? UInt32.random(in: 0...UInt32.max)
         let decodeKey = "LocalDiffusionDecodeSeconds.\(model.id).\(size)"
         let storedDecode = UserDefaults.standard.double(forKey: decodeKey)
         let decodeEstimate = storedDecode > 0 ? storedDecode : Self.guessDecodeSeconds(size: size)
@@ -971,15 +1017,13 @@ final class LocalDiffusion: ObservableObject {
         let image: CGImage
         do {
         if let checkpoint = model.checkpoint {
-            var settings = CheckpointGenerationSettings.load(modelID: model.id, info: checkpoint)
-            if !negativePrompt.isEmpty { settings.negativePrompt = negativePrompt }
             image = try await engine.generateFromCheckpoint(
                 model: model,
                 info: checkpoint,
                 folder: location(of: model),
                 prompt: prompt,
-                settings: settings,
-                seed: UInt64(seed ?? UInt32.random(in: 0...UInt32.max)),
+                settings: effective,
+                seed: UInt64(pictureSeed),
                 report: report
             )
         } else {
@@ -987,10 +1031,10 @@ final class LocalDiffusion: ObservableObject {
                 model: model,
                 resourcesAt: location(of: model),
                 prompt: prompt,
-                negativePrompt: negativePrompt,
-                steps: steps,
-                guidance: guidance,
-                seed: seed ?? UInt32.random(in: 0...UInt32.max),
+                negativePrompt: effective.negativePrompt,
+                steps: effective.steps,
+                guidance: effective.guidance,
+                seed: pictureSeed,
                 report: report
             )
         }
@@ -1045,7 +1089,7 @@ final class LocalDiffusion: ObservableObject {
     /// Generates with the preferred model and writes a PNG to a temp file —
     /// the shape every other image provider hands back to the chat.
     func generatePNGFile(prompt: String) async throws -> URL {
-        guard let model = preferredInstalledModel else {
+        guard let model = generationContext.flatMap({ pictureModel(forID: $0.modelID) }) ?? preferredInstalledModel else {
             throw LocalDiffusionError.notInstalled(String(localized: "An on-device image model"))
         }
         let image = try await generate(prompt: prompt, model: model)
