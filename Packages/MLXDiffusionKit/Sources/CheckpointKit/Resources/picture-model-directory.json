@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "updated": "2026-10-08",
+  "models": [
+    {
+      "id": "sd-1-5-palettized",
+      "kind": "coreML",
+      "name": "Stable Diffusion 1.5",
+      "summary": {
+        "en": "The classic 512-pixel model, compressed for iPhone and iPad. Quick, and at home in a wide range of styles.",
+        "de": "Das klassische 512-Pixel-Modell, komprimiert für iPhone und iPad. Schnell und in vielen Stilen zu Hause.",
+        "es": "El modelo clásico de 512 píxeles, comprimido para iPhone y iPad. Rápido y versátil en muchos estilos.",
+        "fr": "Le modèle classique de 512 pixels, compressé pour iPhone et iPad. Rapide, et à l’aise dans de nombreux styles.",
+        "it": "Il modello classico da 512 pixel, compresso per iPhone e iPad. Veloce e versatile in molti stili.",
+        "ja": "定番の 512 ピクセルモデル。iPhone・iPad 向けに圧縮済み。高速で、幅広いスタイルに対応します。",
+        "ko": "고전적인 512픽셀 모델로, iPhone과 iPad용으로 압축되었습니다. 빠르고 다양한 스타일에 잘 맞습니다.",
+        "pt-BR": "O modelo clássico de 512 pixels, compactado para iPhone e iPad. Rápido e versátil em muitos estilos.",
+        "zh-Hans": "经典的 512 像素模型，已为 iPhone 和 iPad 压缩。速度快，适合多种风格。"
+      },
+      "family": "sd15",
+      "repository": "apple/coreml-stable-diffusion-v1-5-palettized",
+      "resourcePath": "split_einsum_v2/compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "Unet.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": true,
+      "bytes": 888856623,
+      "minimumMemoryGB": 4,
+      "platforms": [
+        "ios"
+      ],
+      "nativeSize": 512,
+      "licence": "CreativeML OpenRAIL-M",
+      "licenceKind": "openrail-m",
+      "licenceURL": "https://huggingface.co/spaces/CompVis/stable-diffusion-license"
+    },
+    {
+      "id": "sd-2-1-base-palettized",
+      "kind": "coreML",
+      "name": "Stable Diffusion 2.1",
+      "summary": {
+        "de": "Bilder mit 512 Pixeln, komprimiert für iPhone und iPad.",
+        "es": "Imágenes de 512 píxeles, comprimido para iPhone y iPad.",
+        "fr": "Des images de 512 pixels, compressé pour iPhone et iPad.",
+        "it": "Immagini da 512 pixel, compresso per iPhone e iPad.",
+        "ja": "512ピクセルの画像。iPhone・iPad向けに圧縮済み。",
+        "ko": "512픽셀 이미지. iPhone과 iPad용으로 압축됨.",
+        "pt-BR": "Imagens de 512 pixels, compactado para iPhone e iPad.",
+        "zh-Hans": "512 像素的图片，已为 iPhone 和 iPad 压缩。",
+        "en": "512-pixel pictures, compressed for iPhone and iPad."
+      },
+      "family": "sd2",
+      "repository": "apple/coreml-stable-diffusion-2-1-base-palettized",
+      "resourcePath": "split_einsum_v2/compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "Unet.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": true,
+      "bytes": 1072887285,
+      "minimumMemoryGB": 4,
+      "platforms": [
+        "ios"
+      ],
+      "nativeSize": 512,
+      "licence": "CreativeML Open RAIL++-M",
+      "licenceKind": "openrail++",
+      "licenceURL": "https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL"
+    },
+    {
+      "id": "sdxl-base-ios",
+      "kind": "coreML",
+      "name": "Stable Diffusion XL",
+      "summary": {
+        "de": "Bilder mit 768 Pixeln, komprimiert für iPhone und iPad. Braucht 8 GB Arbeitsspeicher.",
+        "es": "Imágenes de 768 píxeles, comprimido para iPhone y iPad. Necesita 8 GB de memoria.",
+        "fr": "Des images de 768 pixels, compressé pour iPhone et iPad. Demande 8 Go de mémoire.",
+        "it": "Immagini da 768 pixel, compresso per iPhone e iPad. Richiede 8 GB di memoria.",
+        "ja": "768ピクセルの画像。iPhone・iPad向けに圧縮済み。8 GBのメモリが必要です。",
+        "ko": "768픽셀 이미지. iPhone과 iPad용으로 압축됨. 8GB 메모리가 필요합니다.",
+        "pt-BR": "Imagens de 768 pixels, compactado para iPhone e iPad. Precisa de 8 GB de memória.",
+        "zh-Hans": "768 像素的图片，已为 iPhone 和 iPad 压缩。需要 8 GB 内存。",
+        "en": "768-pixel pictures, compressed for iPhone and iPad. Needs 8 GB of memory."
+      },
+      "family": "sdxl",
+      "repository": "apple/coreml-stable-diffusion-xl-base-ios",
+      "resourcePath": "coreml-stable-diffusion-xl-base-ios_split_einsum_compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "TextEncoder2.mlmodelc",
+        "UnetChunk1.mlmodelc",
+        "UnetChunk2.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": true,
+      "bytes": 3052951670,
+      "minimumMemoryGB": 7.5,
+      "platforms": [
+        "ios"
+      ],
+      "nativeSize": 768,
+      "licence": "CreativeML Open RAIL++-M",
+      "licenceKind": "openrail++",
+      "licenceURL": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
+    },
+    {
+      "id": "sd-1-5",
+      "kind": "coreML",
+      "name": "Stable Diffusion 1.5",
+      "summary": {
+        "en": "The classic 512-pixel model. Quick, and at home in a wide range of styles.",
+        "de": "Das klassische 512-Pixel-Modell. Schnell und in vielen Stilen zu Hause.",
+        "es": "El modelo clásico de 512 píxeles. Rápido y versátil en muchos estilos.",
+        "fr": "Le modèle classique de 512 pixels. Rapide, et à l’aise dans de nombreux styles.",
+        "it": "Il modello classico da 512 pixel. Veloce e versatile in molti stili.",
+        "ja": "定番の 512 ピクセルモデル。高速で、幅広いスタイルに対応します。",
+        "ko": "고전적인 512픽셀 모델. 빠르고 다양한 스타일에 잘 맞습니다.",
+        "pt-BR": "O modelo clássico de 512 pixels. Rápido e versátil em muitos estilos.",
+        "zh-Hans": "经典的 512 像素模型。速度快，适合多种风格。"
+      },
+      "family": "sd15",
+      "repository": "apple/coreml-stable-diffusion-v1-5",
+      "resourcePath": "split_einsum/compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "Unet.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": true,
+      "bytes": 2067783581,
+      "minimumMemoryGB": 0,
+      "platforms": [
+        "macos"
+      ],
+      "nativeSize": 512,
+      "licence": "CreativeML OpenRAIL-M",
+      "licenceKind": "openrail-m",
+      "licenceURL": "https://huggingface.co/spaces/CompVis/stable-diffusion-license"
+    },
+    {
+      "id": "sd-2-1-base",
+      "kind": "coreML",
+      "name": "Stable Diffusion 2.1",
+      "summary": {
+        "de": "Bilder mit 512 Pixeln in wenigen Sekunden.",
+        "es": "Imágenes de 512 píxeles en pocos segundos.",
+        "fr": "Des images de 512 pixels en quelques secondes.",
+        "it": "Immagini da 512 pixel in pochi secondi.",
+        "ja": "512ピクセルの画像を数秒で。",
+        "ko": "512픽셀 이미지를 몇 초 만에.",
+        "pt-BR": "Imagens de 512 pixels em poucos segundos.",
+        "zh-Hans": "几秒内生成 512 像素的图片。",
+        "en": "512-pixel pictures in a few seconds."
+      },
+      "family": "sd2",
+      "repository": "apple/coreml-stable-diffusion-2-1-base",
+      "resourcePath": "split_einsum/compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "Unet.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": true,
+      "bytes": 2515761018,
+      "minimumMemoryGB": 0,
+      "platforms": [
+        "macos"
+      ],
+      "nativeSize": 512,
+      "licence": "CreativeML Open RAIL++-M",
+      "licenceKind": "openrail++",
+      "licenceURL": "https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL"
+    },
+    {
+      "id": "sdxl-base",
+      "kind": "coreML",
+      "name": "Stable Diffusion XL",
+      "summary": {
+        "de": "Bilder mit 1024 Pixeln. Langsamer und braucht viel Arbeitsspeicher.",
+        "es": "Imágenes de 1024 píxeles. Más lento y necesita mucha memoria.",
+        "fr": "Des images de 1024 pixels. Plus lent, et demande beaucoup de mémoire.",
+        "it": "Immagini da 1024 pixel. Più lento e richiede molta memoria.",
+        "ja": "1024ピクセルの画像。時間がかかり、多くのメモリが必要です。",
+        "ko": "1024픽셀 이미지. 더 느리고 메모리가 많이 필요합니다.",
+        "pt-BR": "Imagens de 1024 pixels. Mais lento e precisa de muita memória.",
+        "zh-Hans": "1024 像素的图片。速度较慢，需要大量内存。",
+        "en": "1024-pixel pictures. Slower, and needs a lot of memory."
+      },
+      "family": "sdxl",
+      "repository": "apple/coreml-stable-diffusion-xl-base",
+      "resourcePath": "compiled",
+      "resources": [
+        "TextEncoder.mlmodelc",
+        "TextEncoder2.mlmodelc",
+        "Unet.mlmodelc",
+        "VAEDecoder.mlmodelc",
+        "vocab.json",
+        "merges.txt"
+      ],
+      "prefersNeuralEngine": false,
+      "bytes": 6973141821,
+      "minimumMemoryGB": 16,
+      "platforms": [
+        "macos"
+      ],
+      "nativeSize": 1024,
+      "licence": "CreativeML Open RAIL++-M",
+      "licenceKind": "openrail++",
+      "licenceURL": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
+    },
+    {
+      "id": "catalog-sdxl-base-1-0",
+      "kind": "checkpoint",
+      "name": "SDXL 1.0 (single file)",
+      "summary": {
+        "en": "Stability AI's SDXL 1.0 as the original single file, run with MLX. The most detailed 1024-pixel pictures here.",
+        "de": "SDXL 1.0 von Stability AI als originale Einzeldatei, ausgeführt mit MLX. Die detailreichsten 1024-Pixel-Bilder hier.",
+        "es": "SDXL 1.0 de Stability AI como el archivo único original, ejecutado con MLX. Las imágenes de 1024 píxeles más detalladas de esta lista.",
+        "fr": "SDXL 1.0 de Stability AI dans son fichier unique d’origine, exécuté avec MLX. Les images de 1024 pixels les plus détaillées de cette liste.",
+        "it": "SDXL 1.0 di Stability AI come file unico originale, eseguito con MLX. Le immagini da 1024 pixel più dettagliate di questo elenco.",
+        "ja": "Stability AI の SDXL 1.0（オリジナルの単一ファイル）を MLX で実行。この一覧で最も精細な 1024 ピクセルの画像。",
+        "ko": "Stability AI의 SDXL 1.0 원본 단일 파일을 MLX로 실행합니다. 이 목록에서 가장 정교한 1024픽셀 그림.",
+        "pt-BR": "SDXL 1.0 da Stability AI como o arquivo único original, executado com MLX. As imagens de 1024 pixels mais detalhadas desta lista.",
+        "zh-Hans": "Stability AI 的 SDXL 1.0 原始单文件，通过 MLX 运行。此列表中细节最丰富的 1024 像素图片。"
+      },
+      "family": "sdxl",
+      "repository": "stabilityai/stable-diffusion-xl-base-1.0",
+      "file": "sd_xl_base_1.0.safetensors",
+      "bytes": 6938078334,
+      "minimumMemoryGB": 16,
+      "platforms": [
+        "macos"
+      ],
+      "nativeSize": 1024,
+      "licence": "CreativeML Open RAIL++-M",
+      "licenceKind": "openrail++",
+      "licenceURL": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
+    },
+    {
+      "id": "catalog-sd-1-5",
+      "kind": "checkpoint",
+      "name": "Stable Diffusion 1.5 (single file)",
+      "summary": {
+        "en": "Stable Diffusion 1.5 as the original single file, run with MLX. 512-pixel pictures, fast.",
+        "de": "Stable Diffusion 1.5 als originale Einzeldatei, ausgeführt mit MLX. Bilder mit 512 Pixeln, schnell.",
+        "es": "Stable Diffusion 1.5 como el archivo único original, ejecutado con MLX. Imágenes de 512 píxeles, rápido.",
+        "fr": "Stable Diffusion 1.5 dans son fichier unique d’origine, exécuté avec MLX. Des images de 512 pixels, rapidement.",
+        "it": "Stable Diffusion 1.5 come file unico originale, eseguito con MLX. Immagini da 512 pixel, veloce.",
+        "ja": "Stable Diffusion 1.5（オリジナルの単一ファイル）を MLX で実行。512 ピクセルの画像をすばやく。",
+        "ko": "Stable Diffusion 1.5 원본 단일 파일을 MLX로 실행합니다. 512픽셀 그림을 빠르게.",
+        "pt-BR": "Stable Diffusion 1.5 como o arquivo único original, executado com MLX. Imagens de 512 pixels, rápido.",
+        "zh-Hans": "Stable Diffusion 1.5 原始单文件，通过 MLX 运行。快速生成 512 像素图片。"
+      },
+      "family": "sd15",
+      "repository": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+      "file": "v1-5-pruned-emaonly.safetensors",
+      "bytes": 4265146304,
+      "minimumMemoryGB": 8,
+      "platforms": [
+        "macos"
+      ],
+      "nativeSize": 512,
+      "licence": "CreativeML OpenRAIL-M",
+      "licenceKind": "openrail-m",
+      "licenceURL": "https://huggingface.co/spaces/CompVis/stable-diffusion-license"
+    }
+  ]
+}

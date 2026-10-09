@@ -255,6 +255,7 @@ struct OnDeviceImageModelsSection: View {
     @ObservedObject private var diffusion = LocalDiffusion.shared
     @AppStorage(LocalDiffusion.preferredModelKey) private var preferredID = ""
     @State private var failure: String?
+    @State private var browsing = false
 
     var body: some View {
         let _ = diffusion.revision
@@ -265,6 +266,15 @@ struct OnDeviceImageModelsSection: View {
                 PictureModelRow(model: model, onDownload: { download(model) })
             }
             PictureModelPicker()
+            Button {
+                browsing = true
+            } label: {
+                Label("Browse Models…", systemImage: "square.grid.2x2")
+            }
+            .accessibilityIdentifier("browsePictureModels")
+            .sheet(isPresented: $browsing) {
+                PictureModelBrowserView()
+            }
             ModelImportControl()
             if let failure {
                 Text(failure)
@@ -615,6 +625,174 @@ struct CheckpointModelSettingsView: View {
         #endif
         .onChange(of: settings) { _, value in
             value.save(modelID: model.id)
+        }
+    }
+}
+
+
+// MARK: - Browse models
+
+/// The curated directory of picture models: what each is good for, how big
+/// it is, what it needs, its licence — and a Download button for the ones
+/// this device can run. The rest are shown greyed out, with the reason.
+struct PictureModelBrowserView: View {
+
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var failure: [String: String] = [:]
+
+    var body: some View {
+        let _ = diffusion.revision
+        let device = LocalDiffusionCatalog.currentDevice
+        let entries = LocalDiffusionCatalog.directory.entries(for: device)
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(entries, id: \.entry.id) { item in
+                        row(item.entry, item.availability)
+                    }
+                } footer: {
+                    Text("Every model here is published by its makers under a licence that allows it to be shared and used. Pictures are made on this device; nothing is uploaded.")
+                }
+            }
+            .navigationTitle(Text("Browse Models"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 560)
+        #endif
+    }
+
+    private func isInstalled(_ entry: PictureModelDirectory.Entry) -> Bool {
+        switch entry.kind {
+        case .coreML:
+            return diffusion.isInstalled(LocalDiffusionCatalog.model(from: entry))
+        case .checkpoint:
+            return diffusion.importedModels().contains { $0.id == entry.id }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ entry: PictureModelDirectory.Entry, _ availability: PictureModelDirectory.Availability) -> some View {
+        let installed = isInstalled(entry)
+        let progress = diffusion.downloadProgress[entry.id]
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name)
+                        .font(.headline)
+                    Text(entry.localizedSummary())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if let progress {
+                    ProgressView(value: progress)
+                        .frame(width: 80)
+                    Button {
+                        cancel(entry)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Cancel"))
+                } else if installed {
+                    Label("Downloaded", systemImage: "checkmark.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if availability == .available {
+                    Button("Download") { download(entry) }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("download-\(entry.id)")
+                }
+            }
+            HStack(spacing: 6) {
+                Text(ByteCountFormatter.string(fromByteCount: entry.bytes, countStyle: .file))
+                if entry.minimumMemoryGB > 0 {
+                    Text("·")
+                    Text("Needs \(Int(entry.minimumMemoryGB.rounded(.up))) GB of memory")
+                }
+                Text("·")
+                platformText(entry)
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Link(destination: entry.licenceURL) { Text("Licence: \(entry.licence)") }
+                if let source = entry.sourceURL {
+                    Text("·")
+                    Link("Source", destination: source)
+                }
+            }
+            .font(.caption2)
+            if let reason = Self.reason(availability) {
+                Text(reason)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = failure[entry.id] {
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 2)
+        .opacity(availability == .available || installed ? 1 : 0.6)
+    }
+
+    private func platformText(_ entry: PictureModelDirectory.Entry) -> Text {
+        let ios = entry.platforms.contains(.ios)
+        let mac = entry.platforms.contains(.macos)
+        if ios && mac { return Text("iPhone, iPad and Mac") }
+        if ios { return Text("iPhone and iPad") }
+        return Text("Mac")
+    }
+
+    static func reason(_ availability: PictureModelDirectory.Availability) -> String? {
+        switch availability {
+        case .available:
+            return nil
+        case .otherPlatform(.macos):
+            return String(localized: "Runs on a Mac. Download it there, then pick it here under “Use for pictures” to have your Mac make the picture.")
+        case .otherPlatform(.ios):
+            return String(localized: "Made for iPhone and iPad; this device has its own version above.")
+        case .needsMemory(let needed, let has):
+            return String(localized: "Needs \(needed) GB of memory; this device has \(has) GB.")
+        case .needsMLX:
+            return String(localized: "Single-file checkpoints can't run on this device.")
+        }
+    }
+
+    private func download(_ entry: PictureModelDirectory.Entry) {
+        failure[entry.id] = nil
+        Task {
+            do {
+                switch entry.kind {
+                case .coreML:
+                    try await diffusion.install(LocalDiffusionCatalog.model(from: entry))
+                case .checkpoint:
+                    try await diffusion.downloadCheckpoint(entry)
+                }
+            } catch LocalDiffusionError.cancelled {
+                // Asked for.
+            } catch {
+                failure[entry.id] = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancel(_ entry: PictureModelDirectory.Entry) {
+        switch entry.kind {
+        case .coreML: diffusion.cancelDownload(LocalDiffusionCatalog.model(from: entry))
+        case .checkpoint: diffusion.cancelDownload(id: entry.id)
         }
     }
 }

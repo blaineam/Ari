@@ -230,9 +230,9 @@ final class ModelImporterTests: XCTestCase {
 
     func testEachPlatformIsOfferedConversionsItCanRun() {
         #if os(macOS)
-        XCTAssertEqual(LocalDiffusionCatalog.all.map(\.id), ["sd-2-1-base", "sdxl-base"])
+        XCTAssertEqual(LocalDiffusionCatalog.all.map(\.id), ["sd-1-5", "sd-2-1-base", "sdxl-base"])
         #else
-        XCTAssertEqual(LocalDiffusionCatalog.all.map(\.id), ["sd-2-1-base-palettized", "sdxl-base-ios"])
+        XCTAssertEqual(LocalDiffusionCatalog.all.map(\.id), ["sd-1-5-palettized", "sd-2-1-base-palettized", "sdxl-base-ios"])
         // Neural Engine conversions only: iOS refuses GPU work in the background.
         XCTAssertTrue(LocalDiffusionCatalog.all.allSatisfy(\.prefersNeuralEngine))
         #endif

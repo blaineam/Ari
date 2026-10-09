@@ -100,90 +100,60 @@ struct LocalDiffusionModel: Identifiable, Sendable, Equatable, Hashable {
 
 enum LocalDiffusionCatalog {
 
-    // MARK: Mac
+    /// The curated directory shipped in the app (CheckpointKit's
+    /// picture-model-directory.json): Apple's Core ML conversions for each
+    /// platform, plus official single-file checkpoints for the Mac.
+    static let directory: PictureModelDirectory = (try? PictureModelDirectory.bundled())
+        ?? PictureModelDirectory(version: 0, models: [])
 
-    /// Small, quick, and the most forgiving about prompts.
-    static let sd21 = LocalDiffusionModel(
-        id: "sd-2-1-base",
-        displayName: "Stable Diffusion 2.1",
-        summary: String(localized: "512-pixel pictures in a few seconds."),
-        architecture: .stableDiffusion,
-        repository: "apple/coreml-stable-diffusion-2-1-base",
-        resourcePath: "split_einsum/compiled",
-        resources: ["TextEncoder.mlmodelc", "Unet.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
-        prefersNeuralEngine: true,
-        approximateGigabytes: 2.6,
-        nativeSize: 512,
-        licence: "CreativeML Open RAIL++-M"
-    )
-
-    /// Better pictures, considerably more of everything else.
-    static let sdxl = LocalDiffusionModel(
-        id: "sdxl-base",
-        displayName: "Stable Diffusion XL",
-        summary: String(localized: "1024-pixel pictures. Slower, and needs a lot of memory."),
-        architecture: .stableDiffusionXL,
-        repository: "apple/coreml-stable-diffusion-xl-base",
-        resourcePath: "compiled",
-        resources: ["TextEncoder.mlmodelc", "TextEncoder2.mlmodelc", "Unet.mlmodelc",
-                    "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
-        prefersNeuralEngine: false,
-        approximateGigabytes: 6.9,
-        nativeSize: 1024,
-        licence: "CreativeML Open RAIL++-M",
-        minimumMemoryGigabytes: 16
-    )
-
-    // MARK: iPhone and iPad
-    //
-    // The Mac conversions are float16 and, for XL, run on the GPU. An iPhone
-    // has neither the memory for them nor permission to use the GPU once the
-    // app leaves the screen. Apple publishes compressed Neural Engine
-    // conversions for exactly this, so those are what a phone downloads.
-
-    static let sd21Mobile = LocalDiffusionModel(
-        id: "sd-2-1-base-palettized",
-        displayName: "Stable Diffusion 2.1",
-        summary: String(localized: "512-pixel pictures, compressed for iPhone and iPad."),
-        architecture: .stableDiffusion,
-        repository: "apple/coreml-stable-diffusion-2-1-base-palettized",
-        resourcePath: "split_einsum_v2/compiled",
-        resources: ["TextEncoder.mlmodelc", "Unet.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
-        prefersNeuralEngine: true,
-        approximateGigabytes: 1.0,
-        nativeSize: 512,
-        licence: "CreativeML Open RAIL++-M",
-        minimumMemoryGigabytes: 4
-    )
-
-    static let sdxlMobile = LocalDiffusionModel(
-        id: "sdxl-base-ios",
-        displayName: "Stable Diffusion XL",
-        summary: String(localized: "768-pixel pictures, compressed for iPhone and iPad. Needs 8 GB of memory."),
-        architecture: .stableDiffusionXL,
-        repository: "apple/coreml-stable-diffusion-xl-base-ios",
-        resourcePath: "coreml-stable-diffusion-xl-base-ios_split_einsum_compiled",
-        resources: ["TextEncoder.mlmodelc", "TextEncoder2.mlmodelc", "UnetChunk1.mlmodelc",
-                    "UnetChunk2.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
-        prefersNeuralEngine: true,
-        approximateGigabytes: 3.1,
-        nativeSize: 768,
-        licence: "CreativeML Open RAIL++-M",
-        minimumMemoryGigabytes: 7.5
-    )
-
-    /// Every model this platform can download.
-    static var all: [LocalDiffusionModel] {
+    /// This device, as the directory's filter sees it.
+    static var currentDevice: PictureModelDirectory.Device {
         #if os(macOS)
-        return [sd21, sdxl]
+        let platform = PictureModelDirectory.Platform.macos
         #else
-        return [sd21Mobile, sdxlMobile]
+        let platform = PictureModelDirectory.Platform.ios
         #endif
+        return .init(platform: platform, memoryGB: deviceMemoryGigabytes, runsMLX: CheckpointSupport.hasRuntime)
+    }
+
+    /// A Core ML directory entry as a model the pipeline can download and run.
+    static func model(from entry: PictureModelDirectory.Entry) -> LocalDiffusionModel {
+        LocalDiffusionModel(
+            id: entry.id,
+            displayName: entry.name,
+            summary: entry.localizedSummary(),
+            architecture: entry.family == .sdxl ? .stableDiffusionXL : .stableDiffusion,
+            repository: entry.repository,
+            resourcePath: entry.resourcePath ?? "",
+            resources: entry.resources ?? [],
+            prefersNeuralEngine: entry.prefersNeuralEngine ?? true,
+            approximateGigabytes: Double(entry.bytes) / 1_000_000_000,
+            nativeSize: entry.nativeSize,
+            licence: entry.licence,
+            minimumMemoryGigabytes: entry.minimumMemoryGB
+        )
+    }
+
+    static func coreMLModels(for platform: PictureModelDirectory.Platform) -> [LocalDiffusionModel] {
+        directory.models
+            .filter { $0.kind == .coreML && $0.platforms.contains(platform) }
+            .map(model(from:))
+    }
+
+    /// Every Core ML model this platform can download.
+    static var all: [LocalDiffusionModel] {
+        coreMLModels(for: currentDevice.platform)
     }
 
     static func model(id: String) -> LocalDiffusionModel? {
-        ([sd21, sdxl, sd21Mobile, sdxlMobile]).first { $0.id == id }
+        directory.models.first { $0.id == id && $0.kind == .coreML }.map(model(from:))
     }
+
+    // The original four, by name, for code and tests that mean them.
+    static var sd21: LocalDiffusionModel { model(id: "sd-2-1-base")! }
+    static var sdxl: LocalDiffusionModel { model(id: "sdxl-base")! }
+    static var sd21Mobile: LocalDiffusionModel { model(id: "sd-2-1-base-palettized")! }
+    static var sdxlMobile: LocalDiffusionModel { model(id: "sdxl-base-ios")! }
 
     /// Physical memory in gigabytes.
     static var deviceMemoryGigabytes: Double {
@@ -641,11 +611,15 @@ final class LocalDiffusion: ObservableObject {
     }
 
     nonisolated static func checkpointModel(id: String, manifest: ImportedManifest, info: CheckpointInfo) -> LocalDiffusionModel {
-        let summary: String
+        var summary: String
         switch info.family {
         case .sdxl: summary = String(localized: "SDXL checkpoint, imported from your files.")
         case .sd15: summary = String(localized: "Stable Diffusion 1.5 checkpoint, imported from your files.")
         case .sd2: summary = String(localized: "Stable Diffusion 2 checkpoint, imported from your files.")
+        }
+        // Downloaded from the directory rather than imported.
+        if let entry = LocalDiffusionCatalog.directory.models.first(where: { $0.id == id }) {
+            summary = entry.localizedSummary()
         }
         return LocalDiffusionModel(
             id: id,
@@ -740,6 +714,104 @@ final class LocalDiffusion: ObservableObject {
         }
         CheckpointGenerationSettings.reset(modelID: model.id)
         revision += 1
+    }
+
+    // MARK: Downloading a checkpoint from the directory
+
+    /// Where a directory checkpoint goes: downloaded into a hidden staging
+    /// folder beside the models, then renamed into place.
+    struct CheckpointDownloadPlan: Equatable {
+        var remote: URL
+        var file: String
+        var expectedBytes: Int64
+        var staging: URL
+        var destination: URL
+    }
+
+    nonisolated static func checkpointDownloadPlan(
+        _ entry: PictureModelDirectory.Entry, in folder: URL = LocalDiffusion.directory
+    ) -> CheckpointDownloadPlan? {
+        guard entry.kind == .checkpoint, let remote = entry.downloadURL, let file = entry.file else { return nil }
+        return CheckpointDownloadPlan(
+            remote: remote, file: file, expectedBytes: entry.bytes,
+            staging: folder.appendingPathComponent(".downloading-\(entry.id)", isDirectory: true),
+            destination: folder.appendingPathComponent(entry.id, isDirectory: true)
+        )
+    }
+
+    /// Downloads a single-file checkpoint from the directory: free-space
+    /// check, byte progress, cancel, resume after a dropped connection, the
+    /// header checked before it is installed. It then lists like an imported
+    /// (copied) checkpoint, with its own settings.
+    func downloadCheckpoint(_ entry: PictureModelDirectory.Entry) async throws {
+        guard let plan = Self.checkpointDownloadPlan(entry) else { return }
+        if downloads[entry.id] != nil { return }
+        let manager = FileManager.default
+        if manager.fileExists(atPath: plan.destination.path) { return }
+        if let available = ModelImporter.availableCapacity(at: Self.directory),
+           available < plan.expectedBytes + 500_000_000 {
+            throw ModelImportError.notEnoughSpace(needed: plan.expectedBytes, available: available)
+        }
+
+        downloadProgress[entry.id] = 0
+        let entryID = entry.id
+        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in self?.downloadProgress[entryID] = fraction }
+        }
+        let task = Task<Void, Error>.detached(priority: .userInitiated) {
+            try? manager.removeItem(at: plan.staging)
+            try manager.createDirectory(at: plan.staging, withIntermediateDirectories: true)
+            do {
+                let target = plan.staging.appendingPathComponent(plan.file)
+                let downloader = HFRepoDownloader { done, total, _ in
+                    report(total > 0 ? Double(done) / Double(total) : 0)
+                }
+                try await downloader.download(
+                    files: [.init(remoteURL: plan.remote, destination: target, expectedSize: plan.expectedBytes)],
+                    hfToken: MLXModelDownloader.huggingFaceToken,
+                    cancellationCheck: { Task.isCancelled }
+                )
+                let description: CheckpointDescription
+                do {
+                    description = try CheckpointInspector.inspect(fileAt: target)
+                } catch let rejection as CheckpointRejection {
+                    throw ModelImportError.checkpoint(rejection)
+                }
+                let info = CheckpointInfo(
+                    family: description.family, prediction: description.prediction,
+                    fileName: plan.file, bookmark: nil,
+                    fileSize: description.fileSize, parameterCount: description.parameterCount
+                )
+                let manifest = ImportedManifest(
+                    displayName: entry.name,
+                    architecture: description.family == .sdxl ? .stableDiffusionXL : .stableDiffusion,
+                    importedAt: Date(),
+                    checkpoint: info
+                )
+                try JSONEncoder().encode(manifest).write(to: plan.staging.appendingPathComponent(LocalDiffusion.manifestName))
+                try manager.moveItem(at: plan.staging, to: plan.destination)
+            } catch {
+                try? manager.removeItem(at: plan.staging)
+                if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    throw LocalDiffusionError.cancelled
+                }
+                throw error
+            }
+        }
+        downloads[entry.id] = task
+        defer {
+            downloads[entry.id] = nil
+            downloadProgress[entry.id] = nil
+            revision += 1
+        }
+        try await task.value
+        if (UserDefaults.standard.string(forKey: Self.preferredModelKey) ?? "").isEmpty {
+            UserDefaults.standard.set(entry.id, forKey: Self.preferredModelKey)
+        }
+    }
+
+    func cancelDownload(id: String) {
+        downloads[id]?.cancel()
     }
 
     // MARK: Downloading

@@ -56,7 +56,7 @@ Crea immagini su questo dispositivo. In Impostazioni › Voce e contenuti › Im
 
 Importa modello… aggiunge un modello che hai già: una cartella di modello linguistico MLX o risorse Core ML di Stable Diffusion. Ari controlla la cartella prima di copiare qualsiasi cosa e ti dice cosa manca o perché non va bene.
 
-Novità: importa un checkpoint SDXL (.safetensors), compresi i modelli Pony, Illustrious e NoobAI, e crea immagini sui dispositivi con memoria sufficiente, oppure falle creare a un altro dei tuoi dispositivi. Guarda ogni immagine prendere forma, con i passaggi e il tempo rimanente.
+Novità: importa un checkpoint SDXL (.safetensors), compresi i modelli Pony, Illustrious e NoobAI, e crea immagini sui dispositivi con memoria sufficiente, oppure falle creare a un altro dei tuoi dispositivi. Guarda ogni immagine prendere forma, con i passaggi e il tempo rimanente. Sfoglia modelli offre modelli Stable Diffusion da scaricare, ciascuno con la sua licenza.
 
 «Cosa fa ogni strumento» non blocca più l'app. Il suo esempio di filmato elaborava ogni fotogramma sul thread principale; ora lavora in background e le immagini scorrono con il resto della pagina.
 

@@ -31,7 +31,7 @@ let package = Package(
     targets: [
         .target(
             name: "CheckpointKit",
-            resources: [.copy("Resources/clip-merges.txt")]
+            resources: [.copy("Resources/clip-merges.txt"), .copy("Resources/picture-model-directory.json")]
         ),
         .target(
             name: "MLXDiffusionKit",

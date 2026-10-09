@@ -61,6 +61,17 @@ Ari Changelog
   picture. A Cancel button sits next to it, VoiceOver reads the progress at
   each quarter, and a picture dispatched to another of your devices streams
   the same step count, estimate and preview back about once a second.
+* Browse Models. On-Device Pictures has a directory of picture models to
+  download straight from Ari: Apple's Core ML conversions of Stable
+  Diffusion 1.5, 2.1 and XL (the compressed Neural Engine builds on iPhone
+  and iPad), and on the Mac the official single-file SDXL 1.0 and SD 1.5
+  checkpoints, run with MLX. Each says what it is good at, its size, the
+  memory it needs, which devices run it, and links its licence and source;
+  only models whose licences allow them to be shared and used are listed.
+  Models this device can't run are shown greyed out with the reason. Large
+  downloads resume after a dropped connection and can be cancelled. On an
+  iPhone without the memory for checkpoints, the importer now says where to
+  go instead: Browse Models, or a model on your Mac.
 * Import Model… in Local Models and in On-Device Pictures brings in a model
   you already have: an MLX language model folder (config.json, tokenizer,
   .safetensors), a folder of Core ML Stable Diffusion resources, or (on the

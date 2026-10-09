@@ -54,7 +54,7 @@ Make pictures on this device. Settings › Voice & Media › On-Device Pictures 
 
 Import Model… brings in a model you already have: an MLX language model folder, or Core ML Stable Diffusion resources. Ari checks the folder before copying anything and says what is missing or why it can't be used.
 
-New: import an SDXL checkpoint (.safetensors), including Pony, Illustrious and NoobAI models, and make pictures with it on devices with enough memory — or have another of your devices make them. Watch each picture form, with its steps and the time left.
+New: import an SDXL checkpoint (.safetensors), including Pony, Illustrious and NoobAI models, and make pictures with it on devices with enough memory — or have another of your devices make them. Watch each picture form, with its steps and the time left. Browse Models offers Stable Diffusion models to download, each with its licence.
 
 "What each tool does" no longer freezes the app. Its film example ran every frame on the main thread; it works in the background now, and the pictures scroll with the rest of the page.
 

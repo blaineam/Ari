@@ -119,7 +119,7 @@ enum CheckpointSupport {
             return String(localized: "Needs \(Int(needed)) GB of memory; this device has \(Int(memoryGigabytes.rounded())) GB.")
         }
         guard memoryGigabytes + 0.5 >= compactMinimumGigabytes else {
-            return String(localized: "Stable Diffusion checkpoints need a device with at least \(Int(compactMinimumGigabytes)) GB of memory; this one has \(Int(memoryGigabytes.rounded())) GB. Download one of the models under On-Device Pictures instead.")
+            return String(localized: "Stable Diffusion checkpoints need a device with at least \(Int(compactMinimumGigabytes)) GB of memory; this one has \(Int(memoryGigabytes.rounded())) GB. Browse Models under On-Device Pictures has models made for this device — or pick a model on your Mac under “Use for pictures” and your Mac makes the picture.")
         }
         return nil
     }

@@ -87862,214 +87862,6 @@
         }
       }
     },
-    "512-pixel pictures in a few seconds.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilder mit 512 Pixeln in wenigen Sekunden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imágenes de 512 píxeles en pocos segundos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Des images de 512 pixels en quelques secondes."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immagini da 512 pixel in pochi secondi."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "512ピクセルの画像を数秒で。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "512픽셀 이미지를 몇 초 만에."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imagens de 512 pixels em poucos segundos."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "几秒内生成 512 像素的图片。"
-          }
-        }
-      }
-    },
-    "1024-pixel pictures. Slower, and needs a lot of memory.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilder mit 1024 Pixeln. Langsamer und braucht viel Arbeitsspeicher."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imágenes de 1024 píxeles. Más lento y necesita mucha memoria."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Des images de 1024 pixels. Plus lent, et demande beaucoup de mémoire."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immagini da 1024 pixel. Più lento e richiede molta memoria."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1024ピクセルの画像。時間がかかり、多くのメモリが必要です。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1024픽셀 이미지. 더 느리고 메모리가 많이 필요합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imagens de 1024 pixels. Mais lento e precisa de muita memória."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1024 像素的图片。速度较慢，需要大量内存。"
-          }
-        }
-      }
-    },
-    "512-pixel pictures, compressed for iPhone and iPad.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilder mit 512 Pixeln, komprimiert für iPhone und iPad."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imágenes de 512 píxeles, comprimido para iPhone y iPad."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Des images de 512 pixels, compressé pour iPhone et iPad."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immagini da 512 pixel, compresso per iPhone e iPad."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "512ピクセルの画像。iPhone・iPad向けに圧縮済み。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "512픽셀 이미지. iPhone과 iPad용으로 압축됨."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imagens de 512 pixels, compactado para iPhone e iPad."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "512 像素的图片，已为 iPhone 和 iPad 压缩。"
-          }
-        }
-      }
-    },
-    "768-pixel pictures, compressed for iPhone and iPad. Needs 8 GB of memory.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilder mit 768 Pixeln, komprimiert für iPhone und iPad. Braucht 8 GB Arbeitsspeicher."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imágenes de 768 píxeles, comprimido para iPhone y iPad. Necesita 8 GB de memoria."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Des images de 768 pixels, compressé pour iPhone et iPad. Demande 8 Go de mémoire."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immagini da 768 pixel, compresso per iPhone e iPad. Richiede 8 GB di memoria."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "768ピクセルの画像。iPhone・iPad向けに圧縮済み。8 GBのメモリが必要です。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "768픽셀 이미지. iPhone과 iPad용으로 압축됨. 8GB 메모리가 필요합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imagens de 768 pixels, compactado para iPhone e iPad. Precisa de 8 GB de memória."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "768 像素的图片，已为 iPhone 和 iPad 压缩。需要 8 GB 内存。"
-          }
-        }
-      }
-    },
     "Needs %lld GB of memory; this device has %lld GB.": {
       "localizations": {
         "en": {
@@ -92554,58 +92346,6 @@
         }
       }
     },
-    "Stable Diffusion checkpoints need a device with at least %lld GB of memory; this one has %lld GB. Download one of the models under On-Device Pictures instead.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable-Diffusion-Checkpoints brauchen ein Gerät mit mindestens %1$lld GB Arbeitsspeicher; dieses hat %2$lld GB. Lade stattdessen eines der Modelle unter „Bilder auf dem Gerät“."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los checkpoints de Stable Diffusion necesitan un dispositivo con al menos %1$lld GB de memoria; este tiene %2$lld GB. Descarga uno de los modelos de Imágenes en el dispositivo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les checkpoints Stable Diffusion nécessitent un appareil avec au moins %1$lld Go de mémoire ; celui-ci en a %2$lld Go. Téléchargez plutôt l’un des modèles sous Images sur l’appareil."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I checkpoint di Stable Diffusion richiedono un dispositivo con almeno %1$lld GB di memoria; questo ne ha %2$lld GB. Scarica invece uno dei modelli in Immagini sul dispositivo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion のチェックポイントには %1$lld GB 以上のメモリを搭載したデバイスが必要です（このデバイスは %2$lld GB）。代わりに「デバイス上の画像」にあるモデルをダウンロードしてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion 체크포인트에는 메모리가 %1$lldGB 이상인 기기가 필요합니다. 이 기기는 %2$lldGB입니다. 대신 '기기 내 그림'에 있는 모델 중 하나를 다운로드하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checkpoints do Stable Diffusion precisam de um dispositivo com pelo menos %1$lld GB de memória; este tem %2$lld GB. Baixe um dos modelos em Imagens no Dispositivo."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion 检查点需要至少 %1$lld GB 内存的设备，此设备为 %2$lld GB。请改为下载“设备端图片”中的模型。"
-          }
-        }
-      }
-    },
     "On-device copy, %lld-bit": {
       "localizations": {
         "de": {
@@ -92654,6 +92394,578 @@
           "stringUnit": {
             "state": "translated",
             "value": "设备端副本，%lld 位"
+          }
+        }
+      }
+    },
+    "Browse Models…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelle durchsuchen …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explorar modelos…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcourir les modèles…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfoglia modelli…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを探す…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 둘러보기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explorar modelos…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览模型…"
+          }
+        }
+      }
+    },
+    "Browse Models": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelle durchsuchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explorar modelos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcourir les modèles"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfoglia modelli"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを探す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 둘러보기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explorar modelos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览模型"
+          }
+        }
+      }
+    },
+    "Every model here is published by its makers under a licence that allows it to be shared and used. Pictures are made on this device; nothing is uploaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Modell hier wird von seinen Herstellern unter einer Lizenz veröffentlicht, die Weitergabe und Nutzung erlaubt. Bilder entstehen auf diesem Gerät; nichts wird hochgeladen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada modelo de esta lista lo publican sus creadores con una licencia que permite compartirlo y usarlo. Las imágenes se crean en este dispositivo; no se sube nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque modèle de cette liste est publié par ses auteurs sous une licence qui en autorise le partage et l’usage. Les images sont créées sur cet appareil ; rien n’est envoyé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni modello qui è pubblicato dai suoi autori con una licenza che ne consente la condivisione e l’uso. Le immagini vengono create su questo dispositivo; non viene caricato nulla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここにあるモデルはすべて、共有と利用を認めるライセンスのもとで作成者が公開しているものです。画像はこのデバイスで作成され、何もアップロードされません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기 있는 모든 모델은 공유와 사용을 허용하는 라이선스로 제작자가 공개한 것입니다. 그림은 이 기기에서 만들어지며 아무것도 업로드되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada modelo aqui é publicado pelos criadores sob uma licença que permite compartilhá-lo e usá-lo. As imagens são criadas neste dispositivo; nada é enviado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里的每个模型都由其制作者以允许分享和使用的许可证发布。图片在此设备上生成，不会上传任何内容。"
+          }
+        }
+      }
+    },
+    "Needs %lld GB of memory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht %lld GB Arbeitsspeicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita %lld GB de memoria"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demande %lld Go de mémoire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiede %lld GB di memoria"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld GB のメモリが必要"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldGB 메모리 필요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de %lld GB de memória"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 %lld GB 内存"
+          }
+        }
+      }
+    },
+    "iPhone, iPad and Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad und Mac"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad y Mac"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad et Mac"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad e Mac"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone、iPad、Mac"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad 및 Mac"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone, iPad e Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone、iPad 和 Mac"
+          }
+        }
+      }
+    },
+    "iPhone and iPad": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone und iPad"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone y iPad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone et iPad"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone e iPad"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone、iPad"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 및 iPad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone e iPad"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 和 iPad"
+          }
+        }
+      }
+    },
+    "Licence: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lizenz: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licencia: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licence : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licenza: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライセンス：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "라이선스: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Licença: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "许可证：%@"
+          }
+        }
+      }
+    },
+    "Runs on a Mac. Download it there, then pick it here under “Use for pictures” to have your Mac make the picture.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft auf einem Mac. Lade es dort, und wähle es hier unter „Für Bilder verwenden“, damit dein Mac das Bild erstellt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona en un Mac. Descárgalo allí y elígelo aquí en «Usar para imágenes» para que tu Mac cree la imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fonctionne sur un Mac. Téléchargez-le là-bas, puis choisissez-le ici dans « Utiliser pour les images » pour que votre Mac crée l’image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funziona su un Mac. Scaricalo lì, poi sceglilo qui in “Usa per le immagini” perché sia il Mac a creare l’immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac で動作します。Mac でダウンロードしてから、ここの「画像に使用」で選ぶと、Mac が画像を作成します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac에서 실행됩니다. Mac에서 다운로드한 다음 여기 '그림에 사용'에서 선택하면 Mac이 그림을 만듭니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Roda em um Mac. Baixe-o lá e escolha-o aqui em “Usar para imagens” para o Mac criar a imagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上运行。请在 Mac 上下载，然后在此处的“用于图片”中选择它，由 Mac 生成图片。"
+          }
+        }
+      }
+    },
+    "Made for iPhone and iPad; this device has its own version above.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für iPhone und iPad gemacht; dieses Gerät hat oben seine eigene Version."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hecho para iPhone y iPad; este dispositivo tiene su propia versión más arriba."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conçu pour iPhone et iPad ; cet appareil a sa propre version plus haut."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pensato per iPhone e iPad; questo dispositivo ha la sua versione più in alto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone・iPad 向けです。このデバイス用のバージョンは上にあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone과 iPad용입니다. 이 기기용 버전은 위에 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feito para iPhone e iPad; este dispositivo tem a própria versão acima."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 iPhone 和 iPad 制作；此设备的版本在上方。"
+          }
+        }
+      }
+    },
+    "Single-file checkpoints can't run on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints als Einzeldatei können auf diesem Gerät nicht laufen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los checkpoints de un solo archivo no pueden ejecutarse en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les checkpoints en un seul fichier ne peuvent pas s’exécuter sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I checkpoint in un unico file non possono essere eseguiti su questo dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単一ファイルのチェックポイントはこのデバイスでは実行できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단일 파일 체크포인트는 이 기기에서 실행할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints de arquivo único não rodam neste dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单文件检查点无法在此设备上运行。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion checkpoints need a device with at least %lld GB of memory; this one has %lld GB. Browse Models under On-Device Pictures has models made for this device — or pick a model on your Mac under “Use for pictures” and your Mac makes the picture.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-Checkpoints brauchen ein Gerät mit mindestens %1$lld GB Arbeitsspeicher; dieses hat %2$lld GB. Unter „Bilder auf dem Gerät“ findest du in „Modelle durchsuchen“ Modelle für dieses Gerät – oder wähle unter „Für Bilder verwenden“ ein Modell auf deinem Mac, dann erstellt dein Mac das Bild."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los checkpoints de Stable Diffusion necesitan un dispositivo con al menos %1$lld GB de memoria; este tiene %2$lld GB. En Imágenes en el dispositivo, Explorar modelos tiene modelos hechos para este dispositivo, o elige un modelo de tu Mac en «Usar para imágenes» y tu Mac creará la imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les checkpoints Stable Diffusion nécessitent un appareil avec au moins %1$lld Go de mémoire ; celui-ci en a %2$lld Go. Dans Images sur l’appareil, Parcourir les modèles propose des modèles conçus pour cet appareil — ou choisissez un modèle de votre Mac dans « Utiliser pour les images » et votre Mac créera l’image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I checkpoint di Stable Diffusion richiedono un dispositivo con almeno %1$lld GB di memoria; questo ne ha %2$lld GB. In Immagini sul dispositivo, Sfoglia modelli offre modelli pensati per questo dispositivo, oppure scegli un modello del Mac in “Usa per le immagini” e sarà il Mac a creare l’immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion のチェックポイントには %1$lld GB 以上のメモリを搭載したデバイスが必要です（このデバイスは %2$lld GB）。「デバイス上の画像」の「モデルを探す」にこのデバイス向けのモデルがあります。または「画像に使用」で Mac 上のモデルを選ぶと、Mac が画像を作成します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 체크포인트에는 메모리가 %1$lldGB 이상인 기기가 필요합니다. 이 기기는 %2$lldGB입니다. '기기 내 그림'의 '모델 둘러보기'에 이 기기용 모델이 있습니다. 또는 '그림에 사용'에서 Mac의 모델을 고르면 Mac이 그림을 만듭니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints do Stable Diffusion precisam de um dispositivo com pelo menos %1$lld GB de memória; este tem %2$lld GB. Em Imagens no Dispositivo, Explorar modelos tem modelos feitos para este dispositivo — ou escolha um modelo do seu Mac em “Usar para imagens” e o Mac cria a imagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 检查点需要至少 %1$lld GB 内存的设备，此设备为 %2$lld GB。“设备端图片”中的“浏览模型”提供适合此设备的模型；也可以在“用于图片”中选择 Mac 上的模型，由 Mac 生成图片。"
           }
         }
       }

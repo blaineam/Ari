@@ -1395,18 +1395,58 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
         // delivers URLError.cancelled to didCompleteWithError → continuation
         // throw → propagates up as URLError.cancelled (already handled by
         // downloadModel's catch).
-        let tempURL: URL = try await withTaskCancellationHandler(
+        // A dropped connection on a multi-gigabyte file resumes from where it
+        // stopped (URLSession hands back resume data) instead of starting
+        // over — a few times, then the error stands.
+        let firstRequest = request
+        var resumeData: Data?
+        var attempt = 0
+        var tempURL: URL!
+        while true {
+            do {
+                let resumeFrom = resumeData
+                tempURL = try await runDownloadTask(file: file) { session in
+                    resumeFrom.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: firstRequest)
+                }
+                break
+            } catch {
+                clearCurrentURLTask()
+                let nsError = error as NSError
+                let cancelled = Task.isCancelled || (error as? URLError)?.code == .cancelled
+                guard !cancelled, attempt < 4,
+                      let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+                else { throw error }
+                attempt += 1
+                resumeData = data
+                try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000)
+            }
+        }
+        // Clear the in-flight slot now that this file finished or threw.
+        // (Sync helper keeps NSLock.lock()/unlock() out of this async
+        // context — direct calls here were Swift 6 noasync warnings.)
+        clearCurrentURLTask()
+        // Move the system temp file into our destination atomically.
+        try FileManager.default.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: file.destination.path) {
+            try? FileManager.default.removeItem(at: file.destination)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: file.destination)
+    }
+
+    /// One URLSession download task, bridged to async with cancellation
+    /// carried down to the task.
+    private func runDownloadTask(
+        file: File, makeTask: @escaping (URLSession) -> URLSessionDownloadTask
+    ) async throws -> URL {
+        try await withTaskCancellationHandler(
             operation: {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-                    let task = session.downloadTask(with: request)
+                    let task = makeTask(session)
                     lock.lock()
                     pending[task.taskIdentifier] = continuation
                     destinations[task.taskIdentifier] = file.destination
                     currentURLTask = task
                     lock.unlock()
-                    // If cancellation arrived between Task creation and our
-                    // registration, cancel immediately so the delegate fires
-                    // didCompleteWithError instead of running the full shard.
                     if Task.isCancelled {
                         task.cancel()
                     } else {
@@ -1421,16 +1461,6 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
                 task?.cancel()
             }
         )
-        // Clear the in-flight slot now that this file finished or threw.
-        // (Sync helper keeps NSLock.lock()/unlock() out of this async
-        // context — direct calls here were Swift 6 noasync warnings.)
-        clearCurrentURLTask()
-        // Move the system temp file into our destination atomically.
-        try FileManager.default.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: file.destination.path) {
-            try? FileManager.default.removeItem(at: file.destination)
-        }
-        try FileManager.default.moveItem(at: tempURL, to: file.destination)
     }
 
     /// Synchronous helper so async code never calls NSLock.lock()/unlock()
