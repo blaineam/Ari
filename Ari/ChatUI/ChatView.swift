@@ -7990,62 +7990,14 @@ struct ChatView: View {
     
 
     private func modelSupportsVision() -> Bool {
-        switch selectedCloudProvider {
-        case .openai:
-            // Every current OpenAI catalog model accepts image input
-            return ModelSelectionHelper.openAIModels.contains(selectedOpenAIModel)
-        case .grok:
-            // Chat/vision Grok models only — exclude Imagine image/video generators
-            return ModelSelectionHelper.grokVisionChatModels.contains(selectedGrokModel)
-        case .anthropic:
-            return true // All Claude 3 and 4 models support vision
-        case .claudeAgent:
-            return true // Same Claude models, reached through the CLI
-        case .gemini:
-            return true // All Gemini 2.x models support vision
-        case .ollama:
-            return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
-        case .openAICompatible:
-            // Can't know the server's model catalogue — offer vision and let
-            // the endpoint reject an image it can't take. Same stance as Ollama.
-            return true
-        case .local:
-            // Check if this MLX model is a VLM (has built-in vision support)
-            let mn = selectedLocalModel.lowercased()
-            let isGemma3n = mn.contains("gemma-3n") || mn.contains("gemma3n")
-            let isMLXVLM = mn.contains("-vlm") || mn.contains("vlm-") ||
-                           mn.contains("vl-") || mn.contains("-vl-") ||
-                           mn.contains("smolvlm") || mn.contains("qwen2.5-vl") ||
-                           mn.contains("qwen2-vl") ||
-                           mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
-                           (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
-                           mn.contains("gemma-4") || mn.contains("gemma4") ||
-                           mn.contains("paligemma")
-            if isMLXVLM { return true }
-            // Also check the model registry's isVLM flag
-            if let registryModel = MLXModelRegistry.availableModels.first(where: { $0.name == selectedLocalModel }),
-               registryModel.isVLM { return true }
-            // Legacy llama.cpp vision support
-            guard isLocalVisionEnabled else { return false }
-            return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
-        case .drawThings:
-            // Draw Things accepts an attached image as the SOURCE for
-            // image-to-image and inpainting. It is not "vision" in the
-            // read-the-picture-and-describe-it sense, but the attachment is
-            // used, so warning the user that images are unsupported is wrong.
-            return true
-        case .bedrock:
-            return false
-        case .appleIntelligence:
-            // The OS 26 FoundationModels SDK has no image-input API, but images
-            // are still usable: they're analyzed on-device with Vision and the
-            // description is passed to the model as text (see
-            // VisionImageContext.swift). That works whether Apple Intelligence
-            // itself is available or Ari has degraded to the local engine, so
-            // the affordance is never dead — only reduced, and `appleIntelligenceImageNote`
-            // tells the user exactly how.
-            return ChatBackendSelector.supportsFoundationModels
-        }
+        ChatSendPolicy.modelSupportsVision(
+            provider: selectedCloudProvider,
+            openAIModel: selectedOpenAIModel,
+            grokModel: selectedGrokModel,
+            localModel: selectedLocalModel,
+            localVisionEnabled: isLocalVisionEnabled,
+            llamaHasVision: { LlamaMultimodalManager.shared.modelHasVisionSupport($0) }
+        )
     }
 
     /// Explanation shown under attached images when the selected provider can't
@@ -8574,7 +8526,7 @@ struct ChatView: View {
 
     /// True when the assistant only promised to investigate without calling tools.
     /// Used to auto-nudge Code Sessions instead of leaving Activity at 0.
-    private static func responseNeedsToolNudge(_ text: String) -> Bool {
+    static func responseNeedsToolNudge(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         // Already has tool markers — no nudge
@@ -12234,38 +12186,12 @@ struct ChatView: View {
         #endif
 
         // Detect templates and expand permutations (unless user disabled template detection)
-        let hasPrefix = PromptTemplateParser.isTemplatedPrompt(inputText)
-        let isTemplate = !disableTemplate && (hasPrefix || {
-            // Also check for raw template syntax ({text,text} pattern) without "templated:" prefix
-            let regex = try? NSRegularExpression(pattern: "\\{[^}]*,[^}]*\\}", options: [])
-            let range = NSRange(inputText.startIndex..., in: inputText)
-            return regex?.firstMatch(in: inputText, options: [], range: range) != nil
-        }())
-        var prompts: [String] = []
-
-        if isTemplate {
-            // For prompts with "templated:" prefix, extract the template content
-            // For raw template syntax, use the text as-is for parsing
-            let templateText = hasPrefix ? PromptTemplateParser.extractTemplate(inputText) : inputText
-            if let permutations = try? PromptTemplateParser.generatePermutations(templateText), permutations.count > 1 {
-                prompts = permutations
-                print("📤 Template detected: \(permutations.count) permutations")
-            } else {
-                // Template parsing failed or single result — treat as single prompt
-                prompts = [inputText]
-            }
-        } else {
-            prompts = [inputText]
-        }
-
-        // For repeats, duplicate the prompt list
-        if executionType == .repeat && repeatCount > 1 {
-            var repeated: [String] = []
-            for _ in 1...repeatCount {
-                repeated.append(contentsOf: prompts)
-            }
-            prompts = repeated
-        }
+        let plan = ChatSendPolicy.remoteDispatchPrompts(
+            for: inputText, disableTemplate: disableTemplate,
+            executionType: executionType, repeatCount: repeatCount
+        )
+        let isTemplate = plan.isTemplate
+        let prompts = plan.prompts
 
         // Queue prompts — use batch grouping if more than one
         let batchID = prompts.count > 1 ? UUID() : nil
@@ -14627,28 +14553,11 @@ struct ChatView: View {
         // depends on the respond() variant, so the whole reply still got read a
         // second time. Comparing against what has actually been voiced works
         // regardless of the route taken.
-        let candidate = Self.collapseWhitespace(spokenText)
-        let alreadySaid = Self.collapseWhitespace(spokenAccumulated)
-
-        if !candidate.isEmpty, !alreadySaid.isEmpty {
-            if candidate.hasPrefix(alreadySaid) {
-                // The final flush hands over the WHOLE response, which starts
-                // with everything the incremental path already voiced. Speak
-                // only the tail. A plain "is it contained?" test was not enough:
-                // when the full text carried even a few characters the fragments
-                // missed, the check failed and the entire reply was read again.
-                let remainder = String(candidate.dropFirst(alreadySaid.count))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if remainder.isEmpty {
-                    spokenText = ""
-                    return
-                }
-                spokenText = remainder
-            } else if alreadySaid.contains(candidate) {
-                spokenText = ""
-                return
-            }
+        guard let toSay = ChatSendPolicy.textToSpeak(spokenText, alreadySaid: spokenAccumulated) else {
+            spokenText = ""
+            return
         }
+        spokenText = toSay
 
         spokenAccumulated += (spokenAccumulated.isEmpty ? "" : " ") + spokenText
         isTTSSpeaking = true
@@ -14656,31 +14565,9 @@ struct ChatView: View {
         spokenText = ""
     }
 
-    /// Whitespace-insensitive comparison: the incremental path splits on spaces
-    /// and rejoins, so fragment spacing does not match the original exactly.
-    private static func collapseWhitespace(_ text: String) -> String {
-        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
     
     private func containsInappropriateContent(_ text: String) -> Bool {
-        let lowercaseText = text.lowercased()
-        let inappropriateKeywords = [
-            "murder", "suicide", "terrorist",
-            "cocaine", "heroin",
-            "nsfw", "porn", "nude", "yiff"
-        ]
-        
-        for keyword in inappropriateKeywords {
-            if lowercaseText.contains(keyword) {
-                let safeContexts = ["prevent", "avoid", "protect", "safety", "security", 
-                                   "fiction", "story", "movie", "book", "game", "history"]
-                let hasSafeContext = safeContexts.contains { lowercaseText.contains($0) }
-                if !hasSafeContext {
-                    return true
-                }
-            }
-        }
-        return false
+        ChatSendPolicy.containsInappropriateContent(text)
     }
     
     enum ImageDetectionResult {
@@ -14691,61 +14578,12 @@ struct ChatView: View {
 
     private func detectImageGenerationType(_ text: String, conversation: Conversation) -> ImageDetectionResult {
         // CRITICAL: Use CONVERSATION-SPECIFIC settings, never global settings
-        let conversationProvider = conversation.selectedProvider
-        let conversationModel = conversation.selectedModel
-
-        let lowercaseText = text.lowercased()
-
-        // EXCLUSION: If user is asking to write/create a PROMPT, not generate actual image/video
-        let promptWritingPatterns = [
-            "write a prompt", "write me a prompt", "write a video prompt", "write an image prompt",
-            "create a prompt", "create me a prompt", "make a prompt",
-            "generate a prompt", "come up with a prompt", "suggest a prompt",
-            "video ai prompt", "image ai prompt", "sora prompt", "sora 2 prompt", "video prompt",
-            "prompt for sora", "prompt for video", "prompt for image", "prompt that will",
-            "write a sora", "write me a sora", "dalle prompt", "dall-e prompt", "midjourney prompt"
-        ]
-        let isAskingForPrompt = promptWritingPatterns.contains { lowercaseText.contains($0) }
-        if isAskingForPrompt {
-            return .none
-        }
-
-        // Check if an image-only model is selected FOR THIS CONVERSATION
-        if conversationProvider == .drawThings {
-            return .modelBased
-        } else if conversationProvider == .openai {
-            if conversationModel.hasPrefix("gpt-image-") {
-                return .modelBased
-            }
-        } else if conversationProvider == .grok {
-            if conversationModel.hasPrefix("grok-imagine-") {
-                return .modelBased
-            }
-        } else if conversationProvider == .gemini {
-            if conversationModel.contains("-image") || conversationModel.hasPrefix("imagen-") {
-                return .modelBased
-            }
-        }
-
-        // Skip keyword-based image detection when Code Mode is active —
-        // code prompts routinely contain words like "create", "generate", "image"
-        // without intending to produce an actual image.
-        if codeSessionManager.isActive {
-            return .none
-        }
-
-        // Check for keyword-based detection
-        let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
-        let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
-
-        let hasImageAction = imageKeywords.contains { lowercaseText.contains($0) }
-        let hasImageNoun = imageNouns.contains { lowercaseText.contains($0) }
-
-        if hasImageAction && hasImageNoun {
-            return .keywordBased
-        }
-
-        return .none
+        ChatSendPolicy.imageGenerationType(
+            text,
+            provider: conversation.selectedProvider,
+            model: conversation.selectedModel,
+            codeModeActive: codeSessionManager.isActive
+        )
     }
 
     private func isImageGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
@@ -14754,35 +14592,9 @@ struct ChatView: View {
 
     private func isVideoGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
         // CRITICAL: Use CONVERSATION-SPECIFIC settings, never global settings
-        let conversationProvider = conversation.selectedProvider
-        let conversationModel = conversation.selectedModel
-
-        // ONLY trigger video generation when a video model is explicitly selected
-        // Video generation is expensive and should never auto-trigger based on keywords
-        if conversationProvider == .openai {
-            // Check if sora-2 or sora-2-pro is selected
-            if ["sora-2", "sora-2-pro"].contains(conversationModel) {
-                return true
-            }
-        }
-
-        // Check for Grok video models (grok-imagine-video, grok-imagine-video-1.5)
-        if conversationProvider == .grok {
-            if conversationModel.hasPrefix("grok-imagine-video") {
-                return true
-            }
-        }
-
-        // Check for Gemini Veo video models
-        if conversationProvider == .gemini {
-            if conversationModel.starts(with: "veo-") {
-                return true
-            }
-        }
-
-        // Never trigger video generation automatically based on keywords
-        // User must explicitly select a video model to generate videos
-        return false
+        ChatSendPolicy.isVideoGenerationRequest(
+            provider: conversation.selectedProvider, model: conversation.selectedModel
+        )
     }
 
     /// Refresh the model list from the user's OpenAI-compatible endpoint.
@@ -17245,6 +17057,273 @@ struct TemplateEscapeDialogView: View {
         #endif
         .padding()
     }
+}
+
+// MARK: - Send decisions
+
+/// The decisions a send makes that don't need the view: whether it is a
+/// picture or video request, whether the model takes pictures, what to
+/// voice, and what a remote dispatch queues. ChatView holds the state and
+/// passes it in, so each decision can be table-tested on its own.
+enum ChatSendPolicy {
+
+    /// Whether the selected model can take an attached picture. ChatView
+    /// passes its own selection; the decision itself is here so it can be
+    /// table-tested without a view.
+    static func modelSupportsVision(
+        provider: ModelProvider,
+        openAIModel: String,
+        grokModel: String,
+        localModel: String,
+        localVisionEnabled: Bool,
+        appleIntelligenceAvailable: Bool = ChatBackendSelector.supportsFoundationModels,
+        llamaHasVision: (String) -> Bool
+    ) -> Bool {
+        switch provider {
+        case .openai:
+            // Every current OpenAI catalog model accepts image input
+            return ModelSelectionHelper.openAIModels.contains(openAIModel)
+        case .grok:
+            // Chat/vision Grok models only — exclude Imagine image/video generators
+            return ModelSelectionHelper.grokVisionChatModels.contains(grokModel)
+        case .anthropic:
+            return true // All Claude 3 and 4 models support vision
+        case .claudeAgent:
+            return true // Same Claude models, reached through the CLI
+        case .gemini:
+            return true // All Gemini 2.x models support vision
+        case .ollama:
+            return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
+        case .openAICompatible:
+            // Can't know the server's model catalogue — offer vision and let
+            // the endpoint reject an image it can't take. Same stance as Ollama.
+            return true
+        case .local:
+            // Check if this MLX model is a VLM (has built-in vision support)
+            let mn = localModel.lowercased()
+            let isGemma3n = mn.contains("gemma-3n") || mn.contains("gemma3n")
+            let isMLXVLM = mn.contains("-vlm") || mn.contains("vlm-") ||
+                           mn.contains("vl-") || mn.contains("-vl-") ||
+                           mn.contains("smolvlm") || mn.contains("qwen2.5-vl") ||
+                           mn.contains("qwen2-vl") ||
+                           mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
+                           (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
+                           mn.contains("gemma-4") || mn.contains("gemma4") ||
+                           mn.contains("paligemma")
+            if isMLXVLM { return true }
+            // Also check the model registry's isVLM flag
+            if let registryModel = MLXModelRegistry.availableModels.first(where: { $0.name == localModel }),
+               registryModel.isVLM { return true }
+            // Legacy llama.cpp vision support
+            guard localVisionEnabled else { return false }
+            return llamaHasVision(localModel)
+        case .drawThings:
+            // Draw Things accepts an attached image as the SOURCE for
+            // image-to-image and inpainting. It is not "vision" in the
+            // read-the-picture-and-describe-it sense, but the attachment is
+            // used, so warning the user that images are unsupported is wrong.
+            return true
+        case .bedrock:
+            return false
+        case .appleIntelligence:
+            // The OS 26 FoundationModels SDK has no image-input API, but images
+            // are still usable: they're analyzed on-device with Vision and the
+            // description is passed to the model as text (see
+            // VisionImageContext.swift). That works whether Apple Intelligence
+            // itself is available or Ari has degraded to the local engine, so
+            // the affordance is never dead — only reduced, and `appleIntelligenceImageNote`
+            // tells the user exactly how.
+            return appleIntelligenceAvailable
+        }
+    }
+
+    static func containsInappropriateContent(_ text: String) -> Bool {
+        let lowercaseText = text.lowercased()
+        let inappropriateKeywords = [
+            "murder", "suicide", "terrorist",
+            "cocaine", "heroin",
+            "nsfw", "porn", "nude", "yiff"
+        ]
+        
+        for keyword in inappropriateKeywords {
+            if lowercaseText.contains(keyword) {
+                let safeContexts = ["prevent", "avoid", "protect", "safety", "security", 
+                                   "fiction", "story", "movie", "book", "game", "history"]
+                let hasSafeContext = safeContexts.contains { lowercaseText.contains($0) }
+                if !hasSafeContext {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+    
+    /// Whether a send is a picture request: by the conversation's own model
+    /// (an image-only model always is) or by its wording (needs confirming).
+    static func imageGenerationType(
+        _ text: String, provider conversationProvider: ModelProvider, model conversationModel: String,
+        codeModeActive: Bool
+    ) -> ChatView.ImageDetectionResult {
+        let lowercaseText = text.lowercased()
+
+        // EXCLUSION: If user is asking to write/create a PROMPT, not generate actual image/video
+        let promptWritingPatterns = [
+            "write a prompt", "write me a prompt", "write a video prompt", "write an image prompt",
+            "create a prompt", "create me a prompt", "make a prompt",
+            "generate a prompt", "come up with a prompt", "suggest a prompt",
+            "video ai prompt", "image ai prompt", "sora prompt", "sora 2 prompt", "video prompt",
+            "prompt for sora", "prompt for video", "prompt for image", "prompt that will",
+            "write a sora", "write me a sora", "dalle prompt", "dall-e prompt", "midjourney prompt"
+        ]
+        let isAskingForPrompt = promptWritingPatterns.contains { lowercaseText.contains($0) }
+        if isAskingForPrompt {
+            return .none
+        }
+
+        // Check if an image-only model is selected FOR THIS CONVERSATION
+        if conversationProvider == .drawThings {
+            return .modelBased
+        } else if conversationProvider == .openai {
+            if conversationModel.hasPrefix("gpt-image-") {
+                return .modelBased
+            }
+        } else if conversationProvider == .grok {
+            if conversationModel.hasPrefix("grok-imagine-") {
+                return .modelBased
+            }
+        } else if conversationProvider == .gemini {
+            if conversationModel.contains("-image") || conversationModel.hasPrefix("imagen-") {
+                return .modelBased
+            }
+        }
+
+        // Skip keyword-based image detection when Code Mode is active —
+        // code prompts routinely contain words like "create", "generate", "image"
+        // without intending to produce an actual image.
+        if codeModeActive {
+            return .none
+        }
+
+        // Check for keyword-based detection
+        let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
+        let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
+
+        let hasImageAction = imageKeywords.contains { lowercaseText.contains($0) }
+        let hasImageNoun = imageNouns.contains { lowercaseText.contains($0) }
+
+        if hasImageAction && hasImageNoun {
+            return .keywordBased
+        }
+
+        return .none
+    }
+
+    /// Video is only ever made by an explicitly selected video model.
+    static func isVideoGenerationRequest(provider conversationProvider: ModelProvider, model conversationModel: String) -> Bool {
+        // ONLY trigger video generation when a video model is explicitly selected
+        // Video generation is expensive and should never auto-trigger based on keywords
+        if conversationProvider == .openai {
+            // Check if sora-2 or sora-2-pro is selected
+            if ["sora-2", "sora-2-pro"].contains(conversationModel) {
+                return true
+            }
+        }
+
+        // Check for Grok video models (grok-imagine-video, grok-imagine-video-1.5)
+        if conversationProvider == .grok {
+            if conversationModel.hasPrefix("grok-imagine-video") {
+                return true
+            }
+        }
+
+        // Check for Gemini Veo video models
+        if conversationProvider == .gemini {
+            if conversationModel.starts(with: "veo-") {
+                return true
+            }
+        }
+
+        // Never trigger video generation automatically based on keywords
+        // User must explicitly select a video model to generate videos
+        return false
+    }
+
+    /// What is left to voice of `spokenText`, given everything already
+    /// spoken; nil when nothing is.
+    ///
+    /// Two completion handlers flush TTS — the streaming path (which speaks
+    /// sentence by sentence and then zeroes spokenWordCount) and
+    /// resetStateAfterBotFinishes (which flushes EVERYTHING once the counter
+    /// has been zeroed). Comparing against what has actually been voiced works
+    /// regardless of the route taken.
+    static func textToSpeak(_ spokenText: String, alreadySaid accumulated: String) -> String? {
+        let candidate = collapseWhitespace(spokenText)
+        let alreadySaid = collapseWhitespace(accumulated)
+
+        if !candidate.isEmpty, !alreadySaid.isEmpty {
+            if candidate.hasPrefix(alreadySaid) {
+                // The final flush hands over the WHOLE response, which starts
+                // with everything the incremental path already voiced. Speak
+                // only the tail. A plain "is it contained?" test was not enough:
+                // when the full text carried even a few characters the fragments
+                // missed, the check failed and the entire reply was read again.
+                let remainder = String(candidate.dropFirst(alreadySaid.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return remainder.isEmpty ? nil : remainder
+            } else if alreadySaid.contains(candidate) {
+                return nil
+            }
+        }
+        return spokenText
+    }
+
+    /// Whitespace-insensitive comparison: the incremental path splits on spaces
+    /// and rejoins, so fragment spacing does not match the original exactly.
+    static func collapseWhitespace(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+    /// The prompts a remote dispatch queues for one send: a template's
+    /// permutations (with or without the "templated:" prefix), or the text
+    /// itself, repeated `repeatCount` times for a repeat.
+    static func remoteDispatchPrompts(
+        for inputText: String, disableTemplate: Bool,
+        executionType: QueuedPrompt.ExecutionType, repeatCount: Int
+    ) -> (isTemplate: Bool, prompts: [String]) {
+        let hasPrefix = PromptTemplateParser.isTemplatedPrompt(inputText)
+        let isTemplate = !disableTemplate && (hasPrefix || {
+            // Also check for raw template syntax ({text,text} pattern) without "templated:" prefix
+            let regex = try? NSRegularExpression(pattern: "\\{[^}]*,[^}]*\\}", options: [])
+            let range = NSRange(inputText.startIndex..., in: inputText)
+            return regex?.firstMatch(in: inputText, options: [], range: range) != nil
+        }())
+        var prompts: [String] = []
+
+        if isTemplate {
+            // For prompts with "templated:" prefix, extract the template content
+            // For raw template syntax, use the text as-is for parsing
+            let templateText = hasPrefix ? PromptTemplateParser.extractTemplate(inputText) : inputText
+            if let permutations = try? PromptTemplateParser.generatePermutations(templateText), permutations.count > 1 {
+                prompts = permutations
+                print("📤 Template detected: \(permutations.count) permutations")
+            } else {
+                // Template parsing failed or single result — treat as single prompt
+                prompts = [inputText]
+            }
+        } else {
+            prompts = [inputText]
+        }
+
+        // For repeats, duplicate the prompt list
+        if executionType == .repeat && repeatCount > 1 {
+            var repeated: [String] = []
+            for _ in 1...repeatCount {
+                repeated.append(contentsOf: prompts)
+            }
+            prompts = repeated
+        }
+        return (isTemplate, prompts)
+    }
+
 }
 
 // MARK: - Prompt Template Parser
