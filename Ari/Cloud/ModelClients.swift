@@ -1441,7 +1441,9 @@ extension CloudModelClient {
 
         func processSSETextBuffer(_ bufferString: String, flush: Bool) -> String {
             var remaining = bufferString
-            while let newlineIndex = remaining.firstIndex(of: "\n") {
+            // "\r\n" is a single Character in Swift, so firstIndex(of: "\n")
+            // never finds the end of a CRLF line — match both.
+            while let newlineIndex = remaining.firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) {
                 var line = String(remaining[..<newlineIndex])
                 remaining = String(remaining[remaining.index(after: newlineIndex)...])
                 if line.hasSuffix("\r") { line.removeLast() }

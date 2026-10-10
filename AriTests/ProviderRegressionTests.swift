@@ -67,4 +67,29 @@ final class ProviderRegressionTests: XCTestCase {
         XCTAssertEqual(ProviderStub.last?.request.url?.path, "/model/eu.anthropic.claude-opus-4-7-v1:0/invoke",
                       "the profile id itself is still sent unchanged")
     }
+
+    // MARK: CRLF event streams
+
+    /// Swift treats "\r\n" as ONE Character, so `firstIndex(of: "\n")` never
+    /// finds the end of a CRLF-terminated SSE line. The line ran on into the
+    /// next event and the JSON parser kept only the first object, silently
+    /// dropping the event after every CRLF line — here, a tool call's name.
+    func testGrokStreamingSplitsCRLFLines() async throws {
+        let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Checking\"}}]}\r\n\r\n"
+            + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"list_files\",\"arguments\":\"{}\"}}]}}]}\r\n\r\n"
+            + "data: [DONE]\r\n\r\n"
+        ProviderStub.enqueue(.text(body))
+        let reply = try await CloudModelClient().makeGrokRequestStreaming(prompt: "p", model: "grok-4.5", apiKey: "k")
+        XCTAssertTrue(reply.hasPrefix("Checking"), reply)
+        XCTAssertTrue(reply.contains("list_files"), reply)
+    }
+
+    func testCustomEndpointStreamingSplitsCRLFLines() async throws {
+        let body = "data: {\"model\":\"served\",\"choices\":[{\"delta\":{\"content\":\"one \"}}]}\r\n\r\n"
+            + "data: {\"choices\":[{\"delta\":{\"content\":\"two\"}}]}\r\n\r\n"
+            + "data: [DONE]\r\n\r\n"
+        ProviderStub.enqueue(.text(body))
+        let reply = try await CloudModelClient().makeCustomOpenAIRequestStreaming(prompt: "p", model: "m", baseURL: "localhost:1234")
+        XCTAssertEqual(reply, "one two")
+    }
 }
