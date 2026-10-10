@@ -17423,16 +17423,23 @@ class PromptTemplateParser {
                     expandedOptions.append(expanded)
                 }
 
-                // Calculate total permutations that will be generated
-                // Use checked multiplication to detect overflow
-                var estimatedPermutations = results.count
+                // Calculate total permutations that will be generated.
+                // The options of one group are alternatives, so the group
+                // contributes the SUM of its options' expansions, and that
+                // multiplies what came before it. (Multiplying the options'
+                // counts together made every flat group count as one, so the
+                // limit never applied to an ordinary "{a,b,c}{d,e,f}…"
+                // template and a huge one was generated eagerly.)
+                // Checked arithmetic, so a giant template reports overflow
+                // instead of trapping.
+                var alternatives = 0
                 for optionGroup in expandedOptions {
-                    let (newEstimate, overflowed) = estimatedPermutations.multipliedReportingOverflow(by: optionGroup.count)
-                    if overflowed || newEstimate > maxPermutations {
-                        throw TemplateError.arithmeticOverflow
-                    }
-                    estimatedPermutations = newEstimate
+                    let (sum, overflowed) = alternatives.addingReportingOverflow(optionGroup.count)
+                    if overflowed { throw TemplateError.arithmeticOverflow }
+                    alternatives = sum
                 }
+                let (estimatedPermutations, overflowed) = results.count.multipliedReportingOverflow(by: alternatives)
+                if overflowed { throw TemplateError.arithmeticOverflow }
 
                 // Check if we exceed the limit
                 if estimatedPermutations > maxPermutations {
@@ -17678,11 +17685,15 @@ private struct TemplateStructure {
             currentIndex = template.index(after: currentIndex)
         }
 
-        // Calculate total permutations safely
+        // Calculate total permutations safely. Saturates rather than
+        // trapping: this lazy path is exactly where templates too big to
+        // expand up front end up, and `*=` on a few dozen groups overflowed
+        // Int and crashed the app.
         var total = 1
         for part in parts {
             if case .options(let opts) = part {
-                total *= opts.count
+                let (product, overflowed) = total.multipliedReportingOverflow(by: opts.count)
+                total = overflowed ? Int.max : product
             }
         }
 
