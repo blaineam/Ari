@@ -92,4 +92,27 @@ final class ProviderRegressionTests: XCTestCase {
         let reply = try await CloudModelClient().makeCustomOpenAIRequestStreaming(prompt: "p", model: "m", baseURL: "localhost:1234")
         XCTAssertEqual(reply, "one two")
     }
+
+    // MARK: Custom endpoint registry
+
+    /// remove(id:) asked resolve() whether the selection pointed at the
+    /// endpoint AFTER deleting it, and resolve() hands a dangling selection to
+    /// the first remaining endpoint — so the stale selection always survived.
+    func testRemovingAnEndpointClearsASelectionThatPointedAtIt() {
+        let keys = [CustomEndpointRegistry.endpointsKey, CustomEndpointSettings.selectedModelKey]
+        let saved = SavedDefaults(keys)
+        defer { saved.restore() }
+        CustomEndpointRegistry.endpoints = [
+            CustomEndpoint(id: "reg-a", baseURL: "http://localhost:1234"),
+            CustomEndpoint(id: "reg-b", baseURL: "http://localhost:8080"),
+        ]
+        CustomEndpointSettings.selectedModel = "reg-b::qwen3"
+        CustomEndpointRegistry.remove(id: "reg-b")
+        XCTAssertEqual(CustomEndpointSettings.selectedModel, "")
+
+        CustomEndpointSettings.selectedModel = "reg-a::gemma"
+        CustomEndpointRegistry.endpoints.append(CustomEndpoint(id: "reg-c", baseURL: "http://localhost:9090"))
+        CustomEndpointRegistry.remove(id: "reg-c")
+        XCTAssertEqual(CustomEndpointSettings.selectedModel, "reg-a::gemma", "other selections are left alone")
+    }
 }

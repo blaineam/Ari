@@ -750,11 +750,15 @@ enum CustomEndpointRegistry {
     }
 
     static func remove(id: String) {
+        // Decide before the endpoint goes: once it is gone, resolve() hands a
+        // dangling selection to the first remaining endpoint, so asking
+        // afterwards could never match and the stale selection survived.
+        let selectionPointedHere = resolve(CustomEndpointSettings.selectedModel)?.endpoint.id == id
         endpoints = endpoints.filter { $0.id != id }
         KeychainManager.shared.delete(forKey: "ari-openai-compatible-api-key-\(id)")
         invalidateAPIKeyCache(for: id)
         // Drop the selection if it pointed at the endpoint that just went away.
-        if resolve(CustomEndpointSettings.selectedModel)?.endpoint.id == id {
+        if selectionPointedHere {
             CustomEndpointSettings.selectedModel = ""
         }
     }
