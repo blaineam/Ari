@@ -335,7 +335,22 @@ final class MediaModelStore: ObservableObject {
     /// lookups on the main thread.
     private var cachedDirectory: URL?
 
+    /// Test seam: a stand-in models folder. Always nil in the app.
+    var directoryOverride: URL? {
+        didSet {
+            cachedDirectory = nil
+            currentRecords = [:]
+        }
+    }
+
+    /// Test seam: the session model archives are fetched with.
+    var session: URLSession = .shared
+
     private var directory: URL {
+        if let directoryOverride {
+            try? FileManager.default.createDirectory(at: directoryOverride, withIntermediateDirectories: true)
+            return directoryOverride
+        }
         if let cachedDirectory { return cachedDirectory }
         let resolved = resolveDirectory()
         cachedDirectory = resolved
@@ -368,7 +383,7 @@ final class MediaModelStore: ObservableObject {
     /// no reason to hold two of each. A model that somehow exists in both
     /// places is left alone and the old copy removed — whichever is already at
     /// the destination is the one in use.
-    private func migrate(from legacy: URL, to shared: URL) {
+    func migrate(from legacy: URL, to shared: URL) {
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(
             at: legacy, includingPropertiesForKeys: nil
@@ -645,7 +660,7 @@ final class MediaModelStore: ObservableObject {
         request.timeoutInterval = 120
 
         let delegate = DownloadProgressDelegate(progress: progress)
-        let (file, response) = try await URLSession.shared.download(for: request, delegate: delegate)
+        let (file, response) = try await session.download(for: request, delegate: delegate)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw MediaModelError.downloadFailed(
                 "\(model.displayName): the server answered \(http.statusCode)"

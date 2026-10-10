@@ -38,9 +38,9 @@ enum PhotoInfillResolver {
         }
     }
 
-    static func resolve(_ engine: PhotoInfillEngine) -> PhotoInfillEngine {
+    static func resolve(_ engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> PhotoInfillEngine {
         guard engine == .followsChat else { return engine }
-        return fromSelection()
+        return fromSelection(defaults)
     }
 
     /// What the app's model selection means for image editing.
@@ -49,8 +49,7 @@ enum PhotoInfillResolver {
     /// stores display strings ("Grok", "Gemini"), and matching lowercase
     /// identifiers against those is how the Film Studio silently fell back to
     /// Draw Things for every film.
-    static func fromSelection() -> PhotoInfillEngine {
-        let defaults = UserDefaults.standard
+    static func fromSelection(_ defaults: UserDefaults = .standard) -> PhotoInfillEngine {
         guard defaults.bool(forKey: "UseSelectedModel"),
               let raw = defaults.string(forKey: "SelectedCloudProvider"),
               let provider = ModelProvider(rawValue: raw)
@@ -64,9 +63,9 @@ enum PhotoInfillResolver {
         }
     }
 
-    static func description(of engine: PhotoInfillEngine) -> String {
+    static func description(of engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> String {
         guard engine == .followsChat else { return engine.label }
-        return String(localized: "Selected model — \(fromSelection().label)")
+        return String(localized: "Selected model — \(fromSelection(defaults).label)")
     }
 
     /// The credential for a resolved engine, or nil when there isn't one.
@@ -89,8 +88,8 @@ enum PhotoInfillResolver {
     }
 
     /// Why an engine can't run, said in the words someone can act on.
-    static func unavailableReason(for engine: PhotoInfillEngine) -> String? {
-        let resolved = resolve(engine)
+    static func unavailableReason(for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> String? {
+        let resolved = resolve(engine, defaults: defaults)
         guard resolved != .drawThings else { return nil }
         if let key = credential(for: resolved), !key.isEmpty { return nil }
         switch resolved {
@@ -125,8 +124,8 @@ enum PhotoModelCatalog {
         let name: String
     }
 
-    static func choices(for engine: PhotoInfillEngine) -> [Choice] {
-        switch PhotoInfillResolver.resolve(engine) {
+    static func choices(for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> [Choice] {
+        switch PhotoInfillResolver.resolve(engine, defaults: defaults) {
         case .drawThings:
             // Whatever the server actually has. A hard-coded list would go
             // stale the moment somebody installs a checkpoint.
@@ -155,18 +154,17 @@ enum PhotoModelCatalog {
     /// for repainting a crease in a photograph is rarely the one you want for
     /// answering questions in chat, and overwriting the chat's choice from an
     /// editor would be a surprise.
-    static func storageKey(for engine: PhotoInfillEngine) -> String {
-        "PhotoStudio_Model_\(PhotoInfillResolver.resolve(engine).rawValue)"
+    static func storageKey(for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> String {
+        "PhotoStudio_Model_\(PhotoInfillResolver.resolve(engine, defaults: defaults).rawValue)"
     }
 
     /// The model the engine will actually use: the studio's own choice, then
     /// the app's selection, then whatever the provider lists first.
-    static func selected(for engine: PhotoInfillEngine) -> String? {
-        let resolved = PhotoInfillResolver.resolve(engine)
-        let available = choices(for: engine)
-        let defaults = UserDefaults.standard
+    static func selected(for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> String? {
+        let resolved = PhotoInfillResolver.resolve(engine, defaults: defaults)
+        let available = choices(for: engine, defaults: defaults)
 
-        if let stored = defaults.string(forKey: storageKey(for: engine)),
+        if let stored = defaults.string(forKey: storageKey(for: engine, defaults: defaults)),
            available.contains(where: { $0.id == stored }) {
             return stored
         }
@@ -185,8 +183,8 @@ enum PhotoModelCatalog {
         return available.first?.id
     }
 
-    static func choose(_ id: String, for engine: PhotoInfillEngine) {
-        UserDefaults.standard.set(id, forKey: storageKey(for: engine))
+    static func choose(_ id: String, for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) {
+        defaults.set(id, forKey: storageKey(for: engine, defaults: defaults))
     }
 }
 

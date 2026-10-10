@@ -163,6 +163,15 @@ final class StoryboardStore: ObservableObject {
     /// Test seam: a stand-in library folder. Always nil in the app.
     var directoryOverride: URL?
 
+    /// Test seam: renders a shot in place of the engine — given the shot, the
+    /// engine it resolved to and its starting frame, returns the movie it
+    /// made. Always nil in the app.
+    var engineOverride: ((StoryboardSegment, FilmEngine, Data?) async throws -> URL)?
+
+    /// Test seam: speaks a line to a file in place of FilmNarrator. Always
+    /// nil in the app.
+    var narratorOverride: ((String, URL) async throws -> URL?)?
+
     private var directory: URL {
         if let directoryOverride {
             try? FileManager.default.createDirectory(at: directoryOverride, withIntermediateDirectories: true)
@@ -471,15 +480,19 @@ final class StoryboardStore: ObservableObject {
 
         let engine = FilmEngineResolver.resolve(storyboard.engine)
         let movie: URL
-        switch engine {
-        case .drawThings, .followsChat:
-            movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
-        case .veo, .grokImagine, .sora:
-            movie = try await renderInTheCloud(
-                segment, engine: engine, startFrame: startFrame,
-                narrating: storyboard.narrationMode == .prompted,
-                storyboardModel: storyboard.engineModel
-            )
+        if let engineOverride {
+            movie = try await engineOverride(segment, engine, startFrame)
+        } else {
+            switch engine {
+            case .drawThings, .followsChat:
+                movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
+            case .veo, .grokImagine, .sora:
+                movie = try await renderInTheCloud(
+                    segment, engine: engine, startFrame: startFrame,
+                    narrating: storyboard.narrationMode == .prompted,
+                    storyboardModel: storyboard.engineModel
+                )
+            }
         }
 
         // A filename per take, not per shot. Writing every render to
@@ -527,7 +540,13 @@ final class StoryboardStore: ObservableObject {
             let name = "narration-\(segment.id.uuidString).caf"
             let destination = folder(for: working).appendingPathComponent(name)
             do {
-                if try await FilmNarrator.speak(line, to: destination) != nil {
+                let spokenTo: URL?
+                if let narratorOverride {
+                    spokenTo = try await narratorOverride(line, destination)
+                } else {
+                    spokenTo = try await FilmNarrator.speak(line, to: destination)
+                }
+                if spokenTo != nil {
                     updated.narrationFilename = name
                     working.replace(updated)
                     spoken += 1
