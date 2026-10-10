@@ -174,6 +174,19 @@ open class LLM: ObservableObject {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Releases MLX's GPU buffer cache.
+    ///
+    /// Not in the Simulator: MLX can't create a Metal device there, and any MLX
+    /// call — even clearing an empty cache — constructs one and aborts the
+    /// process (reference_mlx_simulator_abort). Switching a conversation to a
+    /// cloud model, or just releasing a Bot, ran `cleanup()` and took the whole
+    /// app down; nothing is ever loaded there, so there is nothing to clear.
+    static func clearGPUCache() {
+        #if !targetEnvironment(simulator)
+        Memory.clearCache()
+        #endif
+    }
+
     /// Register for memory pressure notifications once at class load time
     private static let memoryPressureObserver: AnyObject = {
         #if os(iOS)
@@ -187,12 +200,14 @@ open class LLM: ObservableObject {
                 print("⚠️ [MLX] Memory warning during generation — skipping GPU cache clear to avoid corruption")
             } else {
                 print("⚠️ [MLX] Memory warning received — clearing GPU cache")
-                Memory.clearCache()
+                LLM.clearGPUCache()
             }
         }
         // Cap MLX's GPU allocator cache to 256MB on iOS — tighter limit for more headroom
+        #if !targetEnvironment(simulator)
         Memory.cacheLimit = 256 * 1024 * 1024
         print("🔧 [MLX] GPU cache limit set to 256MB")
+        #endif
         #endif
         return NSObject()
     }()
@@ -820,7 +835,7 @@ open class LLM: ObservableObject {
 
         // Only clear GPU cache if no other instance is using any model
         if LLM.sharedModelCache.isEmpty {
-            Memory.clearCache()
+            LLM.clearGPUCache()
         }
 
         self.output = ""
@@ -837,7 +852,7 @@ open class LLM: ObservableObject {
         sharedModelCache.removeAll()
         sharedModelLoadTasks.removeAll()
         sharedModelIsVLM.removeAll()
-        Memory.clearCache()
+        clearGPUCache()
         print("🧹 Shared model cache cleared, GPU cache cleared")
     }
 
@@ -847,7 +862,7 @@ open class LLM: ObservableObject {
         modelContainer = nil
         modelLoadTask = nil
         modelLoadError = nil
-        Memory.clearCache()
+        LLM.clearGPUCache()
         print("🧹 Model container released from LLM instance")
     }
 
