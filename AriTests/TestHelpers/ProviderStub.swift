@@ -52,6 +52,11 @@ final class ProviderStub: URLProtocol {
     /// Bytes per `didLoad` call. Small by default so SSE/NDJSON/event-stream
     /// parsers have to stitch events back together across reads.
     nonisolated(unsafe) static var chunkSize = 7
+    /// When set, only requests whose body contains this text are answered or
+    /// recorded; anything else fails at once without touching the queue. The
+    /// test host is the live app, and its own background work (title
+    /// generation, refreshes) can otherwise take a reply meant for the test.
+    nonisolated(unsafe) static var requiredBodyMarker: String?
 
     static var recorded: [Recorded] { lock.withLock { _recorded } }
     static var last: Recorded? { recorded.last }
@@ -73,6 +78,7 @@ final class ProviderStub: URLProtocol {
             _recorded = []
         }
         chunkSize = 7
+        requiredBodyMarker = nil
     }
 
     static func session() -> URLSession {
@@ -104,6 +110,10 @@ final class ProviderStub: URLProtocol {
 
     override func startLoading() {
         let body = Self.bodyData(of: request)
+        if let marker = Self.requiredBodyMarker, !String(decoding: body, as: UTF8.self).contains(marker) {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
         let reply: Reply = Self.lock.withLock {
             Self._recorded.append(Recorded(request: request, body: body))
             if let route = Self.routes.first(where: { $0.match(request) }) {
