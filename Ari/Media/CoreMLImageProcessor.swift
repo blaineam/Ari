@@ -349,7 +349,13 @@ actor CoreMLImageProcessor {
         let plane = width * height
         var rgba = [UInt8](repeating: 255, count: plane * 4)
         for index in 0..<plane {
-            let weight = max(weights[index], 0.0001)
+            // The exact weight, not a floor under it. Every tile fades towards
+            // its own edge, and at the picture's border no neighbour overlaps
+            // to make up the difference: a corner pixel is weighted about 1e-8.
+            // Flooring that at 1e-4 divided its colour by ten thousand, so
+            // every processed picture came back with black corners and a dark
+            // first row and column fading in from each corner.
+            let weight = weights[index] > 0 ? weights[index] : 1
             for channel in 0..<3 {
                 let value = accumulated[channel * plane + index] / weight
                 rgba[index * 4 + channel] = UInt8(max(0, min(255, value * 255)))
