@@ -1742,15 +1742,25 @@ extension CloudModelClient {
 
         var fullContent = ""
         var buffer = ""
+        var pendingBytes = Data()
         var objectCount = 0
 
         // Parse streaming JSON responses
         // Gemini sends data in chunks that may split JSON objects
         for try await byte in bytes {
-            // Accumulate bytes into string buffer
-            if let char = String(bytes: [byte], encoding: .utf8) {
-                buffer.append(char)
+            // Accumulate bytes until they form a whole UTF-8 character. A lone
+            // byte of a multi-byte character is not a string, and decoding
+            // byte by byte silently dropped every accented letter, CJK
+            // character and emoji from the reply.
+            pendingBytes.append(byte)
+            guard let decoded = String(data: pendingBytes, encoding: .utf8) else {
+                // UTF-8 characters are at most four bytes; anything longer
+                // that still won't decode is malformed — drop it, don't stall.
+                if pendingBytes.count >= 4 { pendingBytes.removeAll() }
+                continue
             }
+            pendingBytes.removeAll()
+            buffer.append(decoded)
 
             // Try to extract complete JSON objects from buffer
             // Look for complete objects by matching braces
@@ -1762,13 +1772,30 @@ extension CloudModelClient {
                     break
                 }
 
-                // Count braces to find matching closing brace
+                // Count braces to find the matching closing brace, skipping
+                // string values: streamed code is full of unbalanced braces
+                // ("func f() {"), and counting those lost the object and
+                // every one after it.
                 var braceCount = 0
+                var inString = false
+                var escaped = false
                 var closeBrace: String.Index?
 
                 for index in buffer[openBrace...].indices {
                     let char = buffer[index]
-                    if char == "{" {
+                    if inString {
+                        if escaped {
+                            escaped = false
+                        } else if char == "\\" {
+                            escaped = true
+                        } else if char == "\"" {
+                            inString = false
+                        }
+                        continue
+                    }
+                    if char == "\"" {
+                        inString = true
+                    } else if char == "{" {
                         braceCount += 1
                     } else if char == "}" {
                         braceCount -= 1
