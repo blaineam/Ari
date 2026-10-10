@@ -2562,8 +2562,7 @@ extension CloudModelClient {
     /// for on-demand invocation of newer models.
     private static func bedrockInferenceProfileId(for model: String, region: AWSBedrockRegion) -> String {
         // If the model already has a geographic prefix (us., eu., ap.), use as-is
-        let geoPrexifes = ["us.", "eu.", "ap."]
-        for prefix in geoPrexifes {
+        for prefix in bedrockGeoPrefixes {
             if model.hasPrefix(prefix) {
                 return model
             }
@@ -2576,14 +2575,30 @@ extension CloudModelClient {
         return "\(region.inferenceProfilePrefix).\(model)"
     }
 
+    /// Cross-region inference-profile prefixes ("us.anthropic.claude-…").
+    private static let bedrockGeoPrefixes = ["us.", "eu.", "ap."]
+
+    /// The vendor model id behind an inference-profile id, which is what the
+    /// request body and the temperature gate depend on:
+    /// "us.meta.llama3-…" → "meta.llama3-…".
+    static func bedrockVendorModelId(_ model: String) -> String {
+        for prefix in bedrockGeoPrefixes where model.hasPrefix(prefix) {
+            return String(model.dropFirst(prefix.count))
+        }
+        return model
+    }
+
     // MARK: - Bedrock Request Body Builders
 
     private func buildBedrockRequestBody(
         prompt: String,
-        model: String,
+        model profileOrModel: String,
         history: [Chat],
         systemPrompt: String
     ) -> [String: Any] {
+        // Route by vendor, not by the profile's geographic prefix: a
+        // "us.meta.llama…" profile must get the Llama body, not Anthropic's.
+        let model = Self.bedrockVendorModelId(profileOrModel)
         if model.hasPrefix("anthropic.") {
             return buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
         } else if model.hasPrefix("meta.") {

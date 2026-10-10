@@ -45,4 +45,26 @@ final class ProviderRegressionTests: XCTestCase {
         let reply = try await CloudModelClient().makeGeminiRequestStreaming(prompt: "p", model: "gemini-3.5-flash", apiKey: "k")
         XCTAssertEqual(reply, "func f() {\n    print(\"}\")\n}")
     }
+
+    // MARK: Bedrock inference profiles
+
+    /// A geographic inference-profile id ("us.meta.llama…") was routed by its
+    /// "us." prefix rather than its vendor, so it got the Anthropic Messages
+    /// body Llama/Titan/Mistral reject, and "us.anthropic.claude-opus-4-7…"
+    /// slipped past the temperature gate that model 400s on.
+    func testBedrockProfileIdsAreRoutedByTheirVendor() async throws {
+        ProviderStub.enqueue(.json(["generation": "llama"]))
+        _ = try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "us.meta.llama3-1-70b-instruct-v1:0",
+                                                            region: .usEast1, bearerToken: "t")
+        XCTAssertNotNil(ProviderStub.last?.json?["prompt"], "Llama gets its prompt-template body")
+        XCTAssertNil(ProviderStub.last?.json?["messages"])
+
+        ProviderStub.enqueue(.json(["content": [["text": "claude"]]]))
+        _ = try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "eu.anthropic.claude-opus-4-7-v1:0",
+                                                            region: .euWest1, bearerToken: "t")
+        XCTAssertNotNil(ProviderStub.last?.json?["messages"])
+        XCTAssertNil(ProviderStub.last?.json?["temperature"], "Opus 4.7 rejects temperature however it is addressed")
+        XCTAssertEqual(ProviderStub.last?.request.url?.path, "/model/eu.anthropic.claude-opus-4-7-v1:0/invoke",
+                      "the profile id itself is still sent unchanged")
+    }
 }
