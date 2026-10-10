@@ -235,7 +235,7 @@ extension CloudModelClient {
     /// self-signed cert, so they must not go through the pinning session.
     private func session(for url: URL) -> URLSession {
         if let host = url.host?.lowercased(), EndpointValidator.isLocalOrPrivateHost(host) {
-            return URLSession.shared
+            return UnpinnedSession.shared
         }
         return PinnedSession.shared
     }

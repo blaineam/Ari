@@ -1604,7 +1604,7 @@ class Bot: LLM {
         }
     }
 
-    private func formatErrorMessage(_ error: Error, provider: ModelProvider) -> String {
+    func formatErrorMessage(_ error: Error, provider: ModelProvider) -> String {
         var message = "❌ An error occurred"
         
         // Add provider context

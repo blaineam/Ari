@@ -54,6 +54,13 @@ final class GrokAuthService: ObservableObject {
     private let keychain = KeychainManager.shared
     private var pollTask: Task<Void, Never>?
 
+    /// Test seams. The device-code poll sleeps the server's `interval` (3 s
+    /// minimum) between attempts and sign-in opens the verification page in
+    /// the browser; tests shrink the one and capture the other. The app never
+    /// sets either.
+    nonisolated(unsafe) static var devicePollNanosecondsPerSecond: UInt64 = 1_000_000_000
+    nonisolated(unsafe) static var urlOpenerOverride: ((URL) -> Void)?
+
     struct DeviceAuthPresentation: Equatable {
         let userCode: String
         let verificationURL: URL
@@ -184,7 +191,7 @@ final class GrokAuthService: ObservableObject {
         request.httpBody = formEncode(body).data(using: .utf8)
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await UnpinnedSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let msg = String(data: data, encoding: .utf8) ?? "device code request failed"
                 lastError = "SuperGrok sign-in failed: \(msg)"
@@ -386,7 +393,7 @@ final class GrokAuthService: ObservableObject {
         request.httpBody = formEncode(body).data(using: .utf8)
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await UnpinnedSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let access = json["access_token"] as? String, !access.isEmpty
@@ -433,7 +440,7 @@ final class GrokAuthService: ObservableObject {
                     }
                     return
                 }
-                try? await Task.sleep(nanoseconds: UInt64(sleepSeconds) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(sleepSeconds) * Self.devicePollNanosecondsPerSecond)
                 if Task.isCancelled { return }
 
                 var request = URLRequest(url: Self.tokenEndpoint)
@@ -447,7 +454,7 @@ final class GrokAuthService: ObservableObject {
                 request.httpBody = self.formEncode(body).data(using: .utf8)
 
                 do {
-                    let (data, response) = try await URLSession.shared.data(for: request)
+                    let (data, response) = try await UnpinnedSession.shared.data(for: request)
                     guard let http = response as? HTTPURLResponse else { continue }
                     let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 
@@ -516,7 +523,7 @@ final class GrokAuthService: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await UnpinnedSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             else { return nil }
@@ -647,6 +654,10 @@ final class GrokAuthService: ObservableObject {
     }
 
     private func openURL(_ url: URL) {
+        if let opener = Self.urlOpenerOverride {
+            opener(url)
+            return
+        }
         #if os(macOS)
         NSWorkspace.shared.open(url)
         #elseif canImport(UIKit)

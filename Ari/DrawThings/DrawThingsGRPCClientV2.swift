@@ -257,6 +257,10 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
     private let inactivityTimeout: TimeInterval = 20 * 60
     private let resourceTimeout: TimeInterval = 3600
 
+    /// Test seam: URLProtocol classes installed on every call's session so
+    /// AriTests can answer gRPC calls with canned frames. Always nil in the app.
+    nonisolated(unsafe) static var testProtocolClasses: [AnyClass]?
+
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
         self.baseURL = baseURL
         self.sharedSecret = sharedSecret
@@ -490,6 +494,9 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
         configuration.timeoutIntervalForRequest = inactivityTimeout
         configuration.timeoutIntervalForResource = resourceTimeout
         configuration.waitsForConnectivity = false
+        if let protocolClasses = Self.testProtocolClasses {
+            configuration.protocolClasses = protocolClasses
+        }
 
         return AsyncThrowingStream { continuation in
             let queue = OperationQueue()

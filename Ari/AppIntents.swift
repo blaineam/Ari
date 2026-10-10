@@ -1353,7 +1353,7 @@ struct AskAri: AppIntent {
     }
 
     /// Map the pre-5.6 provider/model enum parameters onto the router.
-    private func legacyResolution() -> IntentModelRouter.ResolvedModel? {
+    func legacyResolution() -> IntentModelRouter.ResolvedModel? {
         func make(_ provider: ModelProvider, _ modelID: String) -> IntentModelRouter.ResolvedModel {
             IntentModelRouter.ResolvedModel(
                 provider: provider,
@@ -1402,7 +1402,7 @@ struct AskAri: AppIntent {
     }
 
     // Check if the prompt is requesting image generation
-    private func isImageGenerationRequest(_ prompt: String) -> Bool {
+    func isImageGenerationRequest(_ prompt: String) -> Bool {
         let lowercased = prompt.lowercased()
 
         // Image generation keywords

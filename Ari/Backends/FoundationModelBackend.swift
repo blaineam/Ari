@@ -37,8 +37,16 @@ final class FoundationModelBackend: ChatModelBackend {
     /// tests can supply a deterministic builder instead of running real OCR.
     private let imageContextBuilder: VisionImageContextBuilding
 
-    init(imageContextBuilder: VisionImageContextBuilding = VisionImageContextBuilder()) {
+    /// Test seam: pins `availability` so the unavailable path is deterministic
+    /// whatever the host's Apple Intelligence state. Always nil in the app.
+    private let availabilityOverride: ChatBackendAvailability?
+
+    init(
+        imageContextBuilder: VisionImageContextBuilding = VisionImageContextBuilder(),
+        availabilityOverride: ChatBackendAvailability? = nil
+    ) {
         self.imageContextBuilder = imageContextBuilder
+        self.availabilityOverride = availabilityOverride
     }
 
     /// Whether the system model can consume the pixels directly.
@@ -67,7 +75,13 @@ final class FoundationModelBackend: ChatModelBackend {
     }
 
     var availability: ChatBackendAvailability {
-        switch model.availability {
+        if let availabilityOverride { return availabilityOverride }
+        return Self.map(model.availability)
+    }
+
+    /// The framework's availability in Ari's terms.
+    static func map(_ availability: SystemLanguageModel.Availability) -> ChatBackendAvailability {
+        switch availability {
         case .available:
             return .available
         case .unavailable(let reason):
@@ -285,7 +299,7 @@ final class FoundationModelBackend: ChatModelBackend {
 
     /// Build a session seeded with the persona instructions and the prior
     /// conversation turns, so multi-turn context survives across calls.
-    private static func makeSession(
+    static func makeSession(
         history: [ChatBackendMessage],
         instructions: String,
         tools: [any Tool]
@@ -342,7 +356,7 @@ final class FoundationModelBackend: ChatModelBackend {
     // MARK: - Error mapping
 
     /// Map FoundationModels errors to friendly, user-facing messages.
-    private static func friendlyError(_ error: Error) -> Error {
+    static func friendlyError(_ error: Error) -> Error {
         if let backendError = error as? ChatBackendError {
             return backendError
         }

@@ -273,7 +273,7 @@ private class CertificatePinningDelegate: NSObject, URLSessionDelegate {
 }
 
 /// Shared URLSession with certificate pinning for remote API calls.
-/// Local service calls (Ollama, Draw Things) should continue using URLSession.shared.
+/// Local service calls (Ollama, Draw Things) should use UnpinnedSession.shared.
 enum PinnedSession {
     static var shared: URLSession { testOverride ?? pinned }
 
@@ -286,6 +286,18 @@ enum PinnedSession {
     /// Test seam: AriTests route provider requests to a stub URLProtocol so
     /// request bodies and response parsing are checked with no network.
     /// Always nil in the app.
+    nonisolated(unsafe) static var testOverride: URLSession?
+}
+
+/// The plain (unpinned) session for self-hosted services — Ollama, LM Studio
+/// and other OpenAI-compatible servers on the user's own network — and for
+/// xAI's OAuth endpoints. Always `URLSession.shared` in the app.
+enum UnpinnedSession {
+    static var shared: URLSession { testOverride ?? URLSession.shared }
+
+    /// Test seam, like `PinnedSession.testOverride`: lets AriTests answer
+    /// local-service requests from a stub URLProtocol instead of registering
+    /// one globally. Always nil in the app.
     nonisolated(unsafe) static var testOverride: URLSession?
 }
 
@@ -310,6 +322,11 @@ class CloudModelClient: ObservableObject {
     /// Called as Draw Things reports sampling progress, so the chat UI can show
     /// a live step count, ETA and preview instead of an indefinite spinner.
     var drawThingsProgressHandler: ((DrawThingsProgress) -> Void)?
+
+    /// Delay between status polls of a Sora, Grok or Veo video job. Ten
+    /// seconds in the app; tests set it to zero so the polling paths run
+    /// against sequenced stub responses without sleeping.
+    nonisolated(unsafe) static var videoPollIntervalNanoseconds: UInt64 = 10_000_000_000
 
     func setOutput(to newOutput: String) async {
         await MainActor.run {
@@ -1885,7 +1902,7 @@ extension CloudModelClient {
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await UnpinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // If chat endpoint fails, try the older generate endpoint
@@ -1968,7 +1985,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for NDJSON parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await UnpinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // If chat endpoint fails, try the older generate endpoint with streaming
@@ -2088,7 +2105,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for NDJSON parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await UnpinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -2187,7 +2204,7 @@ extension CloudModelClient {
         }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await UnpinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -2221,7 +2238,7 @@ extension CloudModelClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(from: url)
+            (data, response) = try await UnpinnedSession.shared.data(from: url)
         } catch {
             throw OllamaCheckError.network(error.localizedDescription)
         }
@@ -2901,7 +2918,7 @@ extension CloudModelClient {
         let maxAttempts = 180  // 30 minutes max (10s intervals)
 
         while attempts < maxAttempts {
-            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds between polls
+            try await Task.sleep(nanoseconds: Self.videoPollIntervalNanoseconds)  // 10 seconds between polls
             attempts += 1
 
             let status = try await getSoraVideoStatus(videoId: videoId, apiKey: apiKey)
@@ -3749,7 +3766,7 @@ extension CloudModelClient {
         let maxAttempts = 180  // 30 minutes max (10s intervals)
 
         while attempts < maxAttempts {
-            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds between polls
+            try await Task.sleep(nanoseconds: Self.videoPollIntervalNanoseconds)  // 10 seconds between polls
             attempts += 1
 
             let status = try await getGrokVideoStatus(requestId: requestId, apiKey: apiKey)
@@ -3913,7 +3930,7 @@ extension CloudModelClient {
         let maxAttempts = 180  // 30 minutes max (10s intervals)
 
         while attempts < maxAttempts {
-            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
+            try await Task.sleep(nanoseconds: Self.videoPollIntervalNanoseconds)  // 10 seconds
             attempts += 1
 
             // Validate operationName to prevent path traversal (should match "operations/xxx" format)
