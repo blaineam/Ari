@@ -662,7 +662,7 @@ public class MLXModelDownloader: ObservableObject {
     /// and no in-progress `.incomplete` markers left by swift-transformers' Hub.
     /// PREFERS the explicit `.ari-download-complete` marker file when present —
     /// our downloader writes it only after every file has successfully landed.
-    private static func isCompleteModelDirectory(_ dir: URL) -> Bool {
+    static func isCompleteModelDirectory(_ dir: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
             return false
         }
@@ -700,7 +700,7 @@ public class MLXModelDownloader: ObservableObject {
     /// but either an `.incomplete` marker is still on disk, or no weight files have landed yet,
     /// or the shard manifest references files that are missing.
     /// Used by the management UI so users can see and delete (or resume) stuck downloads.
-    private static func isPartialModelDirectory(_ dir: URL) -> Bool {
+    static func isPartialModelDirectory(_ dir: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
             return false
         }
@@ -1197,7 +1197,7 @@ public class MLXModelDownloader: ObservableObject {
 
     /// Some mlx-community model conversions strip the chat_template from tokenizer_config.json.
     /// This method checks and injects the appropriate template based on model type.
-    private static func ensureChatTemplate(at modelDir: URL) {
+    static func ensureChatTemplate(at modelDir: URL) {
         let tokenizerConfigURL = modelDir.appendingPathComponent("tokenizer_config.json")
         guard let data = try? Data(contentsOf: tokenizerConfigURL),
               var config = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -1273,7 +1273,7 @@ public class MLXModelDownloader: ObservableObject {
 
     // MARK: - Helpers
 
-    private static func directorySize(_ url: URL) -> UInt64 {
+    static func directorySize(_ url: URL) -> UInt64 {
         guard let enumerator = FileManager.default.enumerator(
             at: url,
             includingPropertiesForKeys: [.fileSizeKey],
