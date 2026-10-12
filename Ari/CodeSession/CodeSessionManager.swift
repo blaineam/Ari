@@ -348,7 +348,7 @@ class CodeSessionManager: ObservableObject {
     private var sessionInjectedRulePaths: Set<String> = []
 
     /// URLSession for web fetching
-    private lazy var webSession: URLSession = {
+    lazy var webSession: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 60
@@ -2295,7 +2295,7 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Generate MCP tools section for system prompt
-    private func mcpToolsPromptSection() -> String {
+    func mcpToolsPromptSection() -> String {
         let mcpManager = MCPManager.shared
         guard !mcpManager.allTools.isEmpty else { return "" }
 
@@ -4920,7 +4920,7 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Parse DuckDuckGo HTML search results into a readable format
-    private func parseSearchResults(html: String) -> String {
+    func parseSearchResults(html: String) -> String {
         var results: [String] = []
 
         // Extract result blocks — DuckDuckGo uses <a class="result__a" for links
