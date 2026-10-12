@@ -71,7 +71,7 @@ struct DataURLImageProvider: ImageProvider {
 /// Decodes a `data:image/...;base64,<payload>` URL into an Image. Done off
 /// the main thread because large screenshots can produce 200-500 KB of
 /// base64 text, which is non-trivial to decode synchronously in body{}.
-private struct DataURLImageView: View {
+struct DataURLImageView: View {
     let url: URL
     @State private var image: PlatformImage?
     @State private var failed = false
@@ -134,7 +134,7 @@ private struct DataURLImageView: View {
 
 /// Loads an image from a local file URL. Used for browser screenshots
 /// written to NSTemporaryDirectory() and referenced via `file://`.
-private struct FileURLImageView: View {
+struct FileURLImageView: View {
     let url: URL
 
     var body: some View {

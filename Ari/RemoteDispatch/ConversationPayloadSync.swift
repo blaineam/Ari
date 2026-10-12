@@ -255,7 +255,14 @@ final class ConversationPayloadSync {
     /// that changed nothing a peer can see costs no traffic at all.
     private var lastPublishedFingerprint: [UUID: Int] = [:]
 
-    private init() {}
+    /// The LAN link payloads go out on. The app's own transport; tests inject
+    /// a loopback one.
+    private let transport: LANPeerTransport
+
+    private init() { transport = LANPeerTransport.shared }
+
+    /// Test seam: publish over a transport that is not the app's.
+    init(transport: LANPeerTransport) { self.transport = transport }
 
     // MARK: Sending
 
@@ -271,7 +278,7 @@ final class ConversationPayloadSync {
         // Screenshot mode runs the real app on the owner's account against a
         // staged in-memory conversation. It must never reach another device.
         if AriScreenshotMode.isActive { return }
-        guard LANPeerTransport.shared.hasConnectedPeers else { return }
+        guard transport.hasConnectedPeers else { return }
 
         // A conversation nobody has spoken in is a placeholder — `ChatModel`
         // makes one at launch and another whenever the last one is deleted.
@@ -301,7 +308,7 @@ final class ConversationPayloadSync {
         lastPublishedFingerprint[conversation.id] = fingerprint
         lastPublishedAt[conversation.id] = now
 
-        LANPeerTransport.shared.broadcast(type: "conversationPayload", payload: made.frame)
+        transport.broadcast(type: "conversationPayload", payload: made.frame)
 
         let carried = payload.isPartial
             ? "\(made.carriedMessageCount) of \(payload.totalMessageCount)"

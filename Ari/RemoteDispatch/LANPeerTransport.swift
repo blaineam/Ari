@@ -270,56 +270,63 @@ final class LANPeerTransport {
 
             // Route into the same handlers the CloudKit signals feed.
             onMessage = { type, payload in
-                // Attachment traffic is handled entirely off the main actor,
-                // before the hop below. A 128KB chunk decoded and appended on
-                // the main thread several times a second is exactly the cost
-                // this transport exists to avoid imposing on the UI, and none
-                // of it needs `ChatModel` — only the filesystem.
-                switch type {
-                case "attachmentManifest", "attachmentRequest", "attachmentChunk":
-                    AttachmentLANSync.shared.handle(type: type, payload: payload)
-                    return
-                default:
-                    break
-                }
-                Task { @MainActor in
-                    switch type {
-                    case "assistantDelta":
-                        AssistantStreamSync.shared.applyRemote(payload)
-                    case "queue":
-                        await DispatchQueueProcessor.shared.handleSignalWithPayload(payload)
-                    case "heartbeat":
-                        await AriHelpersRegistry.shared.handleHeartbeatSignal(payload)
-                    case "imageProgress":
-                        ImageProgressSync.shared.applyRemote(payload)
-                    case "conversationSync":
-                        guard let payload,
-                              let contextID = String(data: payload, encoding: .utf8) else { return }
-                        NotificationCenter.default.post(
-                            name: .cloudKitConversationSyncSignal,
-                            object: nil,
-                            userInfo: ["contextID": contextID]
-                        )
-                    case "conversationPayload":
-                        ConversationPayloadSync.shared.applyRemote(payload)
-                    case "codeSession":
-                        var userInfo: [String: Any] = [:]
-                        if let payload { userInfo["payloadData"] = payload }
-                        NotificationCenter.default.post(
-                            name: .cloudKitCodeSessionSignal,
-                            object: nil,
-                            userInfo: userInfo.isEmpty ? nil : userInfo
-                        )
-                    default:
-                        break
-                    }
-                }
+                Self.routeIncoming(type: type, payload: payload)
             }
 
             startListener()
             startBrowser()
             log.notice("STARTED device=\(self.deviceID, privacy: .public)")
             DispatchDiagnosticLog.log("LAN started, device=\(self.deviceID)")
+        }
+    }
+
+    /// Hand a frame received from a peer to the handler for its type — the
+    /// same handlers the CloudKit signals feed. Static so the routing table can
+    /// be exercised without a Bonjour-advertising transport.
+    static func routeIncoming(type: String, payload: Data?) {
+        // Attachment traffic is handled entirely off the main actor,
+        // before the hop below. A 128KB chunk decoded and appended on
+        // the main thread several times a second is exactly the cost
+        // this transport exists to avoid imposing on the UI, and none
+        // of it needs `ChatModel` — only the filesystem.
+        switch type {
+        case "attachmentManifest", "attachmentRequest", "attachmentChunk":
+            AttachmentLANSync.shared.handle(type: type, payload: payload)
+            return
+        default:
+            break
+        }
+        Task { @MainActor in
+            switch type {
+            case "assistantDelta":
+                AssistantStreamSync.shared.applyRemote(payload)
+            case "queue":
+                await DispatchQueueProcessor.shared.handleSignalWithPayload(payload)
+            case "heartbeat":
+                await AriHelpersRegistry.shared.handleHeartbeatSignal(payload)
+            case "imageProgress":
+                ImageProgressSync.shared.applyRemote(payload)
+            case "conversationSync":
+                guard let payload,
+                      let contextID = String(data: payload, encoding: .utf8) else { return }
+                NotificationCenter.default.post(
+                    name: .cloudKitConversationSyncSignal,
+                    object: nil,
+                    userInfo: ["contextID": contextID]
+                )
+            case "conversationPayload":
+                ConversationPayloadSync.shared.applyRemote(payload)
+            case "codeSession":
+                var userInfo: [String: Any] = [:]
+                if let payload { userInfo["payloadData"] = payload }
+                NotificationCenter.default.post(
+                    name: .cloudKitCodeSessionSignal,
+                    object: nil,
+                    userInfo: userInfo.isEmpty ? nil : userInfo
+                )
+            default:
+                break
+            }
         }
     }
 

@@ -438,7 +438,10 @@ final class AppIntentsRoutingTests: XCTestCase {
         ask.openaiModel = .gpt5_5
         ProviderStub.enqueue(sse("legacy"))
         _ = try await ask.perform()
-        XCTAssertEqual(ProviderStub.last?.json?["model"] as? String, "gpt-5.5")
+        // The test host is the live app: a background refresh can land a request of
+        // its own after ours (an empty-bodied one has no "model"), so look for the
+        // last request that actually asked a model something.
+        XCTAssertEqual(ProviderStub.recorded.last(where: { $0.json?["model"] != nil })?.json?["model"] as? String, "gpt-5.5")
     }
 
     // MARK: - Conversation writer
