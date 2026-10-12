@@ -1344,10 +1344,15 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
     /// until done. Files download serially so a single slot is enough.
     private var currentURLTask: URLSessionDownloadTask?
 
+    /// Test seam: URL protocols that answer in place of the network. Always
+    /// nil in the app.
+    nonisolated(unsafe) static var testProtocolClasses: [AnyClass]?
+
     init(onProgress: @escaping ProgressCallback) {
         self.onProgress = onProgress
         super.init()
         let config = URLSessionConfiguration.default
+        if let classes = Self.testProtocolClasses { config.protocolClasses = classes }
         config.timeoutIntervalForRequest = 90
         config.timeoutIntervalForResource = 0  // unbounded — big shards
         config.waitsForConnectivity = true

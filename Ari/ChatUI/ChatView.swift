@@ -4354,18 +4354,7 @@ struct ChatView: View {
         }
     }
 
-    private func inlineToolIcon(for tool: String) -> String {
-        switch tool {
-        case "read_file": return "doc.text"
-        case "write_file": return "doc.text.fill"
-        case "edit_file": return "pencil"
-        case "list_files": return "folder"
-        case "run_command": return "terminal"
-        case "web_search": return "magnifyingglass"
-        case "web_fetch": return "globe"
-        default: return "wrench"
-        }
-    }
+    private func inlineToolIcon(for tool: String) -> String { ChatPresentation.inlineToolIcon(for: tool) }
 
     // MARK: - Code Session Sidebar (macOS)
     //
@@ -5991,18 +5980,7 @@ struct ChatView: View {
     }
 
     /// Get an SF Symbol name for a tool
-    private func toolIconName(for tool: String) -> String {
-        switch tool {
-        case "read_file": return "doc.text"
-        case "write_file": return "doc.badge.plus"
-        case "edit_file": return "pencil"
-        case "run_command": return "terminal"
-        case "web_search", "search": return "magnifyingglass"
-        case "git_diff": return "arrow.left.arrow.right"
-        case "list_files": return "folder"
-        default: return "wrench"
-        }
-    }
+    private func toolIconName(for tool: String) -> String { ChatPresentation.approvalToolIcon(for: tool) }
 
     // MARK: - Dispatch Queue Status Bar
 
@@ -8103,38 +8081,23 @@ struct ChatView: View {
         }
     }
     
+    /// The model chosen for each provider, as the chat screen holds them.
+    private var modelSelections: ChatModelSelections {
+        ChatModelSelections(
+            openAI: selectedOpenAIModel, grok: selectedGrokModel, anthropic: selectedAnthropicModel,
+            claudeAgent: selectedClaudeAgentModel, gemini: selectedGeminiModel, ollama: selectedOllamaModel,
+            customEndpoint: selectedCustomEndpointModel, drawThings: selectedDrawThingsModel,
+            bedrock: selectedBedrockModel, local: selectedLocalModel
+        )
+    }
+
     private func getCurrentModelInfo() -> (provider: ModelProvider, model: String) {
         // Screenshot mode never shows the owner's real provider/model — the Mac
         // rig runs the real app in the real container. Always Apple Intelligence.
         if AriScreenshotMode.isActive { return (.appleIntelligence, "Apple Intelligence") }
-        if useSelectedModel {
-            switch selectedCloudProvider {
-            case .openai:
-                return (.openai, selectedOpenAIModel)
-            case .grok:
-                return (.grok, selectedGrokModel)
-            case .anthropic:
-                return (.anthropic, selectedAnthropicModel)
-            case .claudeAgent:
-                return (.claudeAgent, selectedClaudeAgentModel)
-            case .gemini:
-                return (.gemini, selectedGeminiModel)
-            case .ollama:
-                return (.ollama, selectedOllamaModel)
-            case .openAICompatible:
-                return (.openAICompatible, selectedCustomEndpointModel)
-            case .drawThings:
-                return (.drawThings, selectedDrawThingsModel)
-            case .bedrock:
-                return (.bedrock, selectedBedrockModel)
-            case .appleIntelligence:
-                return (.appleIntelligence, "Apple Intelligence")
-            case .local:
-                return (.local, selectedLocalModel)
-            }
-        } else {
-            return (.local, selectedLocalModel)
-        }
+        return ChatModelSelections.current(
+            useSelectedModel: useSelectedModel, cloudProvider: selectedCloudProvider, selections: modelSelections
+        )
     }
 
     // Helper function to get the target conversation for the current response
@@ -8911,8 +8874,8 @@ struct ChatView: View {
                 let client     = conversationBot.selectedModelClient
                 let realInput  = client.lastInputTokens
                 let realOutput = client.lastOutputTokens
-                let inputToks  = realInput  > 0 ? realInput  : max(1, result.count / 4)
-                let outputToks = realOutput > 0 ? realOutput : max(1, response.count / 4)
+                let inputToks  = ChatPresentation.tokenCount(reported: realInput, text: result)
+                let outputToks = ChatPresentation.tokenCount(reported: realOutput, text: response)
                 let provider   = conversationBot.lastUsedProvider
                 let model      = conversationBot.lastUsedModel
                 codeSession.sessionMetrics.addUsage(
@@ -9010,9 +8973,8 @@ struct ChatView: View {
                     let tokens = codeSession.sessionMetrics.totalTokens
                     let cost = codeSession.sessionMetrics.totalCost
                     let toolSummary = codeSession.currentToolSummary ?? codeSession.currentToolName ?? ""
-                    let tokenStr = tokens >= 1000 ? String(format: "~%.1fk tokens", Double(tokens) / 1000.0) : "\(tokens) tokens"
-                    let costStr = cost > 0.0001 ? String(format: " · $%.3f", cost) : ""
-                    return "🔧 Running code session...\nStep \(iter)/\(maxIter) · \(toolSummary) · \(tokenStr)\(costStr)"
+                    return ChatPresentation.codeSessionProgress(
+                        step: iter, of: maxIter, tool: toolSummary, tokens: tokens, cost: cost)
                 }
                 await agenticLoopWritePlaceholder(conversationID: conversationID, content: enrichedPlaceholder, bot: conversationBot)
                 // Also write code session sync file for the status bar on iOS.
@@ -9413,77 +9375,17 @@ struct ChatView: View {
         // Apply Draw Things generation settings via UserDefaults (read by ModelClients).
         // Snapshot every key we touch so the device's own settings survive the
         // dispatch, including ones the sender left unset.
-        var origDTSettings: [String: Any] = [:]
-        var touchedDTKeys: [String] = []
+        var drawThingsScope: DefaultsOverrideScope?
         if let dts = queuedPrompt.drawThingsSettings {
-            var overrides: [String: Any] = [:]
-            if let v = dts.steps { overrides["DrawThings_Steps"] = v }
-            if let v = dts.guidanceScale { overrides["DrawThings_GuidanceScale"] = v }
-            if let v = dts.width { overrides["DrawThings_Width"] = v }
-            if let v = dts.height { overrides["DrawThings_Height"] = v }
-            if let v = dts.seed { overrides["DrawThings_Seed"] = v }
-            if let v = dts.sampler { overrides["DrawThings_Sampler"] = v }
-            if let v = dts.strength { overrides["DrawThings_Strength"] = v }
-            if let v = dts.numFrames { overrides["DrawThings_NumFrames"] = v }
-            if let v = dts.framesPerSecond { overrides["DrawThings_FPS"] = v }
-            if let v = dts.negativePrompt { overrides["DrawThings_NegativePrompt"] = v }
-
-            touchedDTKeys = Array(overrides.keys)
-            for key in touchedDTKeys {
-                if let existing = UserDefaults.standard.object(forKey: key) {
-                    origDTSettings[key] = existing
-                }
-                UserDefaults.standard.set(overrides[key], forKey: key)
-            }
+            drawThingsScope = DefaultsOverrideScope.apply(RemoteDispatchOverrides.drawThings(dts))
             print("📤 Remote dispatch: applied Draw Things settings override (steps:\(dts.steps ?? 20), guidance:\(dts.guidanceScale ?? 7.0), \(dts.width ?? 1024)x\(dts.height ?? 1024), frames:\(dts.numFrames ?? 1))")
         }
 
         // Apply image generation settings via UserDefaults (read by ModelClients)
-        var origImageSize: String? = nil
-        var origImageQuality: String? = nil
-        var origGeminiAspectRatio: String? = nil
-        var origGeminiImageSize: String? = nil
-        var origGeminiPersonGeneration: String? = nil
-        var origGrokAspectRatio: String? = nil
-        var origGrokResolution: String? = nil
+        var imageScope: DefaultsOverrideScope?
         if let imgSettings = queuedPrompt.imageSettings {
-            origImageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size")
-            origImageQuality = UserDefaults.standard.string(forKey: "ImageGeneration_Quality")
-            origGeminiAspectRatio = UserDefaults.standard.string(forKey: "GeminiImage_AspectRatio")
-            origGeminiImageSize = UserDefaults.standard.string(forKey: "GeminiImage_Size")
-            origGeminiPersonGeneration = UserDefaults.standard.string(forKey: "GeminiImage_PersonGeneration")
-            origGrokAspectRatio = UserDefaults.standard.string(forKey: "GrokImage_AspectRatio")
-            origGrokResolution = UserDefaults.standard.string(forKey: "GrokImage_Resolution")
-            if let size = imgSettings.size {
-                UserDefaults.standard.set(size, forKey: "ImageGeneration_Size")
-                print("📤 Remote dispatch: applied image size override → \(size)")
-            }
-            if let quality = imgSettings.quality {
-                UserDefaults.standard.set(quality, forKey: "ImageGeneration_Quality")
-                print("📤 Remote dispatch: applied image quality override → \(quality)")
-            }
-            // Gemini image settings
-            if let v = imgSettings.geminiAspectRatio {
-                UserDefaults.standard.set(v, forKey: "GeminiImage_AspectRatio")
-                print("📤 Remote dispatch: applied Gemini aspect ratio override → \(v)")
-            }
-            if let v = imgSettings.geminiImageSize {
-                UserDefaults.standard.set(v, forKey: "GeminiImage_Size")
-                print("📤 Remote dispatch: applied Gemini image size override → \(v)")
-            }
-            if let v = imgSettings.geminiPersonGeneration {
-                UserDefaults.standard.set(v, forKey: "GeminiImage_PersonGeneration")
-                print("📤 Remote dispatch: applied Gemini person generation override → \(v)")
-            }
-            // Grok image settings
-            if let v = imgSettings.grokAspectRatio {
-                UserDefaults.standard.set(v, forKey: "GrokImage_AspectRatio")
-                print("📤 Remote dispatch: applied Grok aspect ratio override → \(v)")
-            }
-            if let v = imgSettings.grokResolution {
-                UserDefaults.standard.set(v, forKey: "GrokImage_Resolution")
-                print("📤 Remote dispatch: applied Grok resolution override → \(v)")
-            }
+            imageScope = DefaultsOverrideScope.apply(RemoteDispatchOverrides.image(imgSettings))
+            print("📤 Remote dispatch: applied image settings override")
         }
 
         // Activate code session if the sender had one active and this device can execute code
@@ -9646,39 +9548,10 @@ struct ChatView: View {
             }
 
             // Restore original Draw Things generation settings
-            for key in touchedDTKeys {
-                if let value = origDTSettings[key] {
-                    UserDefaults.standard.set(value, forKey: key)
-                } else {
-                    UserDefaults.standard.removeObject(forKey: key)
-                }
-            }
+            drawThingsScope?.restore()
 
             // Restore original image generation settings
-            if queuedPrompt.imageSettings != nil {
-                if let orig = origImageSize {
-                    UserDefaults.standard.set(orig, forKey: "ImageGeneration_Size")
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "ImageGeneration_Size")
-                }
-                if let orig = origImageQuality {
-                    UserDefaults.standard.set(orig, forKey: "ImageGeneration_Quality")
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "ImageGeneration_Quality")
-                }
-                // Restore Gemini image settings
-                if let orig = origGeminiAspectRatio { UserDefaults.standard.set(orig, forKey: "GeminiImage_AspectRatio") }
-                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_AspectRatio") }
-                if let orig = origGeminiImageSize { UserDefaults.standard.set(orig, forKey: "GeminiImage_Size") }
-                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_Size") }
-                if let orig = origGeminiPersonGeneration { UserDefaults.standard.set(orig, forKey: "GeminiImage_PersonGeneration") }
-                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_PersonGeneration") }
-                // Restore Grok image settings
-                if let orig = origGrokAspectRatio { UserDefaults.standard.set(orig, forKey: "GrokImage_AspectRatio") }
-                else { UserDefaults.standard.removeObject(forKey: "GrokImage_AspectRatio") }
-                if let orig = origGrokResolution { UserDefaults.standard.set(orig, forKey: "GrokImage_Resolution") }
-                else { UserDefaults.standard.removeObject(forKey: "GrokImage_Resolution") }
-            }
+            imageScope?.restore()
         }
 
         // Get the response and also update the QueuedPrompt with image/video URLs
@@ -10839,8 +10712,7 @@ struct ChatView: View {
         // Only check for paste operations, not manual typing
         // A paste is detected when multiple characters are added at once (more than 1 character difference)
         // and the new text contains the old text (i.e., characters were added, not replaced entirely)
-        let addedLength = newValue.count - oldValue.count
-        let isPasteOperation = addedLength > 1 && (oldValue.isEmpty || newValue.hasPrefix(oldValue) || newValue.hasSuffix(oldValue) || newValue.contains(oldValue))
+        let isPasteOperation = ChatPresentation.isPasteOperation(newValue: newValue, oldValue: oldValue)
 
         guard isPasteOperation else { return }
 
@@ -10855,35 +10727,7 @@ struct ChatView: View {
     }
 
     private func containsUnescapedTemplateBrackets(_ text: String) -> Bool {
-        // If text starts with "templated:", it's intentional template syntax
-        if text.lowercased().hasPrefix("templated:") {
-            return false
-        }
-
-        // Check for unescaped {, }, or ,
-        // Escaped would be \{, \}, or \,
-        var index = text.startIndex
-        while index < text.endIndex {
-            let char = text[index]
-
-            if char == "{" || char == "}" || char == "," {
-                // Check if it's escaped
-                if index > text.startIndex {
-                    let prevIndex = text.index(before: index)
-                    if text[prevIndex] == "\\" {
-                        // This character is escaped, skip it
-                        index = text.index(after: index)
-                        continue
-                    }
-                }
-                // Found unescaped template character
-                return true
-            }
-
-            index = text.index(after: index)
-        }
-
-        return false
+        ChatPresentation.containsUnescapedTemplateBrackets(text)
     }
 
     private func autoEscapeTemplateCharacters() {
@@ -10913,66 +10757,11 @@ struct ChatView: View {
     }
 
     private func escapeTemplateBrackets(_ text: String) -> String {
-        var result = ""
-        var index = text.startIndex
-
-        while index < text.endIndex {
-            let char = text[index]
-
-            if char == "{" || char == "}" || char == "," {
-                // Check if already escaped
-                if index > text.startIndex {
-                    let prevIndex = text.index(before: index)
-                    if text[prevIndex] == "\\" {
-                        // Already escaped
-                        result.append(char)
-                        index = text.index(after: index)
-                        continue
-                    }
-                }
-                // Escape it
-                result.append("\\")
-                result.append(char)
-            } else {
-                result.append(char)
-            }
-
-            index = text.index(after: index)
-        }
-
-        return result
+        ChatPresentation.escapeTemplateBrackets(text)
     }
 
     private func formatAsTemplatedPrompt(_ text: String) -> String {
-        // Treat each line as a CSV row and wrap in brackets
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
-
-        if lines.isEmpty {
-            return text
-        }
-
-        // Build templated prompt
-        var result = "templated: "
-
-        for (index, line) in lines.enumerated() {
-            // Remove newlines within the line and replace with spaces
-            let cleanedLine = line.replacingOccurrences(of: "\r", with: " ")
-                                 .replacingOccurrences(of: "\n", with: " ")
-                                 .trimmingCharacters(in: .whitespaces)
-
-            // Escape any existing brackets in the content
-            let escapedLine = escapeTemplateBrackets(cleanedLine)
-
-            // Wrap in brackets
-            result += "{\(escapedLine)}"
-
-            // Add space between bracket blocks (except after last one)
-            if index < lines.count - 1 {
-                result += " "
-            }
-        }
-
-        return result
+        ChatPresentation.formatAsTemplatedPrompt(text)
     }
 
     private var busyProviderTitle: String {
@@ -11249,30 +11038,7 @@ struct ChatView: View {
     }
 
     private func getModelDisplayName(provider: ModelProvider, model: String) -> String {
-        switch provider {
-        case .openai:
-            return "OpenAI \(model)"
-        case .grok:
-            return "Grok \(model)"
-        case .anthropic:
-            return "Claude \(model)"
-        case .claudeAgent:
-            return "Claude Agent \(model)"
-        case .gemini:
-            return "Gemini \(model)"
-        case .ollama:
-            return "Ollama \(model)"
-        case .openAICompatible:
-            return "\(CustomEndpointSettings.displayLabel) \(model)"
-        case .drawThings:
-            return "Draw Things \(model)"
-        case .bedrock:
-            return "Bedrock \(model)"
-        case .appleIntelligence:
-            return "Apple Intelligence"
-        case .local:
-            return "Local \(model)"
-        }
+        ChatPresentation.modelDisplayName(provider: provider, model: model)
     }
 
     private func switchToModel(provider: ModelProvider, model: String) {
@@ -11534,30 +11300,7 @@ struct ChatView: View {
             await MainActor.run {
                 targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
 
-                switch targetConversation.selectedProvider {
-                case .openai:
-                    targetConversation.selectedModel = self.selectedOpenAIModel
-                case .grok:
-                    targetConversation.selectedModel = self.selectedGrokModel
-                case .anthropic:
-                    targetConversation.selectedModel = self.selectedAnthropicModel
-                case .claudeAgent:
-                    targetConversation.selectedModel = self.selectedClaudeAgentModel
-                case .gemini:
-                    targetConversation.selectedModel = self.selectedGeminiModel
-                case .ollama:
-                    targetConversation.selectedModel = self.selectedOllamaModel
-                case .openAICompatible:
-                    targetConversation.selectedModel = self.selectedCustomEndpointModel
-                case .drawThings:
-                    targetConversation.selectedModel = self.selectedDrawThingsModel
-                case .bedrock:
-                    targetConversation.selectedModel = self.selectedBedrockModel
-                case .appleIntelligence:
-                    targetConversation.selectedModel = "Apple Intelligence"
-                case .local:
-                    targetConversation.selectedModel = self.selectedLocalModel
-                }
+                targetConversation.selectedModel = self.modelSelections.model(for: targetConversation.selectedProvider)
 
                 chatModel.update(targetConversation)
                 print("🔄 Synced global settings to conversation BEFORE repeat execution")
@@ -11796,30 +11539,7 @@ struct ChatView: View {
 
             await MainActor.run {
 
-                switch targetConversation.selectedProvider {
-                case .openai:
-                    targetConversation.selectedModel = self.selectedOpenAIModel
-                case .grok:
-                    targetConversation.selectedModel = self.selectedGrokModel
-                case .anthropic:
-                    targetConversation.selectedModel = self.selectedAnthropicModel
-                case .claudeAgent:
-                    targetConversation.selectedModel = self.selectedClaudeAgentModel
-                case .gemini:
-                    targetConversation.selectedModel = self.selectedGeminiModel
-                case .ollama:
-                    targetConversation.selectedModel = self.selectedOllamaModel
-                case .openAICompatible:
-                    targetConversation.selectedModel = self.selectedCustomEndpointModel
-                case .drawThings:
-                    targetConversation.selectedModel = self.selectedDrawThingsModel
-                case .bedrock:
-                    targetConversation.selectedModel = self.selectedBedrockModel
-                case .appleIntelligence:
-                    targetConversation.selectedModel = "Apple Intelligence"
-                case .local:
-                    targetConversation.selectedModel = self.selectedLocalModel
-                }
+                targetConversation.selectedModel = self.modelSelections.model(for: targetConversation.selectedProvider)
 
                 chatModel.update(targetConversation)
                 print("🔄 Synced global settings to conversation BEFORE template execution")
@@ -11983,30 +11703,7 @@ struct ChatView: View {
 
             await MainActor.run {
 
-                switch targetConversation.selectedProvider {
-                case .openai:
-                    targetConversation.selectedModel = self.selectedOpenAIModel
-                case .grok:
-                    targetConversation.selectedModel = self.selectedGrokModel
-                case .anthropic:
-                    targetConversation.selectedModel = self.selectedAnthropicModel
-                case .claudeAgent:
-                    targetConversation.selectedModel = self.selectedClaudeAgentModel
-                case .gemini:
-                    targetConversation.selectedModel = self.selectedGeminiModel
-                case .ollama:
-                    targetConversation.selectedModel = self.selectedOllamaModel
-                case .openAICompatible:
-                    targetConversation.selectedModel = self.selectedCustomEndpointModel
-                case .drawThings:
-                    targetConversation.selectedModel = self.selectedDrawThingsModel
-                case .bedrock:
-                    targetConversation.selectedModel = self.selectedBedrockModel
-                case .appleIntelligence:
-                    targetConversation.selectedModel = "Apple Intelligence"
-                case .local:
-                    targetConversation.selectedModel = self.selectedLocalModel
-                }
+                targetConversation.selectedModel = self.modelSelections.model(for: targetConversation.selectedProvider)
 
                 chatModel.update(targetConversation)
                 print("🔄 Synced global settings to conversation BEFORE lazy template execution")
@@ -12504,19 +12201,7 @@ struct ChatView: View {
         // so we don't use stale provider from a previous image generation
         guard var currentConv = chatModel.current else { return }
         currentConv.selectedProvider = useSelectedModel ? selectedCloudProvider : .local
-        switch currentConv.selectedProvider {
-        case .openai: currentConv.selectedModel = selectedOpenAIModel
-        case .grok: currentConv.selectedModel = selectedGrokModel
-        case .anthropic: currentConv.selectedModel = selectedAnthropicModel
-        case .claudeAgent: currentConv.selectedModel = selectedClaudeAgentModel
-        case .gemini: currentConv.selectedModel = selectedGeminiModel
-        case .ollama: currentConv.selectedModel = selectedOllamaModel
-        case .openAICompatible: currentConv.selectedModel = selectedCustomEndpointModel
-        case .drawThings: currentConv.selectedModel = selectedDrawThingsModel
-        case .bedrock: currentConv.selectedModel = selectedBedrockModel
-        case .appleIntelligence: currentConv.selectedModel = "Apple Intelligence"
-        case .local: currentConv.selectedModel = selectedLocalModel
-        }
+        currentConv.selectedModel = self.modelSelections.model(for: currentConv.selectedProvider)
         let imageDetectionType = detectImageGenerationType(inputText, conversation: currentConv)
         let isImageRequest = imageDetectionType != .none
         let isVideoRequest = isVideoGenerationRequest(inputText, conversation: currentConv)
@@ -12886,30 +12571,7 @@ struct ChatView: View {
                     currentConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
 
                     // CRITICAL: Also sync the model selection based on provider
-                    switch currentConversation.selectedProvider {
-                    case .openai:
-                        currentConversation.selectedModel = self.selectedOpenAIModel
-                    case .grok:
-                        currentConversation.selectedModel = self.selectedGrokModel
-                    case .anthropic:
-                        currentConversation.selectedModel = self.selectedAnthropicModel
-                    case .claudeAgent:
-                        currentConversation.selectedModel = self.selectedClaudeAgentModel
-                    case .gemini:
-                        currentConversation.selectedModel = self.selectedGeminiModel
-                    case .ollama:
-                        currentConversation.selectedModel = self.selectedOllamaModel
-                    case .openAICompatible:
-                        currentConversation.selectedModel = self.selectedCustomEndpointModel
-                    case .drawThings:
-                        currentConversation.selectedModel = self.selectedDrawThingsModel
-                    case .bedrock:
-                        currentConversation.selectedModel = self.selectedBedrockModel
-                    case .appleIntelligence:
-                        currentConversation.selectedModel = "Apple Intelligence"
-                    case .local:
-                        currentConversation.selectedModel = self.selectedLocalModel
-                    }
+                    currentConversation.selectedModel = self.modelSelections.model(for: currentConversation.selectedProvider)
 
                     chatModel.update(currentConversation)
                     print("🔵 Synced conversation settings - provider: \(currentConversation.selectedProvider.rawValue), model: \(currentConversation.selectedModel)")
@@ -13274,30 +12936,7 @@ struct ChatView: View {
             if !isBackgroundExecution {
                 if useSelectedModel {
                     currentConversation.lastUsedProvider = selectedCloudProvider
-                    switch selectedCloudProvider {
-                    case .openai:
-                        currentConversation.lastUsedModel = selectedOpenAIModel
-                    case .grok:
-                        currentConversation.lastUsedModel = selectedGrokModel
-                    case .anthropic:
-                        currentConversation.lastUsedModel = selectedAnthropicModel
-                    case .claudeAgent:
-                        currentConversation.lastUsedModel = selectedClaudeAgentModel
-                    case .gemini:
-                        currentConversation.lastUsedModel = selectedGeminiModel
-                    case .ollama:
-                        currentConversation.lastUsedModel = selectedOllamaModel
-                    case .openAICompatible:
-                        currentConversation.lastUsedModel = selectedCustomEndpointModel
-                    case .local:
-                        currentConversation.lastUsedModel = selectedLocalModel
-                    case .drawThings:
-                        currentConversation.lastUsedModel = "draw-things"
-                    case .bedrock:
-                        currentConversation.lastUsedModel = selectedBedrockModel
-                    case .appleIntelligence:
-                        currentConversation.lastUsedModel = "Apple Intelligence"
-                    }
+                    currentConversation.lastUsedModel = self.modelSelections.lastUsedModel(for: selectedCloudProvider)
                 } else {
                     currentConversation.lastUsedProvider = .local
                     currentConversation.lastUsedModel = selectedLocalModel
@@ -13501,49 +13140,29 @@ struct ChatView: View {
             providerExplicitlySelected = true
             onDevicePictureModelID = resolved.model?.id
         }
-        // Check if conversation's provider supports image generation
-        else if conversationProvider == .local || conversationProvider == .appleIntelligence,
-           inputImageDataArray.isEmpty,
-           let onDevice = await MainActor.run(body: { [pictureConversation = targetConversation] in
-               LocalDiffusion.shared.pictureModel(for: pictureConversation)
-           }) {
-            // Made on this device with an installed Core ML model.
-            imageProvider = .local
-            imageModel = onDevice.displayName
-            apiKey = "local"
-            providerExplicitlySelected = true
-        } else if conversationProvider == .drawThings {
-            // Use Draw Things if selected (no API key needed)
-            imageProvider = .drawThings
-            imageModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
-            apiKey = "local" // Dummy key for Draw Things
-            providerExplicitlySelected = true
-            print("🖼️ Using Draw Things (explicitly selected): \(imageModel)")
-        } else if conversationProvider == .grok {
-            // Use Grok if selected and API key exists
-            if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
-                imageProvider = .grok
-                imageModel = conversationModel // Use the conversation's selected model
-                apiKey = grokKey
-                providerExplicitlySelected = true
-                print("🖼️ Using Grok (explicitly selected): \(conversationModel)")
-            } else {
+        else {
+            let askedForOnDeviceModel = inputImageDataArray.isEmpty
+                && (conversationProvider == .local || conversationProvider == .appleIntelligence)
+            let onDeviceName: String? = askedForOnDeviceModel
+                ? await MainActor.run(body: { [pictureConversation = targetConversation] in
+                    LocalDiffusion.shared.pictureModel(for: pictureConversation)?.displayName
+                })
+                : nil
+            if let route = ImageGenerationRouting.explicitRoute(
+                provider: conversationProvider, model: conversationModel,
+                onDeviceModelName: onDeviceName, drawThingsModel: selectedDrawThingsModel,
+                grokKey: { GrokCredentialResolver.bearerTokenSync() },
+                openAIKey: { KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) },
+                geminiKey: { KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) }
+            ) {
+                imageProvider = route.provider
+                imageModel = route.model
+                apiKey = route.apiKey
+                providerExplicitlySelected = route.isExplicit
+                print("🖼️ Using \(route.provider.rawValue) (explicitly selected): \(route.model)")
+            } else if conversationProvider == .grok {
                 print("⚠️ Grok selected but API key not configured")
             }
-        } else if conversationProvider == .openai {
-            // Use OpenAI if selected
-            imageProvider = .openai
-            imageModel = conversationModel // Use the conversation's selected model
-            apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey)
-            providerExplicitlySelected = true
-            print("🖼️ Using OpenAI (explicitly selected): \(conversationModel)")
-        } else if conversationProvider == .gemini {
-            // Use Gemini if selected (supports image generation with specific models)
-            imageProvider = .gemini
-            imageModel = conversationModel
-            apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey)
-            providerExplicitlySelected = true
-            print("🖼️ Using Gemini (explicitly selected): \(conversationModel)")
         }
 
         // ONLY fall back to other providers if NO provider was explicitly selected (e.g., using local model)
@@ -13566,34 +13185,19 @@ struct ChatView: View {
                 }
                 return
             }
-            // Try Draw Things first (self-hosted, no API key needed)
-            let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
-            if !drawThingsURL.isEmpty {
-                imageProvider = .drawThings
-                let drawThingsModelName = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
-                imageModel = drawThingsModelName
-                apiKey = "local" // Dummy key for Draw Things
+            if let fallback = ImageGenerationRouting.fallbackRoute(
+                drawThingsServerURL: UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "",
+                drawThingsModel: selectedDrawThingsModel,
+                grokKey: { GrokCredentialResolver.bearerTokenSync() }, grokModel: selectedGrokModel,
+                openAIKey: { KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) },
+                openAIModel: selectedOpenAIModel
+            ) {
+                imageProvider = fallback.provider
+                imageModel = fallback.model
+                apiKey = fallback.apiKey
                 // Update CONVERSATION settings
-                targetConversation.selectedProvider = .drawThings
-                targetConversation.selectedModel = drawThingsModelName
-            }
-            // Try Grok next
-            else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
-                imageProvider = .grok
-                imageModel = selectedGrokModel
-                apiKey = grokKey
-                // Update CONVERSATION settings
-                targetConversation.selectedProvider = .grok
-                targetConversation.selectedModel = selectedGrokModel
-            }
-            // Fall back to OpenAI
-            else if let openAIKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !openAIKey.isEmpty {
-                imageProvider = .openai
-                imageModel = selectedOpenAIModel
-                apiKey = openAIKey
-                // Update CONVERSATION settings
-                targetConversation.selectedProvider = .openai
-                targetConversation.selectedModel = selectedOpenAIModel
+                targetConversation.selectedProvider = fallback.provider
+                targetConversation.selectedModel = fallback.model
             }
         }
 
@@ -14748,14 +14352,7 @@ struct ChatView: View {
         return status.isRunning || status.positionInLine > 0
     }
 
-    private func ordinal(_ value: Int) -> String {
-        switch value {
-        case 1: return "1st"
-        case 2: return "2nd"
-        case 3: return "3rd"
-        default: return "\(value)th"
-        }
-    }
+    private func ordinal(_ value: Int) -> String { ChatPresentation.ordinal(value) }
 
     /// Seconds left in a local template run.
     ///
@@ -14777,14 +14374,9 @@ struct ChatView: View {
             return shared
         }
 
-        guard progress.total > 0, progress.current > 0, progress.current < progress.total,
-              let started = templateRunStartedAt[conversationID] else {
-            return nil
-        }
-        let elapsed = now.timeIntervalSince(started)
-        guard elapsed > 0 else { return nil }
-        let average = elapsed / Double(progress.current)
-        return average * Double(progress.total - progress.current)
+        return ChatPresentation.templateETA(
+            current: progress.current, total: progress.total,
+            startedAt: templateRunStartedAt[conversationID], now: now)
     }
 
     /// Runs whatever is in the input box `count` times, before it has ever been
@@ -14830,19 +14422,11 @@ struct ChatView: View {
     /// progress store itself, so a new preview repaints one bubble instead of
     /// invalidating the whole chat.
     private func livePreviewConversationID(for message: Message, in messages: [Message]) -> UUID? {
-        guard let conversationID = chatModel.current?.id,
-              message.imageFilename == nil,
-              messages.last?.id == message.id else {
-            return nil
-        }
-        // Normally the preview belongs to the assistant's placeholder bubble.
-        // On the device that *dispatched* the prompt there is no such bubble —
-        // only the user's message — so the preview attaches there instead. That
-        // was why the phone showed a live status line but never the image.
-        if message.isCurrentUser {
-            return ImageProgressSync.shared.remote[conversationID] != nil ? conversationID : nil
-        }
-        return conversationID
+        guard let conversationID = chatModel.current?.id else { return nil }
+        return ChatPresentation.livePreviewConversationID(
+            message: message, in: messages, conversationID: conversationID,
+            hasRemoteProgress: ImageProgressSync.shared.remote[conversationID] != nil
+        )
     }
 
     /// True when the selected Draw Things model produces frames rather than a
@@ -14860,8 +14444,7 @@ struct ChatView: View {
 
     /// "33 frames · 1.4s" — a frame count means nothing without the rate.
     private func drawThingsClipLength(_ frames: Int, fps: Int) -> String {
-        let seconds = Double(frames) / Double(max(1, fps))
-        return String(format: "%d frames · %.1fs", frames, seconds)
+        ChatPresentation.clipLength(frames, fps: fps)
     }
 
     /// One line describing what the profile will actually do, so the settings
@@ -15188,11 +14771,7 @@ struct ChatView: View {
     }
 
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
-        if modelFilename == "gemma-4-e2b-it-4bit" {
-            return "Gemma 4 E2B"
-        }
-        // For other models, clean up display name
-        return modelFilename.replacingOccurrences(of: ".gguf", with: "")
+        ChatPresentation.localModelDisplayName(modelFilename)
     }
     
     private func getCurrentModelIcon() -> String {
@@ -15294,25 +14873,7 @@ struct ChatView: View {
     }
     
     private func getConversationTitle(_ conversation: Conversation) -> String {
-        // If title is "New Chat", try to use first user message
-        if conversation.title == "New Chat" {
-            // Find first user message (skip default message at index 0)
-            if let firstUserMessage = conversation.messages.first(where: { $0.isCurrentUser }) {
-                let content = firstUserMessage.content
-                let maxLength = 50
-                if content.count > maxLength {
-                    return String(content.prefix(maxLength)) + "..."
-                } else {
-                    return content
-                }
-            }
-        }
-        // "New Chat" is the stored default and is compared against all over
-        // the app, so it stays English on disk and is translated only here.
-        if conversation.title == "New Chat" {
-            return String(localized: "New Chat")
-        }
-        return conversation.title
+        ChatPresentation.conversationTitle(conversation)
     }
 
     /// Conversation opened from Spotlight / OpenConversation intent —
@@ -16072,23 +15633,7 @@ struct ChatView: View {
             let bubbleClass = isUser ? "user-bubble" : "assistant-bubble"
             let messageAlignment = isUser ? "end": "start";
 
-            // For user messages, escape HTML and convert newlines
-            // For assistant messages, keep raw content for markdown processing
-            let messageContent: String
-            if isUser {
-                messageContent = message.content
-                    .replacingOccurrences(of: "&", with: "&amp;")
-                    .replacingOccurrences(of: "<", with: "&lt;")
-                    .replacingOccurrences(of: ">", with: "&gt;")
-                    .replacingOccurrences(of: "\"", with: "&quot;")
-                    .replacingOccurrences(of: "\n", with: "<br>")
-            } else {
-                // For assistant messages, escape only the bare minimum to prevent XSS
-                // Markdown rendering will handle the rest
-                messageContent = message.content
-                    .replacingOccurrences(of: "&", with: "&amp;")
-                    .replacingOccurrences(of: "<script", with: "&lt;script", options: .caseInsensitive)
-            }
+            let messageContent = ChatPresentation.exportedMessageContent(message.content, isUser: isUser)
 
             messagesHTML += """
                 <div class="message" style="justify-content: flex-\(messageAlignment);">
@@ -17324,6 +16869,406 @@ enum ChatSendPolicy {
         return (isTemplate, prompts)
     }
 
+}
+
+// MARK: - Remote dispatch settings overrides
+
+/// Keys set in UserDefaults for the length of one job and put back after:
+/// a key that was unset is removed again, not left at the job's value.
+struct DefaultsOverrideScope {
+    private var saved: [(key: String, value: Any?)] = []
+
+    static func apply(_ overrides: [String: Any], defaults: UserDefaults = .standard) -> DefaultsOverrideScope {
+        var scope = DefaultsOverrideScope()
+        for key in overrides.keys.sorted() {
+            scope.saved.append((key, defaults.object(forKey: key)))
+            defaults.set(overrides[key], forKey: key)
+        }
+        return scope
+    }
+
+    func restore(defaults: UserDefaults = .standard) {
+        for (key, value) in saved {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+    }
+}
+
+/// The UserDefaults a sender's generation settings stand in for on the
+/// executing device. Only what the sender set is included.
+enum RemoteDispatchOverrides {
+
+    static func drawThings(_ settings: QueuedPrompt.DrawThingsSettings) -> [String: Any] {
+        var overrides: [String: Any] = [:]
+        if let v = settings.steps { overrides["DrawThings_Steps"] = v }
+        if let v = settings.guidanceScale { overrides["DrawThings_GuidanceScale"] = v }
+        if let v = settings.width { overrides["DrawThings_Width"] = v }
+        if let v = settings.height { overrides["DrawThings_Height"] = v }
+        if let v = settings.seed { overrides["DrawThings_Seed"] = v }
+        if let v = settings.sampler { overrides["DrawThings_Sampler"] = v }
+        if let v = settings.strength { overrides["DrawThings_Strength"] = v }
+        if let v = settings.numFrames { overrides["DrawThings_NumFrames"] = v }
+        if let v = settings.framesPerSecond { overrides["DrawThings_FPS"] = v }
+        if let v = settings.negativePrompt { overrides["DrawThings_NegativePrompt"] = v }
+        return overrides
+    }
+
+    static func image(_ settings: QueuedPrompt.ImageSettings) -> [String: Any] {
+        var overrides: [String: Any] = [:]
+        if let v = settings.size { overrides["ImageGeneration_Size"] = v }
+        if let v = settings.quality { overrides["ImageGeneration_Quality"] = v }
+        if let v = settings.geminiAspectRatio { overrides["GeminiImage_AspectRatio"] = v }
+        if let v = settings.geminiImageSize { overrides["GeminiImage_Size"] = v }
+        if let v = settings.geminiPersonGeneration { overrides["GeminiImage_PersonGeneration"] = v }
+        if let v = settings.grokAspectRatio { overrides["GrokImage_AspectRatio"] = v }
+        if let v = settings.grokResolution { overrides["GrokImage_Resolution"] = v }
+        return overrides
+    }
+}
+
+// MARK: - Which engine makes a picture
+
+/// A choice of engine for one picture request.
+struct ImageGenerationRoute: Equatable {
+    var provider: ModelProvider
+    var model: String
+    /// "local" for on-device engines, which need no key.
+    var apiKey: String?
+    /// The conversation asked for this provider by name, so a missing key is
+    /// an error to report rather than a reason to try another provider.
+    var isExplicit: Bool
+}
+
+enum ImageGenerationRouting {
+
+    /// The engine a conversation's own provider calls for, or nil when its
+    /// provider doesn't make pictures (or Grok has no credentials), in which
+    /// case the fallbacks apply.
+    static func explicitRoute(
+        provider: ModelProvider, model: String, onDeviceModelName: String?, drawThingsModel: String,
+        grokKey: () -> String?, openAIKey: () -> String?, geminiKey: () -> String?
+    ) -> ImageGenerationRoute? {
+        switch provider {
+        case .local, .appleIntelligence:
+            guard let onDeviceModelName else { return nil }
+            return ImageGenerationRoute(provider: .local, model: onDeviceModelName, apiKey: "local", isExplicit: true)
+        case .drawThings:
+            return ImageGenerationRoute(
+                provider: .drawThings, model: drawThingsModel.isEmpty ? "draw-things" : drawThingsModel,
+                apiKey: "local", isExplicit: true)
+        case .grok:
+            guard let key = grokKey(), !key.isEmpty else { return nil }
+            return ImageGenerationRoute(provider: .grok, model: model, apiKey: key, isExplicit: true)
+        case .openai:
+            return ImageGenerationRoute(provider: .openai, model: model, apiKey: openAIKey(), isExplicit: true)
+        case .gemini:
+            return ImageGenerationRoute(provider: .gemini, model: model, apiKey: geminiKey(), isExplicit: true)
+        case .anthropic, .claudeAgent, .ollama, .openAICompatible, .bedrock:
+            return nil
+        }
+    }
+
+    /// Where a request goes when its conversation named no usable engine:
+    /// Draw Things when a server is set, else Grok, else OpenAI; nil when
+    /// none has what it needs.
+    static func fallbackRoute(
+        drawThingsServerURL: String, drawThingsModel: String,
+        grokKey: () -> String?, grokModel: String,
+        openAIKey: () -> String?, openAIModel: String
+    ) -> ImageGenerationRoute? {
+        if !drawThingsServerURL.isEmpty {
+            return ImageGenerationRoute(
+                provider: .drawThings, model: drawThingsModel.isEmpty ? "draw-things" : drawThingsModel,
+                apiKey: "local", isExplicit: false)
+        }
+        if let key = grokKey(), !key.isEmpty {
+            return ImageGenerationRoute(provider: .grok, model: grokModel, apiKey: key, isExplicit: false)
+        }
+        if let key = openAIKey(), !key.isEmpty {
+            return ImageGenerationRoute(provider: .openai, model: openAIModel, apiKey: key, isExplicit: false)
+        }
+        return nil
+    }
+}
+
+// MARK: - Model selections
+
+/// The model picked for each provider. A send copies the one for its
+/// provider onto the conversation, so the mapping lives in one place.
+struct ChatModelSelections: Equatable {
+    var openAI = ""
+    var grok = ""
+    var anthropic = ""
+    var claudeAgent = ""
+    var gemini = ""
+    var ollama = ""
+    var customEndpoint = ""
+    var drawThings = ""
+    var bedrock = ""
+    var local = ""
+
+    /// What a conversation on `provider` should have as its model.
+    func model(for provider: ModelProvider) -> String {
+        switch provider {
+        case .openai: return openAI
+        case .grok: return grok
+        case .anthropic: return anthropic
+        case .claudeAgent: return claudeAgent
+        case .gemini: return gemini
+        case .ollama: return ollama
+        case .openAICompatible: return customEndpoint
+        case .drawThings: return drawThings
+        case .bedrock: return bedrock
+        case .appleIntelligence: return "Apple Intelligence"
+        case .local: return local
+        }
+    }
+
+    /// What is remembered as the last model used. Draw Things is remembered
+    /// by a fixed tag rather than its checkpoint.
+    func lastUsedModel(for provider: ModelProvider) -> String {
+        provider == .drawThings ? "draw-things" : model(for: provider)
+    }
+
+    /// The provider and model a send will use: the chosen cloud provider
+    /// when "use selected model" is on, otherwise the local model.
+    static func current(
+        useSelectedModel: Bool, cloudProvider: ModelProvider, selections: ChatModelSelections
+    ) -> (provider: ModelProvider, model: String) {
+        guard useSelectedModel else { return (.local, selections.local) }
+        return (cloudProvider, selections.model(for: cloudProvider))
+    }
+}
+
+// MARK: - Chat presentation
+
+/// Wording, icons and template escaping the chat screen needs, kept out of
+/// the view so each can be table-tested. ChatView's own helpers delegate here.
+enum ChatPresentation {
+
+    /// Icon beside a tool call in the chat transcript.
+    static func inlineToolIcon(for tool: String) -> String {
+        switch tool {
+        case "read_file": return "doc.text"
+        case "write_file": return "doc.text.fill"
+        case "edit_file": return "pencil"
+        case "list_files": return "folder"
+        case "run_command": return "terminal"
+        case "web_search": return "magnifyingglass"
+        case "web_fetch": return "globe"
+        default: return "wrench"
+        }
+    }
+
+    /// Icon beside a tool call in a remote approval card.
+    static func approvalToolIcon(for tool: String) -> String {
+        switch tool {
+        case "read_file": return "doc.text"
+        case "write_file": return "doc.badge.plus"
+        case "edit_file": return "pencil"
+        case "run_command": return "terminal"
+        case "web_search", "search": return "magnifyingglass"
+        case "git_diff": return "arrow.left.arrow.right"
+        case "list_files": return "folder"
+        default: return "wrench"
+        }
+    }
+
+    /// Whether text has a `{`, `}` or `,` that is not escaped with a
+    /// backslash. Text opening with "templated:" is deliberate syntax.
+    static func containsUnescapedTemplateBrackets(_ text: String) -> Bool {
+        if text.lowercased().hasPrefix("templated:") {
+            return false
+        }
+        var index = text.startIndex
+        while index < text.endIndex {
+            let char = text[index]
+            if char == "{" || char == "}" || char == "," {
+                if index > text.startIndex, text[text.index(before: index)] == "\\" {
+                    index = text.index(after: index)
+                    continue
+                }
+                return true
+            }
+            index = text.index(after: index)
+        }
+        return false
+    }
+
+    /// Puts a backslash before every unescaped `{`, `}` and `,`.
+    static func escapeTemplateBrackets(_ text: String) -> String {
+        var result = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            let char = text[index]
+            if char == "{" || char == "}" || char == "," {
+                if index > text.startIndex, text[text.index(before: index)] == "\\" {
+                    result.append(char)
+                    index = text.index(after: index)
+                    continue
+                }
+                result.append("\\")
+                result.append(char)
+            } else {
+                result.append(char)
+            }
+            index = text.index(after: index)
+        }
+        return result
+    }
+
+    /// Turns pasted lines into a "templated:" prompt with one `{…}` group per
+    /// line, escaping what is inside each.
+    static func formatAsTemplatedPrompt(_ text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        if lines.isEmpty {
+            return text
+        }
+        var result = "templated: "
+        for (index, line) in lines.enumerated() {
+            let cleanedLine = line.replacingOccurrences(of: "\r", with: " ")
+                                 .replacingOccurrences(of: "\n", with: " ")
+                                 .trimmingCharacters(in: .whitespaces)
+            result += "{\(escapeTemplateBrackets(cleanedLine))}"
+            if index < lines.count - 1 {
+                result += " "
+            }
+        }
+        return result
+    }
+
+    /// A change to the input box counts as a paste when more than one
+    /// character arrived at once around the old text.
+    static func isPasteOperation(newValue: String, oldValue: String) -> Bool {
+        let addedLength = newValue.count - oldValue.count
+        return addedLength > 1 && (oldValue.isEmpty || newValue.hasPrefix(oldValue)
+                                   || newValue.hasSuffix(oldValue) || newValue.contains(oldValue))
+    }
+
+    static func modelDisplayName(provider: ModelProvider, model: String) -> String {
+        switch provider {
+        case .openai:
+            return "OpenAI \(model)"
+        case .grok:
+            return "Grok \(model)"
+        case .anthropic:
+            return "Claude \(model)"
+        case .claudeAgent:
+            return "Claude Agent \(model)"
+        case .gemini:
+            return "Gemini \(model)"
+        case .ollama:
+            return "Ollama \(model)"
+        case .openAICompatible:
+            return "\(CustomEndpointSettings.displayLabel) \(model)"
+        case .drawThings:
+            return "Draw Things \(model)"
+        case .bedrock:
+            return "Bedrock \(model)"
+        case .appleIntelligence:
+            return "Apple Intelligence"
+        case .local:
+            return "Local \(model)"
+        }
+    }
+
+    static func ordinal(_ value: Int) -> String {
+        switch value {
+        case 1: return "1st"
+        case 2: return "2nd"
+        case 3: return "3rd"
+        default: return "\(value)th"
+        }
+    }
+
+    static func clipLength(_ frames: Int, fps: Int) -> String {
+        let seconds = Double(frames) / Double(max(1, fps))
+        return String(format: "%d frames · %.1fs", frames, seconds)
+    }
+
+    static func localModelDisplayName(_ modelFilename: String) -> String {
+        if modelFilename == "gemma-4-e2b-it-4bit" {
+            return "Gemma 4 E2B"
+        }
+        return modelFilename.replacingOccurrences(of: ".gguf", with: "")
+    }
+
+    /// The drawer row title: a "New Chat" borrows its first user message.
+    static func conversationTitle(_ conversation: Conversation) -> String {
+        if conversation.title == "New Chat" {
+            if let firstUserMessage = conversation.messages.first(where: { $0.isCurrentUser }) {
+                let content = firstUserMessage.content
+                let maxLength = 50
+                if content.count > maxLength {
+                    return String(content.prefix(maxLength)) + "..."
+                } else {
+                    return content
+                }
+            }
+            // "New Chat" is the stored default and is compared against all
+            // over the app, so it stays English on disk and is translated
+            // only here.
+            return String(localized: "New Chat")
+        }
+        return conversation.title
+    }
+
+    /// A message's text as it goes into the exported HTML page. The user's
+    /// is escaped in full with line breaks kept; an assistant reply is left
+    /// as markdown for the page to render, so only `&` and `<script` are
+    /// neutralised.
+    static func exportedMessageContent(_ content: String, isUser: Bool) -> String {
+        if isUser {
+            return content
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "\n", with: "<br>")
+        }
+        return content
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<script", with: "&lt;script", options: .caseInsensitive)
+    }
+
+    /// Tokens for one agentic turn: what the API reported, or a quarter of
+    /// the characters (never less than one) when it reported nothing.
+    static func tokenCount(reported: Int, text: String) -> Int {
+        reported > 0 ? reported : max(1, text.count / 4)
+    }
+
+    /// The status line a remote code session shows while it works.
+    static func codeSessionProgress(step: Int, of maxSteps: Int, tool: String, tokens: Int, cost: Double) -> String {
+        let tokenStr = tokens >= 1000 ? String(format: "~%.1fk tokens", Double(tokens) / 1000.0) : "\(tokens) tokens"
+        let costStr = cost > 0.0001 ? String(format: " · $%.3f", cost) : ""
+        return "🔧 Running code session...\nStep \(step)/\(maxSteps) · \(tool) · \(tokenStr)\(costStr)"
+    }
+
+    /// Whether a message should show a live picture preview, and for which
+    /// conversation: only the trailing message, only while it has no picture.
+    /// The preview normally belongs to the assistant's placeholder bubble; on
+    /// the device that dispatched the prompt there is none, so it attaches to
+    /// the user's message, and only while the executing device reports progress.
+    static func livePreviewConversationID(
+        message: Message, in messages: [Message], conversationID: UUID, hasRemoteProgress: Bool
+    ) -> UUID? {
+        guard message.imageFilename == nil, messages.last?.id == message.id else { return nil }
+        if message.isCurrentUser {
+            return hasRemoteProgress ? conversationID : nil
+        }
+        return conversationID
+    }
+
+    /// Seconds left in a local template run from its own average, nil until
+    /// it has a measurable pace.
+    static func templateETA(current: Int, total: Int, startedAt: Date?, now: Date) -> TimeInterval? {
+        guard total > 0, current > 0, current < total, let started = startedAt else {
+            return nil
+        }
+        let elapsed = now.timeIntervalSince(started)
+        guard elapsed > 0 else { return nil }
+        return elapsed / Double(current) * Double(total - current)
+    }
 }
 
 // MARK: - Prompt Template Parser
