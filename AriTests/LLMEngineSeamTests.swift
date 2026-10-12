@@ -319,7 +319,7 @@ final class LLMEngineSeamTests: XCTestCase {
                     "[Generation stopped: Repetitive output detected]"] {
             XCTAssertTrue(llm.isUnhelpfulOutput(bad), "'\(bad)'")
         }
-        for good in ["Yes", "42", "```", "#", "👍", "A real answer."] {
+        for good in ["Yes", "No", "OK", "Hi", "42", "```", "#", "👍", "A real answer."] {
             XCTAssertFalse(llm.isUnhelpfulOutput(good), "'\(good)'")
         }
     }
