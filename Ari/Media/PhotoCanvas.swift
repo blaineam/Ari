@@ -977,7 +977,7 @@ final class PhotoCanvas: ObservableObject {
     /// against an edge still gets a square — just one that reaches further the
     /// other way. If the picture is itself narrower than the square wanted, the
     /// result is the whole of that dimension, which is the most there is.
-    private nonisolated static func squared(_ rect: CGRect, within size: CGSize) -> CGRect {
+    nonisolated static func squared(_ rect: CGRect, within size: CGSize) -> CGRect {
         let side = min(max(rect.width, rect.height), min(size.width, size.height))
         var x = rect.midX - side / 2
         var y = rect.midY - side / 2
@@ -1020,7 +1020,7 @@ final class PhotoCanvas: ObservableObject {
     }
 
     /// A crop and its mask, scaled so the longer side is at most `side`.
-    private nonisolated static func modelSized(
+    nonisolated static func modelSized(
         _ crop: CGImage, mask: PhotoMask, region: CGRect, side: Int
     ) -> (CGImage, [UInt8]) {
         let longest = max(crop.width, crop.height)
@@ -1048,7 +1048,7 @@ final class PhotoCanvas: ObservableObject {
         return (small, bytes)
     }
 
-    private nonisolated static func croppedMaskBytes(
+    nonisolated static func croppedMaskBytes(
         _ mask: PhotoMask, region: CGRect
     ) -> [UInt8] {
         let width = Int(region.width), height = Int(region.height)

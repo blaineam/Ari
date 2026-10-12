@@ -291,7 +291,7 @@ enum PhotoInfillInstaller {
 
     /// Points the app's global model default at the studio's choice for the
     /// duration of one call, and hands back the undo.
-    private nonisolated static func overrideSelection(
+    nonisolated static func overrideSelection(
         for engine: PhotoInfillEngine
     ) -> @Sendable () -> Void {
         let key: String

@@ -219,7 +219,7 @@ open class LLM: ObservableObject {
     /// Set when pre-load size check determines the model is too large to load safely
     public var modelLoadError: String? = nil
     /// Whether the loaded model is a VLM
-    private var isVLM: Bool = false
+    private(set) var isVLM: Bool = false
 
     public var history: [Chat]
     public var preprocess: (_ input: String, _ history: [Chat]) -> String = { input, _ in return input }
@@ -419,7 +419,7 @@ open class LLM: ObservableObject {
     }
 
     private let maxTokenCount: Int
-    private var stopSequence: String?
+    private(set) var stopSequence: String?
     private var isFull = false
     private var updateProgress: (Double) -> Void = { _ in }
 
@@ -973,31 +973,31 @@ open class LLM: ObservableObject {
 
     // MARK: - Repetition Detection
 
-    private var recentTokens: [String] = []
-    private var recentPhrases: [String] = []
-    private var recentOutput: String = ""
+    private(set) var recentTokens: [String] = []
+    private(set) var recentPhrases: [String] = []
+    private(set) var recentOutput: String = ""
     private let maxRecentTokens = 200
     private let maxRecentPhrases = 50
     private let maxRecentOutput = 5000
     private let repetitionThreshold = 4
     private let phraseLength = 6
-    private var isGeneratingToolCall = false
-    private var totalTokensGenerated = 0
-    private var shebangCount = 0
+    private(set) var isGeneratingToolCall = false
+    private(set) var totalTokensGenerated = 0
+    private(set) var shebangCount = 0
 
     open func recoverFromLengthy(_ input: borrowing String, to output: borrowing AsyncStream<String>.Continuation) {
         output.yield("tl;dr")
     }
 
     /// Returns true if a string consists of only a single character repeated (separator/divider lines).
-    private func isSeparatorLine(_ text: String) -> Bool {
+    func isSeparatorLine(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         let firstChar = trimmed.first!
         return trimmed.allSatisfy { $0 == firstChar }
     }
 
-    private func detectRepetition() -> Bool {
+    func detectRepetition() -> Bool {
         guard recentTokens.count >= 30 else { return false }
         guard recentTokens.count >= phraseLength else { return false }
 
@@ -1201,7 +1201,7 @@ open class LLM: ObservableObject {
         return false
     }
 
-    private func updateRepetitionTracking(_ token: String) {
+    func updateRepetitionTracking(_ token: String) {
         totalTokensGenerated += 1
 
         recentTokens.append(token)
@@ -1241,7 +1241,7 @@ open class LLM: ObservableObject {
         }
     }
 
-    private func clearRepetitionTracking() {
+    func clearRepetitionTracking() {
         recentTokens.removeAll()
         recentPhrases.removeAll()
         recentOutput = ""
@@ -1252,7 +1252,7 @@ open class LLM: ObservableObject {
 
     // MARK: - Output Cleaning
 
-    private func cleanOutput(_ text: String) -> String {
+    func cleanOutput(_ text: String) -> String {
         var cleaned = text
         let originalLength = text.count
 
@@ -1287,7 +1287,7 @@ open class LLM: ObservableObject {
 
     /// Process a token string from MLX generation: check stop sequences, repetition, clean output
     /// Returns false if generation should stop
-    private func processToken(_ tokenStr: String, to output: AsyncStream<String>.Continuation) -> Bool {
+    func processToken(_ tokenStr: String, to output: AsyncStream<String>.Continuation) -> Bool {
         // Track token for repetition detection
         updateRepetitionTracking(tokenStr)
 
@@ -1325,7 +1325,7 @@ open class LLM: ObservableObject {
     }
 
     /// Generate a response using the MLX model
-    private func getResponse(from input: String) -> AsyncStream<String> {
+    func getResponse(from input: String) -> AsyncStream<String> {
         // Capture all needed values upfront on the current actor to avoid data races
         let modelLoadTask = self.modelLoadTask
         let userInput = self.input
@@ -1491,7 +1491,7 @@ open class LLM: ObservableObject {
     }
 
     private var input: String = ""
-    private var isAvailable = true
+    private(set) var isAvailable = true
 
     internal func getPromptGuide(for userInput: String) -> String {
         let cleanInput = userInput
@@ -1654,7 +1654,7 @@ open class LLM: ObservableObject {
         }
     }
 
-    private func resizeImage(_ image: UIImage, to size: CGSize) -> UIImage? {
+    func resizeImage(_ image: UIImage, to size: CGSize) -> UIImage? {
         let aspectRatio = image.size.width / image.size.height
         var newSize = size
 
@@ -1752,7 +1752,7 @@ open class LLM: ObservableObject {
     // MARK: - Vision Support (MLX VLM)
 
     /// Get the target image size for the current VLM model
-    private func getVisionTargetSize() -> CGSize {
+    func getVisionTargetSize() -> CGSize {
         let mn = modelPath.lowercased()
         if mn.contains("gemma") {
             return CGSize(width: 896, height: 896)

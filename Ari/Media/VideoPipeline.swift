@@ -362,7 +362,7 @@ final class VideoPipeline: ObservableObject {
         return destination
     }
 
-    nonisolated private static func apply(
+    nonisolated static func apply(
         _ operation: VideoOperation,
         to image: CGImage,
         window: [[Float]],
