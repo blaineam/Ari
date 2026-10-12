@@ -741,10 +741,15 @@ class DispatchQueueProcessor: ObservableObject {
     /// since a prompt queued now is normally created after the stop.
     private func admitThroughStopMarker(_ prompt: QueuedPrompt) {
         guard let conversationID = prompt.conversationID,
-              let stopped = stoppedAt[conversationID],
-              prompt.createdAt <= stopped else { return }
+              let stopped = stoppedAt[conversationID] else { return }
+        // The queue file stores `createdAt` as ISO-8601, which drops the
+        // fraction. Judge the prompt by the value the executor will read back:
+        // a prompt created 300 ms after the stop reads back as the start of
+        // that second, which is <= the stop, and was cancelled unrun.
+        let stored = Date(timeIntervalSince1970: prompt.createdAt.timeIntervalSince1970.rounded(.down))
+        guard stored <= stopped else { return }
         var map = stoppedAt
-        map[conversationID] = prompt.createdAt.addingTimeInterval(-1)
+        map[conversationID] = stored.addingTimeInterval(-1)
         stoppedAt = map
         DispatchDiagnosticLog.log("stop marker lowered for conv=\(conversationID.uuidString.prefix(8)) to admit a prompt created before it (clock skew)")
     }
