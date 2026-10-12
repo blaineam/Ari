@@ -876,7 +876,12 @@ public class MLXModelDownloader: ObservableObject {
             }
         }
 
-        if fm.fileExists(atPath: symlinkDir.path) {
+        // `fileExists` follows symlinks, so a link whose target was just removed
+        // above reads as absent and would be left dangling — and a dangling
+        // link makes the next download's createSymbolicLink fail with "file
+        // exists". Ask for the link itself.
+        if fm.fileExists(atPath: symlinkDir.path)
+            || (try? fm.destinationOfSymbolicLink(atPath: symlinkDir.path)) != nil {
             try fm.removeItem(at: symlinkDir)
             didDelete = true
         }
