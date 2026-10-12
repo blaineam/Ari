@@ -119,6 +119,19 @@ final class LLMEngineSeamTests: XCTestCase {
 
     // MARK: Overrides
 
+    /// Saved the way Settings saves it: under the model's lowercased name, while
+    /// the engine is handed the model's directory path.
+    func testATemplateSavedInSettingsUnderTheModelNameApplies() async throws {
+        let name = "Cov-Named-\(UUID().uuidString.prefix(6))"
+        let key = "CustomTemplate_\(name.lowercased())"
+        defaultsKeys.append(key)
+        let custom = CustomTemplate(prefix: "N:", userPrefix: "U[", userSuffix: "]", botPrefix: "B[", stopSequence: "NSTOP")
+        UserDefaults.standard.set(try JSONEncoder().encode(custom), forKey: key)
+        let llm = await engine(named: name)
+        XCTAssertEqual(llm.template?.prefix, "N:")
+        XCTAssertEqual(llm.stopSequence, "NSTOP")
+    }
+
     func testACustomTemplateOverridesTheDefaultForUserModels() async throws {
         let name = "cov-custom-\(UUID().uuidString.prefix(6))"
         let key = "CustomTemplate_/nonexistent/cov/\(name.lowercased())"
