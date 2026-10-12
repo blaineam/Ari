@@ -17120,7 +17120,9 @@ enum ChatPresentation {
     /// Turns pasted lines into a "templated:" prompt with one `{…}` group per
     /// line, escaping what is inside each.
     static func formatAsTemplatedPrompt(_ text: String) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        // `isNewline`, not "\n": Swift reads CRLF as a single character, so
+        // splitting on "\n" alone left a Windows-style paste as one group.
+        let lines = text.split(whereSeparator: \.isNewline)
         if lines.isEmpty {
             return text
         }
