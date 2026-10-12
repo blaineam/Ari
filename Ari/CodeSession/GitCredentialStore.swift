@@ -172,7 +172,7 @@ public final class GitCredentialStore: ObservableObject {
         let escaped = token.addingPercentEncoding(withAllowedCharacters: .urlPasswordAllowed) ?? token
         var components = URLComponents(url: parsed, resolvingAgainstBaseURL: false)
         components?.user = user
-        components?.password = escaped
+        components?.percentEncodedPassword = escaped
         return components?.url?.absoluteString
     }
 

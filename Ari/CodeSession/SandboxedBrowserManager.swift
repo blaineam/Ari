@@ -368,6 +368,10 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             return false
         }
         lastBlockedURL = nil
+        // Flip the flag now, not when WebKit later reports didStartProvisionalNavigation:
+        // browser_open calls waitForPageLoad() straight after load(), and a flag that is
+        // still false makes it return before the navigation has even started.
+        isLoading = true
         webView.load(URLRequest(url: url))
         currentURL = url.absoluteString
         return true
@@ -891,7 +895,7 @@ extension SandboxedBrowserManager: WKScriptMessageHandler {
                                didReceive message: WKScriptMessage) {
         // WebKit posts these on the main thread; the class is @MainActor so we can
         // read message.name/body and mutate consoleLog directly.
-        guard message.name == "ariConsole" else { return }
+        guard message.name.hasPrefix("ariConsole") else { return }
         guard let dict = message.body as? [String: Any],
               let level = dict["level"] as? String,
               let text = dict["text"] as? String else { return }
