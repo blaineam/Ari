@@ -235,6 +235,16 @@ class ImageEncryptionHelper {
             kCGImagePropertyIPTCDictionary as String: [
                 kCGImagePropertyIPTCCaptionAbstract as String: userPrompt,
                 kCGImagePropertyIPTCKeywords as String: ["AI Generated", "Made with AI"]
+            ],
+            // Generated images are PNGs, and ImageIO does not write the TIFF
+            // dictionary into a PNG at all: the model name (carried only by
+            // TIFF Software) was silently dropped, so the gallery could never
+            // show which model made a picture. PNG has its own text chunks.
+            kCGImagePropertyPNGDictionary as String: [
+                kCGImagePropertyPNGSoftware as String: softwareString,
+                kCGImagePropertyPNGAuthor as String: "AI Generated",
+                kCGImagePropertyPNGCopyright as String: "Made with AI",
+                kCGImagePropertyPNGDescription as String: userPrompt
             ]
         ]
 
@@ -612,6 +622,13 @@ class ImageEncryptionHelper {
             return imageDescription
         }
 
+        // Try PNG Description
+        if let pngDict = imageProperties[kCGImagePropertyPNGDictionary as String] as? [String: Any],
+           let description = pngDict[kCGImagePropertyPNGDescription as String] as? String,
+           !description.isEmpty {
+            return description
+        }
+
         // Try IPTC Caption
         if let iptcDict = imageProperties[kCGImagePropertyIPTCDictionary as String] as? [String: Any],
            let caption = iptcDict[kCGImagePropertyIPTCCaptionAbstract as String] as? String,
@@ -641,6 +658,13 @@ class ImageEncryptionHelper {
             let modelName = software.replacingOccurrences(of: "Ari - ", with: "")
             print("✅ Read model name from TIFF Software: \(modelName)")
             return modelName
+        }
+
+        // PNG Software (where generated PNGs keep it)
+        if let pngDict = imageProperties[kCGImagePropertyPNGDictionary as String] as? [String: Any],
+           let software = pngDict[kCGImagePropertyPNGSoftware as String] as? String,
+           software.hasPrefix("Ari - ") {
+            return software.replacingOccurrences(of: "Ari - ", with: "")
         }
 
         return nil
