@@ -27,6 +27,74 @@ extension Notification.Name {
 }
 
 
+// MARK: - CloudKit backend seam
+
+/// The slice of CloudKit this service drives, with result shapes it can build
+/// itself. `CKContainerBackend` is the production implementation; tests
+/// inject a fake, since a real container cannot exist in an unsigned test host
+/// (and `CKContainer(identifier:)` traps rather than throws when unprovisioned).
+protocol CloudKitSignalBackend: Sendable {
+    func accountStatus() async throws -> CKAccountStatus
+    func save(zone: CKRecordZone) async throws
+    func save(subscription: CKSubscription) async throws
+    func save(record: CKRecord) async throws
+    func deleteRecord(withID id: CKRecord.ID) async throws
+    /// Zones that changed in the private database since `token`, and the new token.
+    func changedZoneIDs(since token: CKServerChangeToken?) async throws
+        -> (zoneIDs: [CKRecordZone.ID], token: CKServerChangeToken?)
+    /// Records changed in `zoneID` since `token`, and the new token.
+    func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
+        -> (records: [CKRecord], token: CKServerChangeToken?)
+    /// IDs of records matching `query` (up to `limit`).
+    func recordIDs(matching query: CKQuery, in zoneID: CKRecordZone.ID, limit: Int) async throws -> [CKRecord.ID]
+    /// Delete records; returns how many individual deletions failed.
+    func delete(recordIDs: [CKRecord.ID]) async throws -> Int
+}
+
+/// Production backend: the container's private database.
+struct CKContainerBackend: CloudKitSignalBackend {
+    let container: CKContainer
+    private var database: CKDatabase { container.privateCloudDatabase }
+
+    func accountStatus() async throws -> CKAccountStatus { try await container.accountStatus() }
+    func save(zone: CKRecordZone) async throws { _ = try await database.save(zone) }
+    func save(subscription: CKSubscription) async throws { _ = try await database.save(subscription) }
+    func save(record: CKRecord) async throws { _ = try await database.save(record) }
+    func deleteRecord(withID id: CKRecord.ID) async throws { _ = try await database.deleteRecord(withID: id) }
+
+    func changedZoneIDs(since token: CKServerChangeToken?) async throws
+        -> (zoneIDs: [CKRecordZone.ID], token: CKServerChangeToken?) {
+        let changes = try await database.databaseChanges(since: token)
+        return (changes.modifications.map(\.zoneID), changes.changeToken)
+    }
+
+    func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
+        -> (records: [CKRecord], token: CKServerChangeToken?) {
+        let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
+        let records: [CKRecord] = changes.modificationResultsByID.compactMap { _, result in
+            guard case .success(let modification) = result else { return nil }
+            return modification.record
+        }
+        return (records, changes.changeToken)
+    }
+
+    func recordIDs(matching query: CKQuery, in zoneID: CKRecordZone.ID, limit: Int) async throws -> [CKRecord.ID] {
+        let (results, _) = try await database.records(matching: query, inZoneWith: zoneID, resultsLimit: limit)
+        return results.compactMap { result -> CKRecord.ID? in
+            switch result.1 {
+            case .success(let record): return record.recordID
+            case .failure: return nil
+            }
+        }
+    }
+
+    func delete(recordIDs: [CKRecord.ID]) async throws -> Int {
+        let (_, deleteErrors) = try await database.modifyRecords(saving: [], deleting: recordIDs)
+        return deleteErrors.count
+    }
+}
+
+
 @MainActor
 class CloudKitSignalService: ObservableObject {
     static let shared = CloudKitSignalService()
@@ -42,6 +110,7 @@ class CloudKitSignalService: ObservableObject {
     private enum ContainerSource {
         case lazyResolve
         case injected(CKContainer?)
+        case injectedBackend(CloudKitSignalBackend)
     }
     private let containerSource: ContainerSource
     private var resolvedContainer: CKContainer?
@@ -62,6 +131,8 @@ class CloudKitSignalService: ObservableObject {
         switch containerSource {
         case .injected(let injected):
             resolvedContainer = injected
+        case .injectedBackend:
+            break
         case .lazyResolve:
             resolvedContainer = Self.acquireContainer()
         }
@@ -70,7 +141,12 @@ class CloudKitSignalService: ObservableObject {
         }
         return resolvedContainer
     }
-    private var privateDB: CKDatabase? { container?.privateCloudDatabase }
+    /// What every CloudKit call goes through: the injected fake in tests,
+    /// otherwise the container's private database. NIL when CloudKit is unavailable.
+    private var backend: CloudKitSignalBackend? {
+        if case .injectedBackend(let injected) = containerSource { return injected }
+        return container.map { CKContainerBackend(container: $0) }
+    }
     private let zoneID = CKRecordZone.ID(zoneName: "DispatchSignals", ownerName: CKCurrentUserDefaultName)
     private let signalRecordType = "DispatchSignal"
     private let subscriptionID = "dispatch-signal-changes"
@@ -162,6 +238,11 @@ class CloudKitSignalService: ObservableObject {
     /// container.
     init(container: CKContainer?) {
         self.containerSource = .injected(container)
+    }
+
+    /// Test seam for everything past container acquisition: a fake CloudKit.
+    init(backend: CloudKitSignalBackend) {
+        self.containerSource = .injectedBackend(backend)
     }
 
     /// Acquire the CloudKit container without ever trapping launch.
@@ -269,14 +350,14 @@ class CloudKitSignalService: ObservableObject {
         // If the container could not be acquired (no entitlement / unprovisioned
         // Debug device build), CloudKit signals are disabled. The app runs on
         // file polling. Never crash, never set isAvailable.
-        guard let container, let privateDB else {
+        guard let backend else {
             Self.log.notice("setup() skipped — CloudKit container unavailable; using file polling only")
             return
         }
 
         // Check iCloud availability
         do {
-            let status = try await container.accountStatus()
+            let status = try await backend.accountStatus()
             guard status == .available else {
                 print("☁️ [CloudKitSignal] iCloud account not available (status: \(status.rawValue)) — falling back to polling")
                 return
@@ -290,7 +371,7 @@ class CloudKitSignalService: ObservableObject {
         // Create custom zone (idempotent — any error is treated as "zone already exists")
         do {
             let zone = CKRecordZone(zoneID: zoneID)
-            _ = try await privateDB.save(zone)
+            try await backend.save(zone: zone)
             print("☁️ [CloudKitSignal] Zone created")
         } catch {
             // Zone likely already exists — log but don't bail out
@@ -303,7 +384,7 @@ class CloudKitSignalService: ObservableObject {
             let notificationInfo = CKSubscription.NotificationInfo()
             notificationInfo.shouldSendContentAvailable = true // silent push
             subscription.notificationInfo = notificationInfo
-            _ = try await privateDB.save(subscription)
+            try await backend.save(subscription: subscription)
             print("☁️ [CloudKitSignal] Database subscription created")
         } catch {
             // Subscription likely already exists — log but don't bail out
@@ -321,17 +402,17 @@ class CloudKitSignalService: ObservableObject {
         print("☁️ [CloudKitSignal] Setup complete — push notifications enabled")
 
         // Verify we can actually save a record to the zone
-        Task.detached { [privateDB, zoneID, signalRecordType] in
+        Task.detached { [backend, zoneID, signalRecordType] in
             let testID = CKRecord.ID(recordName: "setup-test-\(UUID().uuidString)", zoneID: zoneID)
             let testRecord = CKRecord(recordType: signalRecordType, recordID: testID)
             testRecord["signalType"] = "setup-test" as CKRecordValue
             testRecord["sourceDeviceID"] = DeviceIdentification.deviceID as CKRecordValue
             testRecord["timestamp"] = Date() as CKRecordValue
             do {
-                _ = try await privateDB.save(testRecord)
+                try await backend.save(record: testRecord)
                 print("☁️ [CloudKitSignal] ✅ Verification: test record saved successfully")
                 // Clean up test record
-                _ = try? await privateDB.deleteRecord(withID: testID)
+                try? await backend.deleteRecord(withID: testID)
             } catch {
                 print("☁️ [CloudKitSignal] ❌ Verification failed: \(error.localizedDescription)")
             }
@@ -360,7 +441,7 @@ class CloudKitSignalService: ObservableObject {
     func sendSignal(type: String, contextID: String? = nil, payloadJSON: Data? = nil) {
         // isAvailable can only be true when the container was acquired, but guard
         // privateDB explicitly so a nil container is impossible to dereference.
-        guard isAvailable, let privateDB else { return }
+        guard isAvailable, let backend else { return }
 
         let record = Self.makeSignalRecord(
             type: type, contextID: contextID, payloadJSON: payloadJSON,
@@ -370,9 +451,9 @@ class CloudKitSignalService: ObservableObject {
 
         // Fire-and-forget — don't block the caller
         let payloadSize = payloadJSON?.count ?? 0
-        Task.detached { [privateDB] in
+        Task.detached { [backend] in
             do {
-                _ = try await privateDB.save(record)
+                try await backend.save(record: record)
                 let payloadNote = payloadSize > 0 ? " payload=\(payloadSize)B" : ""
                 print("☁️ [CloudKitSignal] Sent signal: \(type)\(contextID.map { " ctx=\($0.prefix(8))" } ?? "")\(payloadNote)")
             } catch {
@@ -413,7 +494,7 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Handle Remote Notification (called from app delegate)
 
     func handleNotification(userInfo: [String: Any]) async {
-        guard isAvailable, privateDB != nil else { return }
+        guard isAvailable, backend != nil else { return }
 
         guard let nsUserInfo = userInfo as? [String: NSObject] else {
             print("☁️ [CloudKitSignal] Invalid notification userInfo format — skipping")
@@ -432,20 +513,17 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Fetch Changes (incremental using change tokens)
 
     private func fetchDatabaseChanges() async {
-        guard let privateDB else { return }
+        guard let backend else { return }
 
         // Step 1: Fetch database-level changes to find which zones changed
         var changedZoneIDs: [CKRecordZone.ID] = []
 
         do {
-            let changes = try await privateDB.databaseChanges(since: databaseChangeToken)
-
-            for modification in changes.modifications {
-                changedZoneIDs.append(modification.zoneID)
-            }
+            let changes = try await backend.changedZoneIDs(since: databaseChangeToken)
+            changedZoneIDs = changes.zoneIDs
 
             // Persist the new token
-            databaseChangeToken = changes.changeToken
+            databaseChangeToken = changes.token
 
         } catch {
             print("☁️ [CloudKitSignal] Database changes fetch failed: \(error.localizedDescription)")
@@ -466,10 +544,10 @@ class CloudKitSignalService: ObservableObject {
     }
 
     private func fetchZoneChanges() async {
-        guard let privateDB else { return }
+        guard let backend else { return }
 
         do {
-            let changes = try await privateDB.recordZoneChanges(inZoneWith: zoneID, since: zoneChangeToken)
+            let changes = try await backend.changedRecords(in: zoneID, since: zoneChangeToken)
 
             // Collect EVERY record, not one per signal type.
             //
@@ -484,14 +562,10 @@ class CloudKitSignalService: ObservableObject {
             // no ordering guarantee within a batch, and the stream consumers
             // resolve races by sequence number, so out-of-order delivery would
             // make them discard good updates as stale.
-            let records: [CKRecord] = changes.modificationResultsByID.compactMap { _, result in
-                guard case .success(let modification) = result else { return nil }
-                return modification.record
-            }
-            let incoming = Self.incomingSignals(from: records, ownDeviceID: DeviceIdentification.deviceID)
+            let incoming = Self.incomingSignals(from: changes.records, ownDeviceID: DeviceIdentification.deviceID)
 
             // Persist the new zone token
-            zoneChangeToken = changes.changeToken
+            zoneChangeToken = changes.token
 
             route(incoming)
 
@@ -569,25 +643,18 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Cleanup Old Signals
 
     private func cleanupOldSignals() async {
-        guard isAvailable, let privateDB else { return }
+        guard isAvailable, let backend else { return }
 
         let cutoff = Date().addingTimeInterval(-3600) // 1 hour ago
         let predicate = NSPredicate(format: "timestamp < %@", cutoff as NSDate)
         let query = CKQuery(recordType: signalRecordType, predicate: predicate)
 
         do {
-            let (results, _) = try await privateDB.records(matching: query, inZoneWith: zoneID, resultsLimit: 100)
-            let recordIDs = results.compactMap { result -> CKRecord.ID? in
-                switch result.1 {
-                case .success(let record): return record.recordID
-                case .failure: return nil
-                }
-            }
+            let recordIDs = try await backend.recordIDs(matching: query, in: zoneID, limit: 100)
 
             guard !recordIDs.isEmpty else { return }
 
-            let (_, deleteErrors) = try await privateDB.modifyRecords(saving: [], deleting: recordIDs)
-            let errorCount = deleteErrors.count
+            let errorCount = try await backend.delete(recordIDs: recordIDs)
             print("☁️ [CloudKitSignal] Cleaned up \(recordIDs.count - errorCount) old signals")
         } catch {
             // Non-fatal — old signals will just expire naturally

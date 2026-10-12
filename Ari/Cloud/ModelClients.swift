@@ -212,7 +212,7 @@ enum EndpointValidator {
 /// URLSession delegate that enforces certificate chain validation for known API provider domains.
 /// Rejects connections where the server certificate chain cannot be validated against the system trust store,
 /// providing defense against MITM attacks even if a rogue CA is installed.
-private class CertificatePinningDelegate: NSObject, URLSessionDelegate {
+class CertificatePinningDelegate: NSObject, URLSessionDelegate {
     /// Domains that require strict certificate validation
     private static let pinnedDomains: Set<String> = [
         "api.openai.com",
@@ -224,7 +224,7 @@ private class CertificatePinningDelegate: NSObject, URLSessionDelegate {
     ]
 
     /// Check if a host matches one of our pinned domains (exact or subdomain match)
-    private static func isPinnedHost(_ host: String) -> Bool {
+    static func isPinnedHost(_ host: String) -> Bool {
         let lower = host.lowercased()
         if pinnedDomains.contains(lower) { return true }
         for domain in pinnedDomains {

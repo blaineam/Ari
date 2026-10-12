@@ -161,7 +161,7 @@ struct MessageCell: View {
         #endif
       }
 
-    private func formatTimestamp(_ date: Date) -> String {
+    func formatTimestamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         let calendar = Calendar.current
 
