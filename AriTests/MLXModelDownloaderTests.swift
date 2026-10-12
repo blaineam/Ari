@@ -202,7 +202,7 @@ final class MLXModelDownloaderTests: XCTestCase {
         let link = try linkInModels(name, to: hubDir)
         try downloader.deleteModel(name)
         XCTAssertFalse(fm.fileExists(atPath: hubDir.path))
-        XCTAssertFalse(fm.fileExists(atPath: link.path))
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: link.path), "no dangling link is left to block the next download")
         XCTAssertFalse(fm.fileExists(atPath: hubDir.deletingLastPathComponent().path), "the empty org folder is pruned too")
     }
 
