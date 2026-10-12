@@ -92,6 +92,27 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         return anchor.waitForExistence(timeout: 6)
     }
 
+    /// The cog menu has grown taller than an iPhone screen: its last items sit
+    /// below the fold, present in the accessibility tree but not hittable.
+    /// Scrolls the open menu (dragging up from an item that is on screen) until
+    /// the item can be tapped, then taps it.
+    @MainActor
+    private func tapMenuItem(_ app: XCUIApplication, _ item: XCUIElement) {
+        let anchor = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Attach Document")).firstMatch
+        var drags = 0
+        while !item.isHittable, drags < 6 {
+            // An item still on screen anchors the drag inside the menu; once the
+            // top items have scrolled away, the screen's centre-right is still inside the menu.
+            let from = anchor.isHittable
+                ? anchor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                : app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.45))
+            let to = from.withOffset(CGVector(dx: 0, dy: -240))
+            from.press(forDuration: 0.1, thenDragTo: to)
+            drags += 1
+        }
+        item.tap()
+    }
+
     @MainActor
     private func dismissMenu(_ app: XCUIApplication) {
         // Tap a harmless empty region to close the menu without triggering an action.
@@ -283,7 +304,7 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         attach(app.screenshot(), "04-gallery-action-restored")
 
         // Open the gallery — it must NOT show the bulk-block cover (revealed).
-        galleryAction.tap()
+        tapMenuItem(app, galleryAction)
         // The gallery presents; with the session revealed there is no bulk block,
         // so the chat.sensitiveCover marker must be ABSENT inside the gallery.
         Thread.sleep(forTimeInterval: 1.5)
