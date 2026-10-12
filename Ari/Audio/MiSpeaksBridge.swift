@@ -29,7 +29,34 @@ import UIKit
 final class MiSpeaksBridge: ObservableObject {
 
     static let shared = MiSpeaksBridge()
-    private init() { refresh() }
+    private convenience init() { self.init(environment: .live) }
+
+    /// Everything the bridge asks of the device. Production uses `.live`; a
+    /// test supplies a temp container and a fake "Mi Speaks" so the handoff
+    /// can be driven end to end without the other app.
+    struct Environment {
+        var isInstalled: @MainActor () -> Bool
+        var sharedContainer: @MainActor () -> URL?
+        var defaults: @MainActor () -> UserDefaults?
+        /// Wakes the other app with the given URL.
+        var open: @MainActor (URL) -> Void
+
+        @MainActor static var live: Environment {
+            Environment(
+                isInstalled: { MiSpeaksBridge.isInstalled },
+                sharedContainer: { MiSpeaksBridge.sharedContainer },
+                defaults: { MiSpeaksBridge.defaults },
+                open: { MiSpeaksBridge.openLive($0) }
+            )
+        }
+    }
+
+    private let environment: Environment
+
+    init(environment: Environment) {
+        self.environment = environment
+        refresh()
+    }
 
     /// The group Mi Speaks keeps its entitlement and its shared files in.
     static let appGroup = "group.com.blaineam.Mi-Speaks"
@@ -77,17 +104,17 @@ final class MiSpeaksBridge: ObservableObject {
     // MARK: Looking
 
     func refresh() {
-        guard Self.isInstalled else {
+        guard environment.isInstalled() else {
             availability = .notInstalled
             voices = []
             return
         }
-        guard let container = Self.sharedContainer else {
+        guard let container = environment.sharedContainer() else {
             availability = .noSharedContainer
             voices = []
             return
         }
-        guard Self.defaults?.bool(forKey: "hasPremium") == true else {
+        guard environment.defaults()?.bool(forKey: "hasPremium") == true else {
             availability = .notSubscribed
             voices = []
             return
@@ -117,7 +144,7 @@ final class MiSpeaksBridge: ObservableObject {
     static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
     /// The voice list Mi Speaks writes into the shared container.
-    private static func publishedVoices(in container: URL) -> [Voice] {
+    static func publishedVoices(in container: URL) -> [Voice] {
         let url = container.appendingPathComponent("Ari/voices.json")
         guard let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Voice].self, from: data) else { return [] }
@@ -151,7 +178,7 @@ final class MiSpeaksBridge: ObservableObject {
         rate: Double,
         timeout: TimeInterval = 90
     ) async throws -> URL {
-        guard availability.isReady, let container = Self.sharedContainer else {
+        guard availability.isReady, let container = environment.sharedContainer() else {
             throw Failure.unavailable(availability)
         }
 
@@ -162,7 +189,7 @@ final class MiSpeaksBridge: ObservableObject {
         let request = inbox.appendingPathComponent("\(job.id).json")
         try JSONEncoder().encode(job).write(to: request, options: .atomic)
 
-        open(URL(string: "\(Self.urlScheme)://render?job=\(job.id)")!)
+        environment.open(URL(string: "\(Self.urlScheme)://render?job=\(job.id)")!)
 
         let answer = inbox.appendingPathComponent("\(job.id).done.json")
         let deadline = Date().addingTimeInterval(timeout)
@@ -186,7 +213,7 @@ final class MiSpeaksBridge: ObservableObject {
         throw Failure.timedOut
     }
 
-    private func open(_ url: URL) {
+    fileprivate static func openLive(_ url: URL) {
         #if os(macOS)
         // Opened without activating: waking Mi Speaks in front of the studio
         // every time a line is narrated would make a six-shot film a six-app

@@ -29,6 +29,10 @@
 
 import AVFoundation
 import os
+#if ARI_UNIT_TESTS
+// Only true when compiled into the unit-test bundle; see WatchSessionClient.swift.
+@preconcurrency @testable import Ari
+#endif
 
 /// Renders utterances to PCM with AVSpeechSynthesizer.write and plays them
 /// through AVAudioEngine on the APP's audio session (see header — direct
@@ -68,7 +72,7 @@ final class SystemSpokenReplySynthesizer: NSObject, SpokenReplySynthesizing {
         // all state lives on the main actor.
         synthesizer.write(utterance) { [weak self] buffer in
             let pcm = (buffer as? AVAudioPCMBuffer).flatMap { $0.frameLength > 0 ? $0 : nil }
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.handleRendered(buffer: pcm, generation: generation)
             }
         }
@@ -123,7 +127,7 @@ final class SystemSpokenReplySynthesizer: NSObject, SpokenReplySynthesizing {
         scheduledAnyBuffer = true
         outstandingBuffers += 1
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, generation == self.utteranceGeneration else { return }
                 self.outstandingBuffers -= 1
                 if self.renderFinished && self.outstandingBuffers == 0 {
@@ -229,7 +233,7 @@ enum WatchSpeakerRouteLog {
 
 /// Thin facade WatchSessionClient talks to.
 @MainActor
-final class WatchSpeaker {
+final class WatchSpeaker: WatchSpeaking {
     private let engine: SpokenReplyEngine
 
     init(enabled: Bool = false) {
@@ -238,6 +242,11 @@ final class WatchSpeaker {
             audioSession: WatchSpokenReplyAudioSession(),
             isEnabled: enabled
         )
+    }
+
+    /// Test seam: a facade over an engine with fake synthesiser and session.
+    init(engine: SpokenReplyEngine) {
+        self.engine = engine
     }
 
     /// Keep in sync with the speak-replies toggle; disabling stops any

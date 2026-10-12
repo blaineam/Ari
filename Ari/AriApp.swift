@@ -231,6 +231,60 @@ class AriIOSAppDelegate: NSObject, UIApplicationDelegate {
 }
 #endif
 
+// MARK: - URL routing
+
+/// What an incoming `ari://` URL asks for. Parsing is separate from acting so
+/// the routing table can be tested without launching the camera or Photo Studio.
+enum AriURLRoute: Equatable {
+    /// `ari://look` or `ari://camera`: the live camera (Lock Screen control,
+    /// Action Button, Back Tap, a shortcut).
+    case lookAtSomething
+    /// `ari://photo-studio?handoff=<id>`: a picture handed over from Luma Editor.
+    case photoStudioHandoff
+
+    /// Nil for another scheme or an unknown destination, which are ignored.
+    init?(_ url: URL) {
+        guard url.scheme == "ari" else { return nil }
+        let destination = url.host() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch destination {
+        case "look", "camera": self = .lookAtSomething
+        case "photo-studio": self = .photoStudioHandoff
+        default: return nil
+        }
+    }
+
+    /// The delivery id carried by a photo-studio handoff URL.
+    static func handoffID(in url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "handoff" })?.value
+    }
+}
+
+// MARK: - Launch-time defaults fixes
+
+enum AriLaunchMigrations {
+    static let legacyLocalModelNames = ["gemma-3-4b-it-qat-4bit", "gemma-3-4b-it-4bit"]
+    static let currentLocalModelName = "gemma-4-e2b-it-4bit"
+    static let modelDefaultsKeys = ["SelectedLocalModel", "AppIntentsModel"]
+
+    /// Points a stored reference to a retired Gemma build at its replacement.
+    static func renameLegacyModels(in defaults: UserDefaults = .standard) {
+        for key in modelDefaultsKeys {
+            if let current = defaults.string(forKey: key), legacyLocalModelNames.contains(current) {
+                defaults.set(currentLocalModelName, forKey: key)
+            }
+        }
+    }
+
+    /// Whether the one-time switch to Apple Intelligence applies: a fresh
+    /// install that never chose a model, or someone on the local backend with
+    /// nothing downloaded. Never someone who deliberately picked a backend or
+    /// who has a local model on disk.
+    static func shouldDefaultToAppleIntelligence(useSelectedModelIsSet: Bool, usingLocal: Bool, hasLocalModel: Bool) -> Bool {
+        !useSelectedModelIsSet || (usingLocal && !hasLocalModel)
+    }
+}
+
 @main
 struct AriApp: App {
     #if os(macOS)
@@ -272,14 +326,7 @@ struct AriApp: App {
         MLXCrashGuard.checkOnLaunch()
 
         // Migrate old model name references in UserDefaults
-        let legacyNames = ["gemma-3-4b-it-qat-4bit", "gemma-3-4b-it-4bit"]
-        let newModelName = "gemma-4-e2b-it-4bit"
-        for key in ["SelectedLocalModel", "AppIntentsModel"] {
-            if let current = UserDefaults.standard.string(forKey: key),
-               legacyNames.contains(current) {
-                UserDefaults.standard.set(newModelName, forKey: key)
-            }
-        }
+        AriLaunchMigrations.renameLegacyModels()
 
         // Build 732 could leave a PICTURE model in the text-model slot (picked
         // from Select Model, then loaded as an LLM: "Local Model is not
@@ -312,7 +359,8 @@ struct AriApp: App {
                 ?? MLXModelRegistry.recommendedLocalModelName
             let hasLocalModel = MLXModelDownloader.resolveModelDirectory(selectedLocal) != nil
             // Fresh install (never chose), or currently on local with nothing downloaded.
-            if !useSelectedSet || (usingLocal && !hasLocalModel) {
+            if AriLaunchMigrations.shouldDefaultToAppleIntelligence(
+                useSelectedModelIsSet: useSelectedSet, usingLocal: usingLocal, hasLocalModel: hasLocalModel) {
                 UserDefaults.standard.set(true, forKey: "UseSelectedModel")
                 UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
                 UserDefaults.standard.set(true, forKey: "AppleIntelligenceDefaultApplied")
@@ -491,8 +539,7 @@ struct AriApp: App {
     /// conversation: the picture came from someone's library by way of an
     /// editor, and that is where they are expecting to find it again.
     private func openHandedOverPicture(_ url: URL) {
-        guard let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "handoff" })?.value,
+        guard let id = AriURLRoute.handoffID(in: url),
               let delivery = PhotoStudioHandoff.claim(id) else { return }
 
         PhotoStudioHandoff.openDelivery = delivery
@@ -535,17 +582,16 @@ struct AriApp: App {
                 // shortcut. Deliberately a URL rather than another intent so
                 // nothing outside the app needs to share code with it.
                 .onOpenURL { url in
-                    guard url.scheme == "ari" else { return }
-                    switch url.host() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
-                    case "look", "camera":
+                    switch AriURLRoute(url) {
+                    case .lookAtSomething:
                         LiveLookLaunch.request()
-                    case "photo-studio":
+                    case .photoStudioHandoff:
                         // Handed over from Luma Editor. Luma does the work
                         // that adjusts a photograph; anything that invents
                         // content in one belongs here, and the split is what
                         // keeps the difference visible.
                         openHandedOverPicture(url)
-                    default:
+                    case nil:
                         break
                     }
                 }

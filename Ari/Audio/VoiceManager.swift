@@ -48,13 +48,13 @@ class VoiceManager: NSObject, ObservableObject {
     private var recognitionTask: SFSpeechRecognitionTask?
 
     private var silenceTimer: Timer?
-    private var pauseThreshold: TimeInterval = 2.5  // 2-3 seconds as requested
-    private var conversationTimeoutThreshold: TimeInterval = 25.0  // 20-30 seconds as requested
+    var pauseThreshold: TimeInterval = 2.5  // 2-3 seconds as requested
+    var conversationTimeoutThreshold: TimeInterval = 25.0  // 20-30 seconds as requested
     private var conversationTimeoutTimer: Timer?
     private var lastSpeechTime = Date()
 
     private var audioLevelTimer: Timer?
-    private var currentAudioLevel: Float = 0.0
+    private(set) var currentAudioLevel: Float = 0.0
     private let silenceThreshold: Float = -40.0
 
     var onTranscriptionComplete: ((String) -> Void)?
@@ -212,7 +212,7 @@ class VoiceManager: NSObject, ObservableObject {
         conversationTimeoutTimer = nil
     }
     
-    private func startConversationTimeoutTimer() {
+    func startConversationTimeoutTimer() {
         conversationTimeoutTimer?.invalidate()
         conversationTimeoutTimer = Timer.scheduledTimer(withTimeInterval: conversationTimeoutThreshold, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -221,7 +221,7 @@ class VoiceManager: NSObject, ObservableObject {
         }
     }
     
-    private func resetConversationTimeoutTimer() {
+    func resetConversationTimeoutTimer() {
         guard conversationMode else { return }
         startConversationTimeoutTimer()
     }
@@ -231,7 +231,20 @@ class VoiceManager: NSObject, ObservableObject {
         startListening()
     }
     
+    /// Test seam: replaces the microphone/recognizer startup so conversation
+    /// flow can be driven without touching audio hardware or the permission
+    /// prompts. Nil in the app.
+    var captureStartOverride: (() -> Void)?
+
     func startListening() {
+        if let captureStartOverride {
+            guard !isListening else { return }
+            transcribedText = ""
+            isListening = true
+            isRecording = true
+            captureStartOverride()
+            return
+        }
         requestPermissionsIfNeeded()
         guard !isListening else {
             return
@@ -331,7 +344,7 @@ class VoiceManager: NSObject, ObservableObject {
     /// (1024 frames at 44.1kHz); the UI cannot use anything like that rate.
     nonisolated(unsafe) private var lastLevelPublish = Date.distantPast
 
-    private func updateAudioLevel(buffer: AVAudioPCMBuffer) {
+    func updateAudioLevel(buffer: AVAudioPCMBuffer) {
         guard let channelData = buffer.floatChannelData else { return }
 
         // Sum in place. The previous version built TWO arrays per buffer — one
@@ -368,7 +381,7 @@ class VoiceManager: NSObject, ObservableObject {
         }
     }
     
-    private func resetSilenceTimer() {
+    func resetSilenceTimer() {
         silenceTimer?.invalidate()
         silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -382,7 +395,7 @@ class VoiceManager: NSObject, ObservableObject {
         }
     }
     
-    private func pauseForAIResponse() {
+    func pauseForAIResponse() {
         guard conversationMode && !transcribedText.isEmpty else { return }
         conversationTimeoutTimer?.invalidate() // Stop timeout while AI is responding
         conversationTimeoutTimer = nil // Make sure it's really gone
@@ -399,8 +412,10 @@ class VoiceManager: NSObject, ObservableObject {
         isListening = false
         isRecording = false
         
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
+        if captureStartOverride == nil {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
         
         recognitionRequest?.endAudio()
         recognitionRequest = nil
@@ -415,7 +430,7 @@ class VoiceManager: NSObject, ObservableObject {
         audioLevelTimer = nil
     }
     
-    private func completeRecording() {
+    func completeRecording() {
         stopListening()
         if !transcribedText.isEmpty {
             completedUtterance = Utterance(text: transcribedText)

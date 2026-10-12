@@ -17,9 +17,27 @@ public final class KeychainManager {
     public static let shared = KeychainManager()
 
     /// Service identifier for keychain items
-    private let service = "com.blainemiller.Ari"
+    private let service: String
 
-    private init() {}
+    /// True only for test instances built with `init(service:bypassingMemoryStore:)`.
+    /// A live instance talks to the real Security framework even under XCTest,
+    /// but only ever under its own throwaway `service`, so it can never see or
+    /// touch an item Ari itself stored.
+    private let bypassesMemoryStore: Bool
+
+    private init() {
+        service = "com.blainemiller.Ari"
+        bypassesMemoryStore = false
+    }
+
+    /// Test seam: a manager over an isolated keychain service. With
+    /// `bypassingMemoryStore` it exercises the real SecItem code paths (the
+    /// ones the shared instance never reaches under XCTest) against a service
+    /// name nothing else uses.
+    init(service: String, bypassingMemoryStore: Bool) {
+        self.service = service
+        self.bypassesMemoryStore = bypassingMemoryStore
+    }
 
     // MARK: - Screenshot mode (never reaches the keychain)
     //
@@ -78,8 +96,12 @@ public final class KeychainManager {
 
     /// The in-memory stand-in for this process, if any: the demo store in
     /// screenshot mode, the empty test store under XCTest, nil in production.
-    private static var memoryStore: ScreenshotStore? {
+    private static var sharedMemoryStore: ScreenshotStore? {
         AriScreenshotMode.isActive ? screenshotStore : testStore
+    }
+
+    private var memoryStore: ScreenshotStore? {
+        bypassesMemoryStore ? nil : Self.sharedMemoryStore
     }
 
     /// Guards every Security call site: traps if one is reached in screenshot
@@ -87,7 +109,7 @@ public final class KeychainManager {
     /// when a new entry point forgets to.
     @inline(__always)
     private func liveOnly(_ function: StaticString = #function) {
-        precondition(Self.memoryStore == nil,
+        precondition(memoryStore == nil,
                      "[KeychainManager] \(function) reached the keychain in screenshot mode / under XCTest")
     }
 
@@ -143,7 +165,7 @@ public final class KeychainManager {
     /// - Returns: True if successful
     @discardableResult
     public func setData(_ data: Data, forKey key: String) -> Bool {
-        if let store = Self.memoryStore { store.write(key, data); return true }
+        if let store = memoryStore { store.write(key, data); return true }
         // First try to delete any existing item
         delete(forKey: key)
         liveOnly()
@@ -215,7 +237,7 @@ public final class KeychainManager {
     }
 
     public func readData(forKey key: String) -> ReadOutcome {
-        if let store = Self.memoryStore {
+        if let store = memoryStore {
             if let data = store.read(key) { return .found(data) }
             return .notFound
         }
@@ -241,7 +263,7 @@ public final class KeychainManager {
     }
 
     public func getData(forKey key: String) -> Data? {
-        if let store = Self.memoryStore { return store.read(key) }
+        if let store = memoryStore { return store.read(key) }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -277,7 +299,7 @@ public final class KeychainManager {
     /// deleted the other — which is how every private conversation written
     /// before 2026-08-21 lost its key. Anything that merges keys reads them all.
     public func readAllData(forKey key: String) -> [Data] {
-        if let store = Self.memoryStore { return store.read(key).map { [$0] } ?? [] }
+        if let store = memoryStore { return store.read(key).map { [$0] } ?? [] }
         liveOnly()
         let listQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -312,7 +334,7 @@ public final class KeychainManager {
     /// other names (`com.ari.encryption`) and, on a Mac without iCloud
     /// Keychain access, in the login keychain.
     public func everyStoredValue(services: [String]) -> [Data] {
-        if Self.memoryStore != nil { return [] }
+        if memoryStore != nil { return [] }
         liveOnly()
         var keychains: [[String: Any]] = [[:]]
         #if os(macOS)
@@ -357,7 +379,7 @@ public final class KeychainManager {
     /// - Returns: True if successful or item didn't exist
     @discardableResult
     public func delete(forKey key: String) -> Bool {
-        if let store = Self.memoryStore { store.delete(key); return true }
+        if let store = memoryStore { store.delete(key); return true }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -376,7 +398,7 @@ public final class KeychainManager {
     /// - Parameter key: The key to check
     /// - Returns: True if the key exists
     public func exists(forKey key: String) -> Bool {
-        if let store = Self.memoryStore { return store.read(key) != nil }
+        if let store = memoryStore { return store.read(key) != nil }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -443,7 +465,7 @@ extension KeychainManager {
     public func migrateFromLegacyStorage() {
         // Screenshot mode: nothing to migrate and nowhere to put it — this also
         // keeps the real iCloud KV store untouched. Same under XCTest.
-        if Self.memoryStore != nil { return }
+        if memoryStore != nil { return }
         // Check if migration already completed
         if exists(forKey: KeychainManager.migrationCompletedKey) {
             print("[KeychainManager] Migration already completed")

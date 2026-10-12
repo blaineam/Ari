@@ -9,9 +9,15 @@
 //  with the iOS target, unit tested there) — this class is thin glue.
 //
 
+import Combine
 import Foundation
 import WatchConnectivity
 import os
+#if ARI_UNIT_TESTS
+// Only true when this file is compiled into the unit-test bundle (the watch
+// target has no Ari module); there the shared relay types come from the app.
+@preconcurrency @testable import Ari
+#endif
 
 /// Unified-log channel for the watch-side relay client so end-to-end image /
 /// text delivery can be traced on-device from Console.app. subsystem
@@ -39,6 +45,53 @@ struct WatchChatMessage: Identifiable, Equatable {
     var retryPrompt: String?
 }
 
+// MARK: - Transport seam
+
+/// The slice of WCSession the client uses. The watch app talks to the real
+/// session through `LiveWatchTransport`; unit tests substitute a fake so the
+/// send / queue / timeout / reply paths run without a paired device.
+@MainActor
+protocol WatchTransport: AnyObject {
+    var isReachable: Bool { get }
+    var isActivated: Bool { get }
+    func activate(delegate: WCSessionDelegate)
+    func sendMessage(_ message: [String: Any],
+                     replyHandler: (([String: Any]) -> Void)?,
+                     errorHandler: ((Error) -> Void)?)
+    func transferUserInfo(_ userInfo: [String: Any])
+}
+
+@MainActor
+final class LiveWatchTransport: WatchTransport {
+    private var session: WCSession { WCSession.default }
+    var isReachable: Bool { session.isReachable }
+    var isActivated: Bool { session.activationState == .activated }
+
+    func activate(delegate: WCSessionDelegate) {
+        guard WCSession.isSupported() else { return }
+        session.delegate = delegate
+        session.activate()
+    }
+
+    func sendMessage(_ message: [String: Any],
+                     replyHandler: (([String: Any]) -> Void)?,
+                     errorHandler: ((Error) -> Void)?) {
+        session.sendMessage(message, replyHandler: replyHandler, errorHandler: errorHandler)
+    }
+
+    func transferUserInfo(_ userInfo: [String: Any]) {
+        session.transferUserInfo(userInfo)
+    }
+}
+
+/// What the client needs from the spoken-reply facade.
+@MainActor
+protocol WatchSpeaking: AnyObject {
+    func setEnabled(_ enabled: Bool)
+    func speak(_ text: String)
+    func stop()
+}
+
 @MainActor
 final class WatchSessionClient: NSObject, ObservableObject {
     @Published private(set) var messages: [WatchChatMessage] = []
@@ -58,9 +111,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// no explicit choice means "the app's current model".
     @Published var selectedModelID: String?
     /// Speak replies aloud through the watch speaker.
-    @Published var speakReplies = UserDefaults.standard.bool(forKey: "WatchSpeakReplies") {
+    @Published var speakReplies: Bool {
         didSet {
-            UserDefaults.standard.set(speakReplies, forKey: "WatchSpeakReplies")
+            defaults.set(speakReplies, forKey: "WatchSpeakReplies")
             // The toggle must reach the speaker's state machine — turning
             // it off also stops in-flight speech + releases the session.
             speaker.setEnabled(speakReplies)
@@ -69,13 +122,19 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     private var assembler = WatchChunkAssembler()
     private var pendingQueue = WatchPendingQuestionQueue()
-    private let speaker = WatchSpeaker()
+    private let speaker: WatchSpeaking
+    private let transport: WatchTransport?
+    private let defaults: UserDefaults
+    private let screenshotMode: Bool
 
     /// How long a LIVE question may go without an ack/chunk before the
     /// transcript shows a retry state instead of waiting forever. Queued
     /// (unreachable-iPhone) questions are exempt — they legitimately wait
     /// for reconnection and already show an explanatory status line.
     static let replyTimeout: TimeInterval = 30
+
+    /// Per-instance so a test can shrink the window; always `replyTimeout` in the app.
+    var replyTimeoutOverride: TimeInterval?
 
     /// Per-request timeout timers. Re-armed by the phone's ack and by
     /// every streamed chunk (progress = the phone is alive); cancelled on
@@ -90,12 +149,23 @@ final class WatchSessionClient: NSObject, ObservableObject {
             || UserDefaults.standard.bool(forKey: "AriScreenshotMode")
     }
 
-    override init() {
+    /// - Parameters:
+    ///   - transport: The WatchConnectivity session. Nil when the platform has
+    ///     none (the client then behaves as permanently unreachable).
+    init(transport: WatchTransport?,
+         speaker: WatchSpeaking,
+         defaults: UserDefaults,
+         screenshotMode: Bool) {
+        self.transport = transport
+        self.speaker = speaker
+        self.defaults = defaults
+        self.screenshotMode = screenshotMode
+        self.speakReplies = defaults.bool(forKey: "WatchSpeakReplies")
         super.init()
         // didSet doesn't run for the initial property value — seed the
         // speaker's enabled state from the persisted toggle explicitly.
         speaker.setEnabled(speakReplies)
-        if Self.isScreenshotMode {
+        if screenshotMode {
             loadScreenshotDemoData()
             return
         }
@@ -103,6 +173,14 @@ final class WatchSessionClient: NSObject, ObservableObject {
         #if DEBUG
         runQAHooksIfRequested()
         #endif
+    }
+
+    /// The app's own wiring: the real session, the real speaker, standard defaults.
+    override convenience init() {
+        self.init(transport: WCSession.isSupported() ? LiveWatchTransport() : nil,
+                  speaker: WatchSpeaker(),
+                  defaults: .standard,
+                  screenshotMode: Self.isScreenshotMode)
     }
 
     #if DEBUG
@@ -138,7 +216,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     private func loadScreenshotDemoData() {
         let args = ProcessInfo.processInfo.arguments
-        var scene = UserDefaults.standard.string(forKey: "AriScreenshotScene") ?? "chat"
+        var scene = defaults.string(forKey: "AriScreenshotScene") ?? "chat"
         if let i = args.firstIndex(of: "-AriScreenshotScene"), i + 1 < args.count {
             scene = args[i + 1]
         }
@@ -164,10 +242,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
     }
 
     private func activate() {
-        guard WCSession.isSupported() else { return }
-        let session = WCSession.default
-        session.delegate = self
-        session.activate()
+        transport?.activate(delegate: self)
     }
 
     // MARK: - Sending
@@ -183,9 +258,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
         messages.append(WatchChatMessage(id: UUID(), kind: .user, text: trimmed))
         isAwaitingReply = true
 
-        let session = WCSession.default
-        WatchClientLog.logger.info("sending request \(request.id, privacy: .public) (reachable=\(session.isReachable, privacy: .public))")
-        if session.isReachable {
+        let reachable = transport?.isReachable ?? false
+        WatchClientLog.logger.info("sending request \(request.id, privacy: .public) (reachable=\(reachable, privacy: .public))")
+        if reachable, let session = transport {
             pendingQueue.enqueue(request, sentLive: true)
             // DELIVERY FIX (build 553 USER QA): this sendMessage MUST carry
             // a reply handler. WCSession routes a nil-replyHandler message
@@ -213,7 +288,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
             armReplyTimeout(for: request.id, prompt: trimmed)
         } else {
             pendingQueue.enqueue(request, sentLive: false)
-            session.transferUserInfo(request.dictionary)
+            transport?.transferUserInfo(request.dictionary)
             noteUnreachable()
         }
     }
@@ -230,9 +305,8 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// while unreachable — the picker then only offers Automatic, and the
     /// phone falls back to its current selection anyway.
     func refreshAvailableModels() {
-        guard !Self.isScreenshotMode else { return }
-        let session = WCSession.default
-        guard session.activationState == .activated, session.isReachable else { return }
+        guard !screenshotMode else { return }
+        guard let session = transport, session.isActivated, session.isReachable else { return }
         session.sendMessage(
             WatchModelListMessage.request(),
             replyHandler: { [weak self] reply in
@@ -246,7 +320,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         )
     }
 
-    private func applyModelList(_ models: [WatchRelayModelInfo],
+    func applyModelList(_ models: [WatchRelayModelInfo],
                                 defaultModelID: String?) {
         availableModels = models
         self.defaultModelID = defaultModelID
@@ -263,7 +337,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         cancelReplyTimeout(for: request.id)
         pendingQueue.resolve(requestID: request.id)
         pendingQueue.enqueue(request, sentLive: false)
-        WCSession.default.transferUserInfo(request.dictionary)
+        transport?.transferUserInfo(request.dictionary)
         noteUnreachable()
     }
 
@@ -271,13 +345,13 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     /// The phone acked: it received the question and is starting model
     /// work. Give it a fresh full timeout window for the first chunk.
-    private func handleAck(requestID: UUID) {
+    func handleAck(requestID: UUID) {
         guard let pending = pendingQueue.pending.first(where: { $0.request.id == requestID }) else { return }
         armReplyTimeout(for: requestID, prompt: pending.request.prompt)
     }
 
     private func armReplyTimeout(for requestID: UUID, prompt: String) {
-        let timeout = Self.replyTimeout
+        let timeout = replyTimeoutOverride ?? Self.replyTimeout
         timeoutTasks[requestID]?.cancel()
         timeoutTasks[requestID] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -291,7 +365,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         timeoutTasks[requestID] = nil
     }
 
-    private func replyTimedOut(requestID: UUID, prompt: String) {
+    func replyTimedOut(requestID: UUID, prompt: String) {
         timeoutTasks[requestID] = nil
         // Already answered (or already failed over to the queued path)?
         guard pendingQueue.resolve(requestID: requestID) != nil else { return }
@@ -330,7 +404,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// Progressive rendering: each chunk updates the assistant bubble for
     /// its request with the text received so far; the completing chunk
     /// finalizes the bubble.
-    private func handleIncoming(_ dictionary: [String: Any]) {
+    func handleIncoming(_ dictionary: [String: Any]) {
         guard let chunk = WatchRelayChunk(dictionary: dictionary) else { return }
         if let response = assembler.ingest(chunk) {
             complete(with: response)
@@ -400,18 +474,16 @@ extension WatchSessionClient: WCSessionDelegate {
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
     ) {
-        let reachable = session.isReachable
         Task { @MainActor in
-            self.isPhoneReachable = reachable
-            if reachable { self.refreshAvailableModels() }
+            self.isPhoneReachable = self.transport?.isReachable ?? false
+            if self.isPhoneReachable { self.refreshAvailableModels() }
         }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        let reachable = session.isReachable
         Task { @MainActor in
-            self.isPhoneReachable = reachable
-            if reachable { self.refreshAvailableModels() }
+            self.isPhoneReachable = self.transport?.isReachable ?? false
+            if self.isPhoneReachable { self.refreshAvailableModels() }
         }
     }
 
@@ -428,4 +500,10 @@ extension WatchSessionClient: WCSessionDelegate {
             self.handleIncoming(userInfo)
         }
     }
+
+    #if os(iOS)
+    // Required on iOS only; the unit-test bundle compiles this file for the phone.
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+    nonisolated func sessionDidDeactivate(_ session: WCSession) {}
+    #endif
 }

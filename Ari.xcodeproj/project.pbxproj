@@ -450,6 +450,9 @@
 		WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */; };
 		WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */; };
 		WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */; };
+		CV00000100000011WSESS0T1 /* WatchSessionClient.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000300000001WSESS001 /* WatchSessionClient.swift */; };
+		CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
+		CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1800,6 +1803,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CV00000100000011WSESS0T1 /* WatchSessionClient.swift in Sources (AriTests) */,
+				CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */,
+				CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2534,6 +2540,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriTests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ARI_UNIT_TESTS $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -2583,6 +2590,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriTests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ARI_UNIT_TESTS $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -2607,6 +2615,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriTests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "ARI_UNIT_TESTS $(inherited)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;

@@ -29,6 +29,12 @@ import AVFoundation
 import UniformTypeIdentifiers
 import os
 
+#if ARI_UNIT_TESTS
+// Only true when this file is compiled into the unit-test bundle (the extension
+// target has no Ari module and compiles the shared sources directly).
+@preconcurrency @testable import Ari
+#endif
+
 #if os(macOS)
 import AppKit
 typealias EditorViewController = NSViewController
@@ -75,7 +81,7 @@ enum ExtensionDiagnostics {
 /// Saying yes to our own and no to everyone else's is the whole contract: a
 /// picture already edited by another app arrives flattened, which is correct —
 /// we cannot reverse an adjustment we do not understand.
-private enum AriAdjustment {
+enum AriAdjustment {
     static let formatIdentifier = "com.blaineam.Ari.photostudio"
     static let formatVersion = "1"
 }
@@ -241,7 +247,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     }
 
     /// The image's own longest side, so the decode keeps full resolution.
-    private static func maxPixelSize(of url: URL) -> Int {
+    static func maxPixelSize(of url: URL) -> Int {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -315,7 +321,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     /// with an alpha plane is not what Photos expects back. Re-declaring the
     /// layout over the same data costs nothing; redrawing a 48-megapixel
     /// frame to drop the channel would cost 195 MB.
-    private static func opaque(_ image: CGImage) -> CGImage {
+    static func opaque(_ image: CGImage) -> CGImage {
         guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
               image.alphaInfo == .premultipliedLast || image.alphaInfo == .last,
               let provider = image.dataProvider,
@@ -332,7 +338,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
         return copy
     }
 
-    private static func write(_ image: CGImage, as type: UTType, to destination: URL,
+    static func write(_ image: CGImage, as type: UTType, to destination: URL,
                               matching original: URL?) throws {
         var metadata: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.95]
         if let original,

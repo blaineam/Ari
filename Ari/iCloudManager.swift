@@ -15,7 +15,15 @@ class iCloudManager {
     static let iCloudAvailabilityChangedNotification = Notification.Name("iCloudAvailabilityChanged")
 
     private let ubiquityIdentityKey = "iCloudUbiquityIdentityToken"
-    private var lastKnownToken: Any?
+    /// Whether an iCloud account was signed in the last time we looked.
+    private var lastKnownAvailability = false
+
+    /// Test seams. Nil in the app; a test instance (see `init(isSignedIn:...)`)
+    /// answers the three questions iCloud normally answers — is an account
+    /// signed in, where is the ubiquity container, where is local Documents —
+    /// from a temp directory instead.
+    private var signedInProvider: (() -> Bool)?
+    private var localDocumentsOverride: URL?
 
     // Cached iCloud container URL to avoid blocking main thread
     // This is set asynchronously during init
@@ -23,9 +31,20 @@ class iCloudManager {
     private var iCloudURLResolved = false
     private let urlResolutionQueue = DispatchQueue(label: "com.ari.iCloudURLResolution")
 
+    /// Test seam: a manager with no singleton wiring (no account observer, no
+    /// background container lookup) whose iCloud account, ubiquity container
+    /// and local Documents folder are supplied by the test.
+    init(isSignedIn: @escaping () -> Bool, containerURL: URL?, localDocuments: URL) {
+        signedInProvider = isSignedIn
+        localDocumentsOverride = localDocuments
+        cachedICloudContainerURL = containerURL
+        iCloudURLResolved = true
+        lastKnownAvailability = isSignedIn()
+    }
+
     private init() {
         // Store initial iCloud identity token (this is fast and non-blocking)
-        lastKnownToken = FileManager.default.ubiquityIdentityToken
+        lastKnownAvailability = FileManager.default.ubiquityIdentityToken != nil
 
         // Listen for iCloud account changes
         NotificationCenter.default.addObserver(
@@ -71,6 +90,7 @@ class iCloudManager {
 
     /// Checks if iCloud is currently available
     var isICloudAvailable: Bool {
+        if let signedInProvider { return signedInProvider() }
         return FileManager.default.ubiquityIdentityToken != nil
     }
 
@@ -111,20 +131,18 @@ class iCloudManager {
 
     /// Gets the local documents directory (always returns local, never iCloud)
     func getLocalDocumentsDirectory() -> URL {
+        if let localDocumentsOverride { return localDocumentsOverride }
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
     }
 
-    @objc private func ubiquityIdentityDidChange(notification: Notification) {
-        let newToken = FileManager.default.ubiquityIdentityToken
-        let oldToken = lastKnownToken
-
+    @objc func ubiquityIdentityDidChange(notification: Notification) {
         // Check if iCloud status actually changed
-        let wasAvailable = oldToken != nil
-        let isNowAvailable = newToken != nil
+        let wasAvailable = lastKnownAvailability
+        let isNowAvailable = isICloudAvailable
 
         if wasAvailable != isNowAvailable {
             print("☁️ iCloud availability changed: \(wasAvailable) -> \(isNowAvailable)")
-            lastKnownToken = newToken
+            lastKnownAvailability = isNowAvailable
 
             // Notify observers
             NotificationCenter.default.post(name: iCloudManager.iCloudAvailabilityChangedNotification, object: self)
@@ -142,7 +160,7 @@ class iCloudManager {
     // MARK: - Migration
 
     /// Migrates data from local storage to iCloud when it becomes available
-    private func migrateToiCloud() async {
+    func migrateToiCloud() async {
         guard isICloudAvailable else {
             print("⚠️ Cannot migrate: iCloud not available")
             return

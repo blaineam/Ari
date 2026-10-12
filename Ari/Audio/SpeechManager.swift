@@ -10,7 +10,8 @@ import AVFoundation
 
 @MainActor
 class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
-    private let synthesizer = AVSpeechSynthesizer()
+    private let synthesizer: AVSpeechSynthesizer
+    private let bridge: MiSpeaksBridge
     private weak var voiceManager: VoiceManager?
     private var completionHandler: (() -> Void)?
     private var aiResponseComplete = false
@@ -62,7 +63,7 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     /// an abbreviation, which takes care of "e.g. this one" — tested, because
     /// the first version of this split that into "Use a tool, e.g." and "this
     /// one." and the comment claiming otherwise was simply wrong.
-    private static func drainSentences(from buffer: inout String) -> [String] {
+    static func drainSentences(from buffer: inout String) -> [String] {
         var sentences: [String] = []
         var start = buffer.startIndex
         var index = buffer.startIndex
@@ -98,7 +99,7 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         "vs", "etc", "fig", "no", "approx", "est", "inc", "ltd", "co"
     ]
 
-    private static func endsInAbbreviation(_ candidate: Substring) -> Bool {
+    static func endsInAbbreviation(_ candidate: Substring) -> Bool {
         let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasSuffix(".") else { return false }
         guard let word = trimmed.split(separator: " ").last else { return false }
@@ -116,7 +117,7 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         guard UserDefaults.standard.object(forKey: Self.neuralRepliesKey) as? Bool ?? true,
               UserDefaults.standard.object(forKey: "Speech_PreferMiSpeaks") as? Bool ?? true
         else { return false }
-        return MiSpeaksBridge.shared.availability.isReady
+        return bridge.availability.isReady
     }
 
     // Track speaking state ourselves to avoid priority inversion when querying synthesizer.isSpeaking
@@ -128,14 +129,22 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         return ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
-    override init() {
+    /// - Parameters:
+    ///   - synthesizer: The system synthesiser. Tests pass a subclass that
+    ///     records utterances instead of making sound.
+    ///   - bridge: Where neural renders come from. Tests pass one over a temp
+    ///     container.
+    init(synthesizer: AVSpeechSynthesizer? = nil,
+         bridge: MiSpeaksBridge? = nil) {
+        self.synthesizer = synthesizer ?? AVSpeechSynthesizer()
+        self.bridge = bridge ?? MiSpeaksBridge.shared
         super.init()
         // Skip delegate setup in preview environment to prevent initialization failures
         guard !Self.isPreview else {
             print("SpeechManager: Running in preview mode, skipping delegate setup")
             return
         }
-        synthesizer.delegate = self
+        self.synthesizer.delegate = self
     }
 
     func setVoiceManager(_ voiceManager: VoiceManager) {
@@ -296,7 +305,7 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         while !renderQueue.isEmpty, !abandonedNeural {
             let sentence = renderQueue.removeFirst()
             do {
-                let rendered = try await MiSpeaksBridge.shared.speak(
+                let rendered = try await bridge.speak(
                     sentence,
                     voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
                     rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
@@ -312,8 +321,14 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
                 // unsaid is handed to the system synthesiser together.
                 print("Neural reply unavailable, speaking the rest live: \(error.localizedDescription)")
                 abandonedNeural = true
-                let remaining = ([sentence] + renderQueue).joined(separator: " ")
+                // That includes the partial sentence still being assembled:
+                // nothing will render it now, and leaving it in `pendingText`
+                // dropped the end of every reply that fell back mid-stream.
+                let unfinished = pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let remaining = ([sentence] + renderQueue + (unfinished.isEmpty ? [] : [unfinished]))
+                    .joined(separator: " ")
                 renderQueue.removeAll()
+                pendingText = ""
                 if !remaining.isEmpty { speakLive(remaining) }
                 return
             }
