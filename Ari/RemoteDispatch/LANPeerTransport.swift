@@ -122,7 +122,61 @@ final class LANPeerTransport {
     /// CloudKit signals use.
     var onMessage: ((String, Data?) -> Void)?
 
-    private init() {}
+    /// Identity and key, normally this device's and the iCloud Keychain's.
+    /// A test instance carries its own of both, never advertises over Bonjour,
+    /// never routes into the app's receivers, and listens on loopback only, so
+    /// two of them can talk to each other inside one test process.
+    private let injectedDeviceID: String?
+    private let injectedPSK: Data?
+    private let isAppInstance: Bool
+    private var deviceID: String { injectedDeviceID ?? DeviceIdentification.deviceID }
+
+    private init() {
+        injectedDeviceID = nil
+        injectedPSK = nil
+        isAppInstance = true
+    }
+
+    /// Test seam: a transport that is not the app's. `onMessage` is the only
+    /// place what it receives goes.
+    init(deviceID: String, psk: Data, onMessage: @escaping (String, Data?) -> Void) {
+        injectedDeviceID = deviceID
+        injectedPSK = psk
+        isAppInstance = false
+        self.onMessage = onMessage
+    }
+
+    /// The port the listener was given, once it is ready.
+    var listeningPort: UInt16? {
+        queue.sync { listener?.port?.rawValue }
+    }
+
+    /// How many peer connections are live.
+    var connectedPeerCount: Int {
+        queue.sync { connections.count }
+    }
+
+    /// Whether a dial to this peer name is outstanding or connected.
+    func hasDialed(_ peerName: String) -> Bool {
+        queue.sync { dialedEndpoints.contains(peerName) }
+    }
+
+    /// Dial a peer at a known address instead of one found by browsing.
+    /// Goes through exactly the rules a browse result does — never ourselves,
+    /// one connection per peer, and only the smaller id dials.
+    func connect(toHost host: String, port: UInt16, peerName: String) {
+        guard let port = NWEndpoint.Port(rawValue: port) else { return }
+        queue.async { [self] in
+            considerDial(peerName: peerName, endpoint: .hostPort(host: NWEndpoint.Host(host), port: port))
+        }
+    }
+
+    /// Which side of a pair opens the connection. Both devices see each other
+    /// and would otherwise dial simultaneously, leaving two half-used
+    /// connections; the lexicographically smaller id dials, the other listens.
+    static func shouldDial(localID: String, peerName: String) -> Bool {
+        localID < peerName
+    }
 
     // MARK: Lifecycle
 
@@ -143,7 +197,7 @@ final class LANPeerTransport {
             connections.removeAll()
             lastBroadcastHadPeers = nil
             startListener()
-            startBrowser()
+            if isAppInstance { startBrowser() }
             DispatchDiagnosticLog.log("LAN restarted")
         }
     }
@@ -199,7 +253,7 @@ final class LANPeerTransport {
                 DispatchDiagnosticLog.log("LAN NOT started: disabled by user preference")
                 return
             }
-            guard let key = Self.loadOrCreatePSK() else {
+            guard let key = injectedPSK ?? Self.loadOrCreatePSK() else {
                 // No iCloud Keychain access (locked device, no account). The
                 // cloud paths still work; try again on the next launch.
                 log.notice("NO-PSK — LAN transport not started, using CloudKit only")
@@ -208,6 +262,10 @@ final class LANPeerTransport {
             }
             psk = key
             isStarted = true
+            guard isAppInstance else {
+                startListener()
+                return
+            }
             DispatchQueue.main.async { [weak self] in self?.observeLifecycle() }
 
             // Route into the same handlers the CloudKit signals feed.
@@ -260,8 +318,8 @@ final class LANPeerTransport {
 
             startListener()
             startBrowser()
-            log.notice("STARTED device=\(DeviceIdentification.deviceID, privacy: .public)")
-            DispatchDiagnosticLog.log("LAN started, device=\(DeviceIdentification.deviceID)")
+            log.notice("STARTED device=\(self.deviceID, privacy: .public)")
+            DispatchDiagnosticLog.log("LAN started, device=\(self.deviceID)")
         }
     }
 
@@ -308,7 +366,7 @@ final class LANPeerTransport {
 
             let message = LANMessage(
                 type: type,
-                sourceDeviceID: DeviceIdentification.deviceID,
+                sourceDeviceID: deviceID,
                 payloadBase64: payload?.base64EncodedString()
             )
             guard let body = try? JSONEncoder().encode(message) else {
@@ -362,11 +420,17 @@ final class LANPeerTransport {
     private func startListener() {
         do {
             let parameters = makeParameters()
+            if !isAppInstance {
+                // A test instance is reachable from this machine only.
+                parameters.requiredInterfaceType = .loopback
+            }
             let listener = try NWListener(using: parameters)
-            listener.service = NWListener.Service(
-                name: DeviceIdentification.deviceID,
-                type: Self.serviceType
-            )
+            if isAppInstance {
+                listener.service = NWListener.Service(
+                    name: DeviceIdentification.deviceID,
+                    type: Self.serviceType
+                )
+            }
             listener.newConnectionHandler = { [weak self] connection in
                 self?.adopt(connection, outbound: false)
             }
@@ -415,26 +479,31 @@ final class LANPeerTransport {
     private func handleBrowse(_ results: Set<NWBrowser.Result>) {
         for result in results {
             guard case .service(let name, _, _, _) = result.endpoint else { continue }
-
-            // Never dial ourselves. The listener advertises under this device's
-            // own id, so without this the app connects to itself and every
-            // broadcast echoes straight back into its own receivers.
-            guard name != DeviceIdentification.deviceID else { continue }
-
-            // One connection per peer. Browse results are re-delivered in full
-            // on every change, so an unguarded dial here opens a new socket
-            // every time any device on the network appears or disappears.
-            guard !dialedEndpoints.contains(name) else { continue }
-
-            // Deterministic tie-break: both devices see each other and would
-            // otherwise dial simultaneously, leaving two half-used connections.
-            // The lexicographically smaller id dials; the other one listens.
-            guard DeviceIdentification.deviceID < name else { continue }
-
-            dialedEndpoints.insert(name)
-            let connection = NWConnection(to: result.endpoint, using: makeParameters())
-            adopt(connection, outbound: true, peerName: name)
+            considerDial(peerName: name, endpoint: result.endpoint)
         }
+    }
+
+    /// Dial a discovered peer if the rules say this side should. Runs on the
+    /// transport queue.
+    private func considerDial(peerName name: String, endpoint: NWEndpoint) {
+        // Never dial ourselves. The listener advertises under this device's
+        // own id, so without this the app connects to itself and every
+        // broadcast echoes straight back into its own receivers.
+        guard name != deviceID else { return }
+
+        // One connection per peer. Browse results are re-delivered in full
+        // on every change, so an unguarded dial here opens a new socket
+        // every time any device on the network appears or disappears.
+        guard !dialedEndpoints.contains(name) else { return }
+
+        // Deterministic tie-break: both devices see each other and would
+        // otherwise dial simultaneously, leaving two half-used connections.
+        // The lexicographically smaller id dials; the other one listens.
+        guard Self.shouldDial(localID: deviceID, peerName: name) else { return }
+
+        dialedEndpoints.insert(name)
+        let connection = NWConnection(to: endpoint, using: makeParameters())
+        adopt(connection, outbound: true, peerName: name)
     }
 
     // MARK: Connections
@@ -456,7 +525,7 @@ final class LANPeerTransport {
                 // device has already offered. Watching a peer COUNT would miss
                 // a reconnect — 1 → 0 → 1 leaves it where it started — so the
                 // connection itself is what says "offer it all again".
-                AttachmentLANSync.shared.peerConnected()
+                if self.isAppInstance { AttachmentLANSync.shared.peerConnected() }
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")
@@ -505,7 +574,7 @@ final class LANPeerTransport {
                     return
                 }
                 if let body, let message = try? JSONDecoder().decode(LANMessage.self, from: body) {
-                    if message.sourceDeviceID != DeviceIdentification.deviceID {
+                    if message.sourceDeviceID != self.deviceID {
                         self.log.debug("RECV type=\(message.type, privacy: .public) from=\(message.sourceDeviceID.prefix(8), privacy: .public)")
                         self.onMessage?(message.type, message.payload)
                     }
@@ -596,7 +665,7 @@ final class LANPeerTransport {
                 start()
                 return
             }
-            guard let current = Self.loadOrCreatePSK(), current != psk else { return }
+            guard let current = injectedPSK ?? Self.loadOrCreatePSK(), current != psk else { return }
             log.notice("PSK-CHANGED — restarting transport")
             let restart = { [weak self] in self?.start() }
             stopInternal()

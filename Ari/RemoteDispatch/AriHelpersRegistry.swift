@@ -47,6 +47,11 @@ class AriHelpersRegistry: ObservableObject {
         knownDeviceIDs = known
     }
 
+    /// Test seam: a stand-in for the iCloud container, so heartbeats can be
+    /// written and the registry read in a temp directory. Always nil in the
+    /// app. Set before use, never while a refresh is in flight.
+    nonisolated(unsafe) var containerOverride: URL?
+
     private let heartbeatPrefix = "AriHelper_"
     private let heartbeatExtension = ".json"
     private var heartbeatTimer: Timer?
@@ -118,7 +123,7 @@ class AriHelpersRegistry: ObservableObject {
 
     /// Directory where heartbeat files are stored
     nonisolated private func heartbeatDirectory() -> URL? {
-        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
+        guard let containerURL = containerOverride ?? iCloudManager.shared.getICloudContainerURL() else {
             return nil
         }
         let dir = containerURL.appendingPathComponent("AriHelpers")
@@ -196,7 +201,7 @@ class AriHelpersRegistry: ObservableObject {
 
     // MARK: - Heartbeat
 
-    private func sendHeartbeat() async {
+    func sendHeartbeat() async {
         guard let url = heartbeatURL(for: DeviceIdentification.deviceID) else { return }
 
         // Gather available local models for broadcasting
@@ -356,7 +361,7 @@ class AriHelpersRegistry: ObservableObject {
 
     /// Migrate from old shared AriHelpers.json to per-device files
     private func migrateFromSharedRegistry() async {
-        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else { return }
+        guard let containerURL = containerOverride ?? iCloudManager.shared.getICloudContainerURL() else { return }
         let oldURL = containerURL.appendingPathComponent("AriHelpers.json")
 
         guard FileManager.default.fileExists(atPath: oldURL.path) else { return }

@@ -191,6 +191,28 @@ final class AssistantStreamSync: ObservableObject {
     /// CloudKit's own overhead.
     private var textBudget: Int { (CloudKitSignalService.maxPayloadSize * 2) / 3 }
 
+    /// Time source for the publish throttle. Tests step it by hand instead of
+    /// waiting out the real interval.
+    var clock: () -> Date = Date.init
+
+    /// Where an encoded delta goes: CloudKit and the LAN in the app, a
+    /// recorder in tests.
+    var deliver: @MainActor (_ payload: Data, _ conversationID: UUID) -> Void = { data, conversationID in
+        CloudKitSignalService.shared.sendSignal(
+            type: "assistantDelta",
+            contextID: conversationID.uuidString,
+            payloadJSON: data
+        )
+        LANPeerTransport.shared.broadcast(type: "assistantDelta", payload: data)
+    }
+
+    /// Whether a LAN peer is connected, which picks the faster cadence.
+    var lanConnected: () -> Bool = { LANPeerTransport.shared.hasConnectedPeers }
+
+    /// This device, as stamped on what it publishes and checked on what it
+    /// receives.
+    var localDeviceID: () -> String = { DeviceIdentification.deviceID }
+
     // MARK: Executing side
 
     /// Conversations currently being executed on behalf of another device.
@@ -238,8 +260,8 @@ final class AssistantStreamSync: ObservableObject {
         guard let isPrivate = streaming[conversationID] else { return }
         guard !message.isCurrentUser else { return }
 
-        let now = Date()
-        let interval = LANPeerTransport.shared.hasConnectedPeers ? lanPublishInterval : publishInterval
+        let now = clock()
+        let interval = lanConnected() ? lanPublishInterval : publishInterval
         if !isFinal, let last = lastPublish[conversationID],
            now.timeIntervalSince(last) < interval {
             return
@@ -283,7 +305,7 @@ final class AssistantStreamSync: ObservableObject {
             isPrivate: isPrivate,
             generatedByProvider: message.generatedByProvider?.rawValue,
             generatedByModel: message.generatedByModel,
-            executorDeviceID: DeviceIdentification.deviceID,
+            executorDeviceID: localDeviceID(),
             updatedAt: now
         )
 
@@ -291,12 +313,7 @@ final class AssistantStreamSync: ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(payload) else { return }
 
-        CloudKitSignalService.shared.sendSignal(
-            type: "assistantDelta",
-            contextID: conversationID.uuidString,
-            payloadJSON: data
-        )
-        LANPeerTransport.shared.broadcast(type: "assistantDelta", payload: data)
+        deliver(data, conversationID)
 
         log.notice("DELTA conv=\(conversationID.uuidString.prefix(8), privacy: .public) seq=\(seq, privacy: .public) chars=\(payload.text.count, privacy: .public) base=\(baseOffset, privacy: .public) final=\(isFinal, privacy: .public)")
     }
@@ -316,7 +333,7 @@ final class AssistantStreamSync: ObservableObject {
             log.error("DECODE-FAILED (\(data.count, privacy: .public)B)")
             return
         }
-        guard payload.executorDeviceID != DeviceIdentification.deviceID else { return }
+        guard payload.executorDeviceID != localDeviceID() else { return }
 
         if let seen = appliedSeq[payload.messageID], payload.seq <= seen {
             return // stale or duplicate

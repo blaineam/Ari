@@ -428,7 +428,7 @@ class ChatModel: ObservableObject {
     private var privateConversationsNeedSave: Bool = false
 
     // Debounce timer to avoid saving during Combine observation chains
-    private var saveDebounceTask: Task<Void, Never>?
+    var saveDebounceTask: Task<Void, Never>?
     private var pendingSaveArgs: (removal: Bool, addition: Bool, update: Bool)?
 
     // MARK: - Per-File Storage
@@ -455,7 +455,7 @@ class ChatModel: ObservableObject {
         return usingPerFileStorage
     }
     // Background queue for per-file I/O to avoid blocking main thread
-    private let fileIOQueue = DispatchQueue(label: "com.ari.perFileIO", qos: .utility)
+    let fileIOQueue = DispatchQueue(label: "com.ari.perFileIO", qos: .utility)
 
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
@@ -1243,7 +1243,7 @@ class ChatModel: ObservableObject {
 
     /// Resilient conversation loader that decodes conversations one-by-one
     /// Skips corrupted conversations instead of failing the entire load
-    private func loadConversationsResilient(from url: URL) -> [Conversation]? {
+    func loadConversationsResilient(from url: URL) -> [Conversation]? {
         guard let data = try? Data(contentsOf: url) else {
             return nil
         }
@@ -1284,7 +1284,7 @@ class ChatModel: ObservableObject {
     }
 
     /// Loads conversations with automatic migration from old formats
-    private func loadConversationsWithMigration() -> [Conversation] {
+    func loadConversationsWithMigration() -> [Conversation] {
         let cloudURL = Storage.getCloudURL()
         let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
 
@@ -1526,7 +1526,7 @@ class ChatModel: ObservableObject {
 
     /// Compares two conversations and returns true if `convo1` has more content than `convo2`
     /// This is used during merge to always prefer the version with more data (append-only safety)
-    private func hasMoreContent(_ convo1: Conversation, _ convo2: Conversation) -> Bool {
+    func hasMoreContent(_ convo1: Conversation, _ convo2: Conversation) -> Bool {
         // First, compare message count - more messages always wins
         if convo1.messages.count != convo2.messages.count {
             return convo1.messages.count > convo2.messages.count
@@ -1820,7 +1820,7 @@ class ChatModel: ObservableObject {
 
     /// Per-file save: only write conversations that actually changed.
     /// Snapshots in-memory state on the main thread, dispatches I/O to background.
-    private func performPerFileSave() {
+    func performPerFileSave() {
         guard !isSaving else {
             print("⚠️ [PerFile] Skipping re-entrant save")
             return
@@ -2352,7 +2352,7 @@ if let contents = contents {
         }
     }
 
-    private func performSave() {
+    func performSave() {
         // Re-entrancy guard to prevent recursive save calls from @Published triggers
         guard !isSaving else {
             print("⚠️ SAVE: Skipping re-entrant save call")
@@ -2499,7 +2499,7 @@ if let contents = contents {
 
     // MARK: - Private Conversations Management
 
-    private func loadPrivateConversations() -> [Conversation] {
+    func loadPrivateConversations() -> [Conversation] {
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
@@ -2560,7 +2560,7 @@ if let contents = contents {
         }
     }
 
-    private func savePrivateConversations() {
+    func savePrivateConversations() {
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
@@ -2596,7 +2596,7 @@ if let contents = contents {
         }
     }
 
-    private func savePrivateConversationsWithMerge() {
+    func savePrivateConversationsWithMerge() {
         // print("💾 SAVE PRIVATE: Starting save operation for private conversations...")
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")

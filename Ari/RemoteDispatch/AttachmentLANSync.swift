@@ -657,7 +657,42 @@ final class AttachmentLANSync: @unchecked Sendable {
     private var transfers: [UUID: (parts: [Int: Data], count: Int, lastChunkAt: Date)] = [:]
     private var lastRepublish: [UUID: Date] = [:]
 
-    private init() {}
+    // MARK: Environment
+
+    /// Who this device is, where attachments live, whether anyone is
+    /// listening, and how a frame leaves. The app uses the singleton's
+    /// defaults; tests wire two instances to each other directly so the
+    /// manifest → request → chunk → install exchange runs in one process
+    /// against temp directories, with no network and no iCloud container.
+    private let localDeviceID: () -> String
+    private let baseDirectory: () -> URL
+    private let hasPeers: () -> Bool
+    typealias Send = (_ type: String, _ payload: Data, _ completion: (() -> Void)?) -> Void
+    private let send: Send
+
+    private init() {
+        localDeviceID = { DeviceIdentification.deviceID }
+        baseDirectory = { iCloudManager.shared.getDocumentsDirectory() }
+        hasPeers = { LANPeerTransport.shared.hasConnectedPeers }
+        send = { type, payload, completion in
+            LANPeerTransport.shared.broadcast(type: type, payload: payload, completion: completion)
+        }
+    }
+
+    /// Test seam: an instance with its own identity, attachment root and
+    /// outbound path. Never used by the app.
+    init(deviceID: String, base: URL, hasPeers: @escaping () -> Bool = { true }, send: @escaping Send) {
+        localDeviceID = { deviceID }
+        baseDirectory = { base }
+        self.hasPeers = hasPeers
+        self.send = send
+    }
+
+    /// Test seam: wait until everything already queued on this instance's
+    /// queue has run.
+    func waitForQueuedWork() {
+        queue.sync {}
+    }
 
     // MARK: Sending — announce
 
@@ -671,7 +706,7 @@ final class AttachmentLANSync: @unchecked Sendable {
     @MainActor
     func announce(_ conversation: Conversation) {
         if AriScreenshotMode.isActive { return }
-        guard LANPeerTransport.shared.hasConnectedPeers else { return }
+        guard hasPeers() else { return }
 
         let conversationID = conversation.id
         let isPrivate = conversation.isPrivate
@@ -716,7 +751,7 @@ final class AttachmentLANSync: @unchecked Sendable {
     ) {
         sweep()
 
-        let base = iCloudManager.shared.getDocumentsDirectory()
+        let base = baseDirectory()
         let alreadyOffered = announced[conversationID] ?? []
         let build = Self.buildManifest(
             refs: refs, base: base, alreadyOffered: alreadyOffered, fingerprints: &fingerprints
@@ -756,13 +791,13 @@ final class AttachmentLANSync: @unchecked Sendable {
 
         let manifest = AttachmentManifest(
             conversationID: conversationID,
-            sourceDeviceID: DeviceIdentification.deviceID,
+            sourceDeviceID: localDeviceID(),
             isPrivate: isPrivate,
             isEncrypted: isEncrypted,
             body: body
         )
         guard let frame = try? encoder.encode(manifest) else { return }
-        LANPeerTransport.shared.broadcast(type: "attachmentManifest", payload: frame)
+        send("attachmentManifest", frame, nil)
 
         log.notice("MANIFEST conv=\(conversationID.uuidString.prefix(8), privacy: .public) files=\(entries.count, privacy: .public)")
         DispatchDiagnosticLog.log(
@@ -879,7 +914,7 @@ final class AttachmentLANSync: @unchecked Sendable {
             log.error("MANIFEST-DECODE-FAILED (\(data.count, privacy: .public)B)")
             return
         }
-        guard manifest.sourceDeviceID != DeviceIdentification.deviceID else { return }
+        guard manifest.sourceDeviceID != localDeviceID() else { return }
 
         var body = manifest.body
         if manifest.isEncrypted {
@@ -911,7 +946,7 @@ final class AttachmentLANSync: @unchecked Sendable {
             return
         }
 
-        let base = iCloudManager.shared.getDocumentsDirectory()
+        let base = baseDirectory()
         let missing = AttachmentManifestDiff.missing(from: entries) { entry in
             guard let url = AttachmentInstaller.destination(
                 base: base, directory: entry.directory, filename: entry.filename
@@ -976,12 +1011,12 @@ final class AttachmentLANSync: @unchecked Sendable {
         for (target, group) in byTarget {
             let request = AttachmentRequest(
                 conversationID: group.conversationID,
-                requesterDeviceID: DeviceIdentification.deviceID,
+                requesterDeviceID: localDeviceID(),
                 targetDeviceID: target,
                 fileIDs: group.fileIDs
             )
             guard let frame = try? encoder.encode(request) else { continue }
-            LANPeerTransport.shared.broadcast(type: "attachmentRequest", payload: frame)
+            send("attachmentRequest", frame, nil)
             askedCount += group.fileIDs.count
         }
         guard askedCount > 0 else { return }
@@ -998,8 +1033,8 @@ final class AttachmentLANSync: @unchecked Sendable {
 
     private func receiveRequest(_ data: Data) {
         guard let request = try? JSONDecoder().decode(AttachmentRequest.self, from: data) else { return }
-        guard request.targetDeviceID == DeviceIdentification.deviceID else { return }
-        guard request.requesterDeviceID != DeviceIdentification.deviceID else { return }
+        guard request.targetDeviceID == localDeviceID() else { return }
+        guard request.requesterDeviceID != localDeviceID() else { return }
 
         for fileID in request.fileIDs where offered[fileID] != nil {
             guard !sendQueue.contains(where: { $0.fileID == fileID && $0.requester == request.requesterDeviceID })
@@ -1012,7 +1047,7 @@ final class AttachmentLANSync: @unchecked Sendable {
     /// One file, and inside it one chunk, at a time.
     private func pumpSendQueue() {
         guard !isSending else { return }
-        let base = iCloudManager.shared.getDocumentsDirectory()
+        let base = baseDirectory()
 
         while !sendQueue.isEmpty {
             let next = sendQueue.removeFirst()
@@ -1074,7 +1109,7 @@ final class AttachmentLANSync: @unchecked Sendable {
 
         let chunk = AttachmentChunk(
             fileID: entry.fileID,
-            sourceDeviceID: DeviceIdentification.deviceID,
+            sourceDeviceID: localDeviceID(),
             targetDeviceID: requester,
             index: index,
             count: count,
@@ -1091,7 +1126,7 @@ final class AttachmentLANSync: @unchecked Sendable {
         // through, so a 16MB video puts one chunk in the send queue rather
         // than 128 of them — which is what keeps dispatch traffic moving on
         // the shared connection.
-        LANPeerTransport.shared.broadcast(type: "attachmentChunk", payload: frame) { [weak self] in
+        send("attachmentChunk", frame) { [weak self] in
             guard let self else {
                 try? handle.close()
                 return
@@ -1109,7 +1144,7 @@ final class AttachmentLANSync: @unchecked Sendable {
 
     private func receiveChunk(_ data: Data) {
         guard let chunk = try? JSONDecoder().decode(AttachmentChunk.self, from: data) else { return }
-        guard chunk.targetDeviceID == DeviceIdentification.deviceID else { return }
+        guard chunk.targetDeviceID == localDeviceID() else { return }
         guard let record = incoming[chunk.fileID] else { return }  // never asked for it
         guard chunk.count > 0, chunk.count <= 100_000,
               chunk.index >= 0, chunk.index < chunk.count,
@@ -1148,7 +1183,7 @@ final class AttachmentLANSync: @unchecked Sendable {
         for fileID: UUID,
         record: (entry: AttachmentManifestEntry, source: String, conversationID: UUID)
     ) {
-        let base = iCloudManager.shared.getDocumentsDirectory()
+        let base = baseDirectory()
         let outcome = AttachmentInstaller.install(
             data,
             expectedSHA256: record.entry.sha256,

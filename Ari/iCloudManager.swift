@@ -92,8 +92,14 @@ class iCloudManager {
         return nil
     }
 
+    /// Test seam: when set, `getDocumentsDirectory()` answers with this
+    /// directory, so the conversation store can be exercised against a temp
+    /// folder standing in for the iCloud container. Always nil in the app.
+    var documentsDirectoryOverride: URL?
+
     /// Gets the appropriate documents directory (iCloud if available, local otherwise)
     func getDocumentsDirectory() -> URL {
+        if let documentsDirectoryOverride { return documentsDirectoryOverride }
         if let iCloudURL = getICloudContainerURL() {
             // print("☁️ Using iCloud Documents directory")
             return iCloudURL

@@ -357,7 +357,14 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     // MARK: - Local Notifications (iOS)
 
-    private func postLocalNotification(for request: RemoteApprovalRequest) {
+    /// Test seam: when set, notifications go here instead of the system's
+    /// notification center, which can take tens of seconds to answer the first
+    /// call from a simulator test host. Always nil in the app.
+    var notificationSink: ((UNNotificationRequest) -> Void)?
+
+    /// What the approval notification says. Pure, so the wording for one tool
+    /// call, several, and none can be checked without a notification center.
+    static func notificationContent(for request: RemoteApprovalRequest) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = "Ari — Approval Needed"
         content.sound = .default
@@ -373,17 +380,26 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             let descriptions = request.toolCalls.map { $0.description }.joined(separator: "\n")
             content.body = "\(request.executorDeviceName):\n\(descriptions)"
         }
+        return content
+    }
+
+    private func postLocalNotification(for request: RemoteApprovalRequest) {
+        let content = Self.notificationContent(for: request)
 
         // Remove previous notification for same request
         let notifID = "remote-approval-\(request.id.uuidString)"
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notifID])
-
         let notifRequest = UNNotificationRequest(
             identifier: notifID,
             content: content,
             trigger: nil
         )
 
+        if let notificationSink {
+            notificationSink(notifRequest)
+            return
+        }
+
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notifID])
         UNUserNotificationCenter.current().add(notifRequest) { error in
             if let error = error {
                 print("❌ [RemoteApproval] Notification error: \(error)")
@@ -393,8 +409,9 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         }
     }
 
-    /// Register notification categories for remote approval (call once at app launch)
-    func registerNotificationCategories() {
+    /// The approval category and its three actions, separate from registering
+    /// it so the shape can be checked without a notification center.
+    static func approvalCategory() -> UNNotificationCategory {
         let approveAction = UNNotificationAction(
             identifier: "REMOTE_APPROVE",
             title: "Approve",
@@ -411,12 +428,17 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             options: [.destructive]
         )
 
-        let category = UNNotificationCategory(
+        return UNNotificationCategory(
             identifier: "REMOTE_TOOL_APPROVAL",
             actions: [approveAction, alwaysApproveAction, rejectAction],
             intentIdentifiers: [],
             options: []
         )
+    }
+
+    /// Register notification categories for remote approval (call once at app launch)
+    func registerNotificationCategories() {
+        let category = Self.approvalCategory()
 
         // Merge with existing categories
         UNUserNotificationCenter.current().getNotificationCategories { existing in
@@ -428,17 +450,30 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     /// Handle notification action response (called from app delegate / notification handler)
     func handleNotificationResponse(_ response: UNNotificationResponse) -> Bool {
-        guard response.notification.request.content.categoryIdentifier == "REMOTE_TOOL_APPROVAL" else {
+        handleNotificationAction(
+            categoryIdentifier: response.notification.request.content.categoryIdentifier,
+            userInfo: response.notification.request.content.userInfo,
+            actionIdentifier: response.actionIdentifier
+        )
+    }
+
+    /// The decision behind `handleNotificationResponse`, over the three values
+    /// it reads — `UNNotificationResponse` has no public initializer, so this
+    /// is the part tests can reach.
+    func handleNotificationAction(categoryIdentifier: String,
+                                  userInfo: [AnyHashable: Any],
+                                  actionIdentifier: String) -> Bool {
+        guard categoryIdentifier == "REMOTE_TOOL_APPROVAL" else {
             return false
         }
 
-        guard let requestIDString = response.notification.request.content.userInfo["requestID"] as? String,
+        guard let requestIDString = userInfo["requestID"] as? String,
               let requestID = UUID(uuidString: requestIDString) else {
             return false
         }
 
         let approval: RemoteApprovalRequest.ApprovalResponse
-        switch response.actionIdentifier {
+        switch actionIdentifier {
         case "REMOTE_APPROVE":
             approval = .approved
         case "REMOTE_ALWAYS_APPROVE":

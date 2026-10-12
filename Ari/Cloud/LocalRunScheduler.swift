@@ -271,7 +271,7 @@ final class LocalRunScheduler: ObservableObject {
     /// client's task never resumed, so the slot was held indefinitely and every
     /// other conversation queued behind a phantom. This does not fix that hang
     /// — it stops one hang from wedging the backend for the rest of the session.
-    private func sweepStuckSlots() {
+    func sweepStuckSlots(now: Date = Date()) {
         for provider in states.keys {
             guard var state = states[provider],
                   let holder = state.holder,
@@ -279,7 +279,7 @@ final class LocalRunScheduler: ObservableObject {
 
             // Generous: video renders legitimately take many minutes.
             let ceiling = max(600, (state.averageDuration ?? 60) * 6)
-            let held = Date().timeIntervalSince(since)
+            let held = now.timeIntervalSince(since)
             guard held > ceiling else { continue }
 
             log.error("SLOT-TIMEOUT \(provider.rawValue, privacy: .public) conv=\(self.tag(holder), privacy: .public) held=\(held, format: .fixed(precision: 0))s ceiling=\(ceiling, format: .fixed(precision: 0))s — force-releasing \(self.snapshot(provider), privacy: .public)")
@@ -568,6 +568,20 @@ final class ImageProgressSync: ObservableObject {
     /// on the other device to read as live, rare enough for iCloud Drive.
     private let writeInterval: TimeInterval = 1
 
+    /// Time source for the write throttle; tests step it by hand.
+    var clock: () -> Date = Date.init
+
+    /// Where an encoded payload goes: the LAN first, then CloudKit, in the
+    /// app; a recorder in tests.
+    var deliver: @MainActor (_ payload: Data, _ conversationID: UUID) -> Void = { data, conversationID in
+        LANPeerTransport.shared.broadcast(type: "imageProgress", payload: data)
+        CloudKitSignalService.shared.sendSignal(
+            type: "imageProgress",
+            contextID: conversationID.uuidString,
+            payloadJSON: data
+        )
+    }
+
     private static func syncDirectory() -> URL {
         Storage.getCloudURL().appendingPathComponent("ConversationSync", isDirectory: true)
     }
@@ -580,7 +594,7 @@ final class ImageProgressSync: ObservableObject {
 
     /// Publishes a progress update for a conversation being run on this device.
     func publish(_ progress: DrawThingsProgress, conversationID: UUID, isPrivate: Bool) {
-        let now = Date()
+        let now = clock()
         let finished = progress.stage == .finished
         var throttle = throttles[conversationID] ?? ProgressThrottle(interval: writeInterval)
         let emit = throttle.shouldEmit(at: now.timeIntervalSinceReferenceDate, force: finished)
@@ -629,12 +643,7 @@ final class ImageProgressSync: ObservableObject {
             // Sending over both is safe and deliberate: `apply` is monotonic on
             // a high-water mark, so whichever copy arrives second is dropped,
             // and a device that is not on the LAN still gets the cloud copy.
-            LANPeerTransport.shared.broadcast(type: "imageProgress", payload: signalData)
-            CloudKitSignalService.shared.sendSignal(
-                type: "imageProgress",
-                contextID: conversationID.uuidString,
-                payloadJSON: signalData
-            )
+            deliver(signalData, conversationID)
         }
 
         Task.detached(priority: .utility) {
@@ -712,7 +721,7 @@ final class ImageProgressSync: ObservableObject {
             stage: DrawThingsStage.finished.rawValue,
             step: 0, totalSteps: 0, fractionCompleted: 1,
             estimatedTimeRemaining: nil, previewJPEG: nil,
-            updatedAt: Date(), isFinished: true
+            updatedAt: clock(), isFinished: true
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -720,12 +729,7 @@ final class ImageProgressSync: ObservableObject {
             // Same two-transport delivery as `publish` — the end of a
             // generation should clear the preview as promptly as the frames
             // arrived.
-            LANPeerTransport.shared.broadcast(type: "imageProgress", payload: signalData)
-            CloudKitSignalService.shared.sendSignal(
-                type: "imageProgress",
-                contextID: conversationID.uuidString,
-                payloadJSON: signalData
-            )
+            deliver(signalData, conversationID)
         }
 
         let url = Self.fileURL(for: conversationID)
