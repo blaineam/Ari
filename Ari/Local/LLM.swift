@@ -563,7 +563,7 @@ open class LLM: ObservableObject {
            let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
            let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData) {
             print("⚠️ [INIT] Custom template found for \(modelName) - overriding default template")
-            self.template = Template(
+            let override = Template(
                 prefix: customTemplate.prefix,
                 system: (customTemplate.systemPrefix, customTemplate.systemSuffix),
                 user: (customTemplate.userPrefix, customTemplate.userSuffix),
@@ -571,6 +571,13 @@ open class LLM: ObservableObject {
                 stopSequence: customTemplate.stopSequence,
                 systemPrompt: customTemplate.systemPrompt
             )
+            // A property observer does not run for an assignment made inside
+            // the class's own initialiser, so `template`'s didSet never
+            // carried the override's prompt builder or stop sequence across.
+            // The model kept being prompted in the default template's format.
+            self.template = override
+            self.preprocess = override.preprocess
+            self.stopSequence = override.stopSequence
         }
 
         // Apply custom sampling parameter overrides
