@@ -180,6 +180,19 @@ final class CodeSessionViewsRenderTests: CodeSessionManagerTestCase {
         try render(ToolCallLogSheet())
     }
 
+    func testToolCallLogSheetShowsTheLiveRow() throws {
+        m.currentToolName = "run_command"
+        defer { m.currentToolName = nil }
+        m.executedResults = []
+        try render(ToolCallLogSheet())
+        m.executedResults = [result("read_file", ok: true), result("write_file", ok: true)]
+        try render(ToolCallLogSheet())
+    }
+
+    func testGitSettingsViewRenders() throws {
+        try render(GitSettingsView())
+    }
+
     func testBrowserSheetRenders() throws {
         try render(BrowserSheet())
     }

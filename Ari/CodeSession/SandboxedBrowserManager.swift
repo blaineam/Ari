@@ -372,7 +372,7 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         // browser_open calls waitForPageLoad() straight after load(), and a flag that is
         // still false makes it return before the navigation has even started.
         isLoading = true
-        webView.load(URLRequest(url: url))
+        activeNavigation = webView.load(URLRequest(url: url))
         currentURL = url.absoluteString
         return true
     }
@@ -405,6 +405,19 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         // Even after isLoading flips false, give a brief render budget so
         // late-painting CSS / web fonts / first-paint images settle.
         try? await Task.sleep(nanoseconds: 180_000_000)
+    }
+    /// The navigation whose callbacks own `isLoading`. A new load cancels the one
+    /// before it, and WebKit still delivers that old navigation's didFinish /
+    /// didFail afterwards; without this check those stale callbacks flipped
+    /// `isLoading` false mid-load, so `waitForPageLoad` returned before the new
+    /// page had finished and `pageTitle` was read empty.
+    private var activeNavigation: WKNavigation?
+
+    /// True when a finish/fail callback belongs to a navigation that has been
+    /// superseded and must not touch the loading state.
+    private func isStale(_ navigation: WKNavigation?) -> Bool {
+        guard let active = activeNavigation, let navigation else { return false }
+        return active !== navigation
     }
     func stopLoading() { webView.stopLoading() }
     func goBack() { if webView.canGoBack { webView.goBack() } }
@@ -858,20 +871,27 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        activeNavigation = navigation
         isLoading = true
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if isStale(navigation) { return }
+        activeNavigation = nil
         isLoading = false
         if let url = webView.url?.absoluteString { currentURL = url }
         pageTitle = webView.title ?? ""
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if isStale(navigation) { return }
+        activeNavigation = nil
         isLoading = false
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if isStale(navigation) { return }
+        activeNavigation = nil
         isLoading = false
     }
 }
