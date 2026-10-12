@@ -22,9 +22,14 @@ class MCPManager: ObservableObject {
     /// Combined list of all available tools across connected servers
     @Published var allTools: [MCPDiscoveredTool] = []
 
-    private let storageKey = "MCPServerConfigs"
+    private let storageKey: String
 
-    private init() {
+    /// Builds the client for a server. Tests swap this to point clients at a stubbed transport.
+    var clientFactory: (MCPServerConfig) -> MCPClient = { MCPClient(config: $0) }
+
+    /// `storageKey` is overridable so tests can use an isolated UserDefaults slot.
+    init(storageKey: String = "MCPServerConfigs") {
+        self.storageKey = storageKey
         loadServers()
     }
 
@@ -76,7 +81,7 @@ class MCPManager: ObservableObject {
         guard let index = servers.firstIndex(where: { $0.id == serverID }) else { return }
         let config = servers[index]
 
-        let client = MCPClient(config: config)
+        let client = clientFactory(config)
         clients[serverID] = client
 
         do {

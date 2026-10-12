@@ -4715,6 +4715,17 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - Diagnostics
 
+    /// Test seam: when set, the post-edit formatter and diagnostics hooks run their
+    /// shell command through this closure instead of the workspace ShellExecutor
+    /// (which on iOS is an unavailable stub). Nil in production.
+    var auxCommandRunnerOverride: ((String) async throws -> ShellExecutor.CommandResult)?
+
+    private func auxCommandRunner() -> ((String) async throws -> ShellExecutor.CommandResult)? {
+        if let override = auxCommandRunnerOverride { return override }
+        guard let executor = findShellExecutor() else { return nil }
+        return { command in try await executor.execute(command: command, timeout: 15, skipApproval: true) }
+    }
+
     /// Run language-specific diagnostics after an edit/write. Returns diagnostics output or empty string.
     private func runDiagnostics(for path: String, workspace: WorkspaceManager) async -> String {
         guard autoDiagnostics else { return "" }
@@ -4732,7 +4743,7 @@ class CodeSessionManager: ObservableObject {
         #endif
 
         let ext = (path as NSString).pathExtension.lowercased()
-        guard let executor = findShellExecutor() else { return "" }
+        guard let runAux = auxCommandRunner() else { return "" }
 
         let command: String
         switch ext {
@@ -4761,7 +4772,7 @@ class CodeSessionManager: ObservableObject {
         }
 
         do {
-            let result = try await executor.execute(command: command, timeout: 15, skipApproval: true)
+            let result = try await runAux(command)
             let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             if output.isEmpty && result.exitCode == 0 {
                 return "\n\n[Diagnostics: No issues found]"
@@ -4784,7 +4795,7 @@ class CodeSessionManager: ObservableObject {
         guard autoFormat else { return "" }
 
         let ext = (path as NSString).pathExtension.lowercased()
-        guard let executor = findShellExecutor(),
+        guard let runAux = auxCommandRunner(),
               let fullPath = try? workspace.validatePath(path).path else { return "" }
 
         let command: String
@@ -4819,7 +4830,7 @@ class CodeSessionManager: ObservableObject {
         }
 
         do {
-            let result = try await executor.execute(command: command, timeout: 15, skipApproval: true)
+            let result = try await runAux(command)
             if result.exitCode == 0 {
                 return "\n[Formatted with \(formatterName)]"
             } else if result.exitCode == 127 {
