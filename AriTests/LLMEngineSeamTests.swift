@@ -129,6 +129,8 @@ final class LLMEngineSeamTests: XCTestCase {
         let llm = await engine(named: name)
         XCTAssertEqual(llm.template?.prefix, "P:")
         XCTAssertEqual(llm.template?.systemPrompt, "sys")
+        XCTAssertEqual(llm.stopSequence, "STOP", "the override's stop sequence is the one generation watches for")
+        XCTAssertEqual(llm.preprocess("q", []), "P:S[sys]U[q]B[", "and its format is the one prompts are built in")
     }
 
     func testTheBundledModelIgnoresACustomTemplate() async throws {
