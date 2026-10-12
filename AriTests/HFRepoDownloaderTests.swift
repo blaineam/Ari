@@ -103,6 +103,19 @@ final class HFRepoDownloaderTests: XCTestCase {
         }
     }
 
+    func testAServerErrorIsNotSavedAsTheModelFile() async {
+        ProviderStub.route("model.safetensors") { _, _ in .text("{\"error\":\"Access denied\"}", status: 403) }
+        do {
+            try await HFRepoDownloader { _, _, _ in }.download(
+                files: [file("model.safetensors", size: 100)], hfToken: nil, cancellationCheck: { false })
+            XCTFail("a 403 must not look like a finished download")
+        } catch {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("model.safetensors").path),
+                           "the error page must not be left behind as weights")
+            XCTAssertTrue(error.localizedDescription.contains("403"), error.localizedDescription)
+        }
+    }
+
     func testAnUnreachableServerSurfacesTheError() async {
         ProviderStub.route("a.json") { _, _ in .failure(URLError(.timedOut)) }
         do {

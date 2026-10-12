@@ -1485,6 +1485,21 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let id = downloadTask.taskIdentifier
+        // An error page is still a "finished download" to URLSession. Without
+        // this check a 401/403/5xx body was moved into place as the model's
+        // weights and the repo then marked complete.
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            try? FileManager.default.removeItem(at: location)
+            lock.lock()
+            let continuation = pending.removeValue(forKey: id)
+            destinations.removeValue(forKey: id)
+            lock.unlock()
+            continuation?.resume(throwing: URLError(
+                .badServerResponse,
+                userInfo: [NSLocalizedDescriptionKey: "The server answered HTTP \(http.statusCode) for \(downloadTask.originalRequest?.url?.lastPathComponent ?? "a model file")"]
+            ))
+            return
+        }
         // We need to MOVE the system temp file BEFORE the delegate returns —
         // URLSession deletes it as soon as didFinishDownloadingTo unwinds.
         // Move into our own scratch path here; the awaiting downloadSingle()
