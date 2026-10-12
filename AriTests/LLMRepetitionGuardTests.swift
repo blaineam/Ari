@@ -253,4 +253,13 @@ final class LLMRepetitionGuardTests: XCTestCase {
         llm.template = .gemma()
         XCTAssertEqual(llm.cleanOutput("<start_of_turn>model\nHello there<end_of_turn>\n"), "Hello there")
     }
+
+    func testCleanOutputKeepsTheSpacesOfATemplateWhoseAffixIsWhitespace() {
+        // Llama's bot prefix is a single space. Stripping it as a "marker"
+        // deleted every space in the reply.
+        let llm = engine()
+        llm.template = .llama()
+        XCTAssertEqual(llm.cleanOutput("Hello big world"), "Hello big world")
+        XCTAssertEqual(llm.cleanOutput("Fine.</s><s>[INST] "), "Fine.")
+    }
 }
