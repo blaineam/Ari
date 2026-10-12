@@ -1533,7 +1533,10 @@ open class LLM: ObservableObject {
 
         // Only flag as unhelpful if truly degenerate (1-2 random chars).
         // Short but meaningful responses like "Yes", "No", "OK", emojis are fine.
-        if trimmed.count < 3 && !trimmed.contains("`") && !trimmed.contains("#") && !trimmed.unicodeScalars.contains(where: { $0.properties.isEmoji }) {
+        // "No" and "OK" are answers; a lone character or two symbols are not.
+        let isTooShort = trimmed.count < 2
+            || (trimmed.count < 3 && !trimmed.contains(where: { $0.isLetter || $0.isNumber }))
+        if isTooShort && !trimmed.contains("`") && !trimmed.contains("#") && !trimmed.unicodeScalars.contains(where: { $0.properties.isEmoji }) {
             print("⚠️ [isUnhelpful] SHORT(\(trimmed.count)): '\(trimmed)'")
             return true
         }
