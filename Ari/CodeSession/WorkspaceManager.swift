@@ -303,19 +303,7 @@ class WorkspaceManager {
         if knownBinaryExtensions.contains(ext) {
             throw WorkspaceError.binaryFile(relativePath)
         }
-        // Sample first 4096 bytes: if >30% are non-printable ASCII bytes (excluding tab/LF/CR), treat as binary
-        if let fileHandle = try? FileHandle(forReadingFrom: url) {
-            let sample = fileHandle.readData(ofLength: 4096)
-            fileHandle.closeFile()
-            if !sample.isEmpty {
-                let nonPrintable = sample.filter { byte in
-                    (byte < 0x20 || byte > 0x7E) && byte != 0x09 && byte != 0x0A && byte != 0x0D
-                }.count
-                if Double(nonPrintable) / Double(sample.count) > 0.30 {
-                    throw WorkspaceError.binaryFile(relativePath)
-                }
-            }
-        }
+        try rejectBinaryContent(at: url, relativePath: relativePath)
 
         let fullContent = try String(contentsOf: url, encoding: .utf8)
         let allLines = fullContent.components(separatedBy: "\n")
@@ -358,6 +346,39 @@ class WorkspaceManager {
         }
 
         return result
+    }
+
+    /// The file's exact text — no line numbers, no 500-line pagination.
+    /// For comparisons and diffs; the model-facing view is `readFile`.
+    func readRawFile(relativePath: String) throws -> String {
+        let url = try validatePath(relativePath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw WorkspaceError.fileNotFound(relativePath)
+        }
+        try rejectBinaryContent(at: url, relativePath: relativePath)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// Sample the first 4096 bytes: if >30% are non-printable ASCII bytes
+    /// (excluding tab/LF/CR), treat the file as binary.
+    private func rejectBinaryContent(at url: URL, relativePath: String) throws {
+        guard let fileHandle = try? FileHandle(forReadingFrom: url) else { return }
+        let sample = fileHandle.readData(ofLength: 4096)
+        fileHandle.closeFile()
+        guard !sample.isEmpty else { return }
+        // Bytes above 0x7E only count against a file when the sample isn't valid UTF-8 —
+        // Japanese, Chinese, Korean or emoji text is almost entirely multi-byte and
+        // is perfectly readable. The 4096-byte cut may split one trailing character.
+        let isUTF8 = (0...3).contains { cut in
+            sample.count > cut && String(data: sample.dropLast(cut), encoding: .utf8) != nil
+        }
+        let nonPrintable = sample.filter { byte in
+            let control = (byte < 0x20 || byte == 0x7F) && byte != 0x09 && byte != 0x0A && byte != 0x0D
+            return control || (byte > 0x7E && !isUTF8)
+        }.count
+        if Double(nonPrintable) / Double(sample.count) > 0.30 {
+            throw WorkspaceError.binaryFile(relativePath)
+        }
     }
 
     func writeFile(relativePath: String, content: String) throws {

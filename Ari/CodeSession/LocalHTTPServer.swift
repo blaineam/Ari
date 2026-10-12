@@ -224,7 +224,11 @@ final class LocalHTTPServer: ObservableObject {
             candidate.appendPathComponent(String(segment))
         }
         let standardized = candidate.standardizedFileURL
-        guard standardized.path.hasPrefix(root.path) else {
+        // Confine on the REAL path: a symlink inside the root (or a sibling
+        // like /site-evil sharing the /site prefix) must not be served.
+        let realRoot = root.resolvingSymlinksInPath().path
+        let realPath = standardized.resolvingSymlinksInPath().path
+        guard realPath == realRoot || realPath.hasPrefix(realRoot + "/") else {
             send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn)
             return
         }

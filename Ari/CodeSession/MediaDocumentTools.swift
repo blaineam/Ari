@@ -116,7 +116,11 @@ enum DocumentToolkit {
 
     private static func extractDOCX(_ url: URL) throws -> String {
         let xml = try readZipEntry(url: url, path: "word/document.xml")
-        return stripXMLToText(xml)
+        // Word writes paragraphs back to back; break lines where they end.
+        return stripXMLToText(xml
+            .replacingOccurrences(of: "</w:p>", with: "</w:p>\n")
+            .replacingOccurrences(of: "<w:br/>", with: "\n")
+            .replacingOccurrences(of: "<w:tab/>", with: "\t"))
     }
 
     private static func writeMinimalDOCX(content: String, to url: URL) throws {
@@ -175,12 +179,16 @@ enum DocumentToolkit {
     private static func extractXLSX(_ url: URL) throws -> String {
         var parts: [String] = []
         if let shared = try? readZipEntry(url: url, path: "xl/sharedStrings.xml") {
-            parts.append(stripXMLToText(shared))
+            parts.append(stripXMLToText(shared.replacingOccurrences(of: "</si>", with: "</si>\n")))
         }
         // First few sheets
         for i in 1...5 {
             if let sheet = try? readZipEntry(url: url, path: "xl/worksheets/sheet\(i).xml") {
-                parts.append("--- sheet\(i) ---\n" + stripXMLToText(sheet))
+                // One line per row, tab between cells.
+                let laidOut = sheet
+                    .replacingOccurrences(of: "</c>", with: "</c>\t")
+                    .replacingOccurrences(of: "</row>", with: "</row>\n")
+                parts.append("--- sheet\(i) ---\n" + stripXMLToText(laidOut))
             }
         }
         let text = parts.joined(separator: "\n\n")
@@ -196,7 +204,7 @@ enum DocumentToolkit {
         var slides: [String] = []
         for i in 1...30 {
             guard let xml = try? readZipEntry(url: url, path: "ppt/slides/slide\(i).xml") else { break }
-            slides.append("--- slide \(i) ---\n" + stripXMLToText(xml))
+            slides.append("--- slide \(i) ---\n" + stripXMLToText(xml.replacingOccurrences(of: "</a:p>", with: "</a:p>\n")))
         }
         if slides.isEmpty { throw DocError.failed("No slides found in PPTX") }
         return slides.joined(separator: "\n\n")
@@ -472,7 +480,8 @@ enum ZipWriter {
     static func writeDirectory(_ dir: URL, to dest: URL) throws {
         var entries: [(name: String, data: Data)] = []
         let fm = FileManager.default
-        guard let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else {
+        // No .skipsHiddenFiles: OOXML needs _rels/.rels, a dotfile.
+        guard let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: []) else {
             throw DocumentToolkit.DocError.failed("Could not enumerate for zip")
         }
         for case let fileURL as URL in enumerator {

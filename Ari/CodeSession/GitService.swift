@@ -99,7 +99,7 @@ public final class GitService {
         // we look up the commit and walk from there.
         let walker: AnyIterator<Commit>
         if let ref = ref, !ref.isEmpty {
-            let commit = try resolveRef(ref, repo: repo)
+            let commit = try resolveRef(ref, repo: repo, workdir: workdir)
             let seq = repo.log(from: commit)
             walker = AnyIterator(seq.makeIterator())
         } else {
@@ -126,7 +126,7 @@ public final class GitService {
 
     public func show(at workdir: URL, ref: String, path: String? = nil) throws -> String {
         let repo = try openRepository(at: workdir)
-        let commit = try resolveRef(ref, repo: repo)
+        let commit = try resolveRef(ref, repo: repo, workdir: workdir)
         let shortID = String(commit.id.hex.prefix(8))
         var out = "commit \(commit.id.hex)\n"
         out += "Author: \(commit.author.name) <\(commit.author.email)>\n"
@@ -146,7 +146,7 @@ public final class GitService {
         if staged {
             diff = try repo.diff(to: .index)
         } else if let ref = ref, !ref.isEmpty {
-            let commit = try resolveRef(ref, repo: repo)
+            let commit = try resolveRef(ref, repo: repo, workdir: workdir)
             diff = try repo.diff(commit: commit)
         } else {
             diff = try repo.diff(to: .workingTree)
@@ -205,17 +205,18 @@ public final class GitService {
                 throw GitServiceError.operationFailed("Cannot create branch — HEAD has no commit yet.")
             }
             let new = try repo.branch.create(named: ref, target: headCommit)
-            try repo.checkout(to: new)
+            // `checkout(to:)` only rewrites the working tree; `switch(to:)` also moves HEAD.
+            try repo.switch(to: new)
             return "Switched to a new branch '\(ref)'"
         } else {
             // Try local branch first, then remote, then commit
             if let b = try? repo.branch.get(named: ref) {
-                try repo.checkout(to: b)
+                try repo.switch(to: b)
                 return "Switched to branch '\(ref)'"
             }
             // Fall back to commit-ish — could be a SHA or tag
-            let commit = try resolveRef(ref, repo: repo)
-            try repo.checkout(to: commit)
+            let commit = try resolveRef(ref, repo: repo, workdir: workdir)
+            try repo.switch(to: commit)
             return "Note: switching to '\(ref)' (detached HEAD at \(String(commit.id.hex.prefix(8))))"
         }
     }
@@ -343,15 +344,70 @@ public final class GitService {
         return "\(X)\(Y)"
     }
 
+    /// Fast-forward the current branch to `oid` and bring the working tree with it.
+    /// The tree is checked out FIRST, while HEAD still names the old commit: a SAFE
+    /// checkout compares against HEAD's tree, so after the ref has moved every file
+    /// still holding the old content looks like a local edit and is left untouched.
+    private nonisolated static func fastForwardHead(repo: OpaquePointer, to oid: inout git_oid, reflog: String) throws {
+        var commitPtr: OpaquePointer?
+        guard git_object_lookup(&commitPtr, repo, &oid, GIT_OBJECT_COMMIT) == 0, let commit = commitPtr else {
+            throw GitServiceError.operationFailed("Fast-forward target commit is missing — \(libgit2LastError())")
+        }
+        defer { git_object_free(commit) }
+        var coOpts = git_checkout_options()
+        git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+        coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+        let coRC = git_checkout_tree(repo, commit, &coOpts)
+        if coRC != 0 {
+            throw GitServiceError.operationFailed("Checkout for fast-forward failed (rc=\(coRC)) — \(libgit2LastError())")
+        }
+        var headRefPtr: OpaquePointer?
+        guard git_repository_head(&headRefPtr, repo) == 0, let headRef = headRefPtr else {
+            throw GitServiceError.operationFailed("Could not get HEAD — \(libgit2LastError())")
+        }
+        defer { git_reference_free(headRef) }
+        var newRefPtr: OpaquePointer?
+        let setRC = git_reference_set_target(&newRefPtr, headRef, &oid, reflog)
+        if setRC != 0 {
+            throw GitServiceError.operationFailed("Fast-forward set_target failed (rc=\(setRC)) — \(libgit2LastError())")
+        }
+        if let nr = newRefPtr { git_reference_free(nr) }
+    }
+
     /// Resolve a ref string (branch name / tag / commit SHA / HEAD~N) into a Commit.
-    private func resolveRef(_ ref: String, repo: Repository) throws -> Commit {
+    private func resolveRef(_ ref: String, repo: Repository, workdir: URL) throws -> Commit {
         if let oid = try? OID(hex: ref) {
             if let c: Commit = try? repo.show(id: oid) { return c }
         }
         if let b = try? repo.branch.get(named: ref) {
             if let c = try? headCommit(of: b, repo: repo) { return c }
         }
+        // HEAD, HEAD~N, tags, abbreviated SHAs: let libgit2's rev-parse peel to a commit.
+        if let hex = Self.revparseCommitHex(ref, workdir: workdir),
+           let oid = try? OID(hex: hex),
+           let c: Commit = try? repo.show(id: oid) {
+            return c
+        }
         throw GitServiceError.operationFailed("Could not resolve ref '\(ref)' to a commit.")
+    }
+
+    /// `git rev-parse <spec>^{commit}` via libgit2; nil when it doesn't resolve.
+    private nonisolated static func revparseCommitHex(_ spec: String, workdir: URL) -> String? {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else { return nil }
+        defer { git_repository_free(repo) }
+        var obj: OpaquePointer?
+        guard spec.withCString({ git_revparse_single(&obj, repo, $0) }) == 0, let o = obj else { return nil }
+        defer { git_object_free(o) }
+        var peeled: OpaquePointer?
+        guard git_object_peel(&peeled, o, GIT_OBJECT_COMMIT) == 0, let commit = peeled else { return nil }
+        defer { git_object_free(commit) }
+        guard let id = git_object_id(commit) else { return nil }
+        var oid = id.pointee
+        var buf = [CChar](repeating: 0, count: 41)
+        git_oid_fmt(&buf, &oid)
+        return String(cString: buf)
     }
 
     /// Peel a Branch's target object to a Commit. Branch.target is `any Object`
@@ -731,25 +787,7 @@ public final class GitService {
         }
 
         if canFFW {
-            // Move local HEAD ref to the remote's OID and checkout that tree.
-            var headRefPtr: OpaquePointer?
-            guard git_repository_head(&headRefPtr, repo) == 0, let headRef = headRefPtr else {
-                throw GitServiceError.operationFailed("Could not get HEAD — \(libgit2LastError())")
-            }
-            defer { git_reference_free(headRef) }
-            var newRefPtr: OpaquePointer?
-            let setRC = git_reference_set_target(&newRefPtr, headRef, &remoteOID, "fast-forward from Ari pull")
-            if setRC != 0 {
-                throw GitServiceError.operationFailed("Fast-forward set_target failed (rc=\(setRC)) — \(libgit2LastError())")
-            }
-            if let nr = newRefPtr { git_reference_free(nr) }
-            var coOpts = git_checkout_options()
-            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-            let coRC = git_checkout_head(repo, &coOpts)
-            if coRC != 0 {
-                throw GitServiceError.operationFailed("Checkout after FFW failed (rc=\(coRC)) — \(libgit2LastError())")
-            }
+            try Self.fastForwardHead(repo: repo, to: &remoteOID, reflog: "fast-forward from Ari pull")
             return "Fast-forwarded \(branch) → \(shortHex(of: remoteOID))."
         }
 
@@ -1182,24 +1220,7 @@ public final class GitService {
         }
 
         if canFFW {
-            var headRefPtr: OpaquePointer?
-            guard git_repository_head(&headRefPtr, repo) == 0, let headRef = headRefPtr else {
-                throw GitServiceError.operationFailed("Could not get HEAD — \(libgit2LastError())")
-            }
-            defer { git_reference_free(headRef) }
-            var newRefPtr: OpaquePointer?
-            let setRC = git_reference_set_target(&newRefPtr, headRef, &theirOID, "fast-forward merge from Ari agent branch")
-            if setRC != 0 {
-                throw GitServiceError.operationFailed("Fast-forward failed — \(libgit2LastError())")
-            }
-            if let nr = newRefPtr { git_reference_free(nr) }
-            var coOpts = git_checkout_options()
-            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
-            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
-            let coRC = git_checkout_head(repo, &coOpts)
-            if coRC != 0 {
-                throw GitServiceError.operationFailed("Checkout after FFW failed — \(libgit2LastError())")
-            }
+            try Self.fastForwardHead(repo: repo, to: &theirOID, reflog: "fast-forward merge from Ari agent branch")
             return "Fast-forwarded main → \(branch) (\(shortHex(of: theirOID)))."
         }
 

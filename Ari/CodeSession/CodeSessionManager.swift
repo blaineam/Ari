@@ -2826,7 +2826,8 @@ class CodeSessionManager: ObservableObject {
                     let rulesKey = trackingKey(for: rulesPath)
                     guard !sessionInjectedRulePaths.contains(rulesKey) else { continue }
                     if let (rulesWorkspace, _) = findWorkspace(for: rulesPath),
-                       let rulesContent = try? rulesWorkspace.readFile(relativePath: rulesPath) {
+                       let rulesContent = (try? rulesWorkspace.readRawFile(relativePath: rulesPath))?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) {
                         sessionInjectedRulePaths.insert(rulesKey)
                         let dirName = dir == "." ? workspaceURLs.first?.lastPathComponent ?? "workspace" : dir
                         result += "\n\n[Project Rules from \(dirName)/\(rulesFile)]\n\(rulesContent)\n[End Project Rules]"
@@ -2860,18 +2861,12 @@ class CodeSessionManager: ObservableObject {
                 )
             }
 
-            // No-op write detection: skip if content is identical
+            // No-op write detection: skip if content is identical.
+            // Compare against the raw file, not readFile's numbered view:
+            // that view is paginated at 500 lines, which hid the real length
+            // of big files from both checks below.
             if workspace.fileExists(relativePath: path) {
-                if let existingContent = try? workspace.readFile(relativePath: path) {
-                    // readFile returns formatted "lineNum\tcontent" — extract raw content for comparison
-                    let rawExisting = existingContent.components(separatedBy: "\n")
-                        .compactMap { line -> String? in
-                            if let tabIdx = line.firstIndex(of: "\t") {
-                                return String(line[line.index(after: tabIdx)...])
-                            }
-                            return nil
-                        }
-                        .joined(separator: "\n")
+                if let rawExisting = try? workspace.readRawFile(relativePath: path) {
                     if rawExisting == content {
                         throw ToolError.noOpWrite(path: path)
                     }
@@ -3599,7 +3594,7 @@ class CodeSessionManager: ObservableObject {
             // Read the plan file
             let planContent: String
             if let (workspace, _) = findWorkspace(for: ".ari/plan.md"),
-               let content = try? workspace.readFile(relativePath: ".ari/plan.md") {
+               let content = try? workspace.readRawFile(relativePath: ".ari/plan.md") {
                 planContent = content
             } else {
                 return "No plan found at '.ari/plan.md'. Write your plan there first, then call plan_submit."
@@ -3618,7 +3613,10 @@ class CodeSessionManager: ObservableObject {
                     self.pendingQuestion = q
                 }
             }
-            if answer.contains("Yes") || answer.contains("implement") {
+            // `answer` is the JSON-ish dict from answerQuestion — it echoes the question text
+            // ("...will be implemented...") before the chosen option, so only the option counts.
+            let chosen = answer.components(separatedBy: "\": \"").last ?? answer
+            if chosen.hasPrefix("Yes") || chosen.lowercased().contains("implement") {
                 await MainActor.run {
                     self.sessionMode = .code
                     // Signal ChatView to write the plan into conv.messages as a visible message
@@ -4223,6 +4221,9 @@ class CodeSessionManager: ObservableObject {
                 // Record old content for undo
                 let oldContent = (try? String(contentsOf: srcURL, encoding: .utf8)) ?? ""
                 let vid = fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-rename", toolCallID: toolCallID)
+                // Renaming into a folder that doesn't exist yet must not fail
+                // halfway through an already-applied patch.
+                try FileManager.default.createDirectory(at: dstURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: srcURL, to: dstURL)
                 fileVersionStore.recordAfterState(path: key, content: oldContent, versionID: vid)
                 sessionFilesModified[key, default: 0] += 1
@@ -4237,24 +4238,28 @@ class CodeSessionManager: ObservableObject {
 
     /// Execute a glob pattern search across workspace(s), returning matching files sorted by modification date.
     private func executeGlob(pattern: String, basePath: String?) async throws -> String {
-        // Determine which workspace to search
-        let searchWorkspaces: [(WorkspaceManager, URL)]
+        // Determine where to search. `path` scopes the walk to that folder;
+        // the pattern is matched relative to it (or to the workspace root),
+        // and results are always reported relative to the workspace root.
+        var searchRoots: [(dir: URL, wsURL: URL)] = []
         if let base = basePath, let (ws, _) = findWorkspace(for: base) {
-            searchWorkspaces = [(ws, ws.workspaceURL)]
+            let cleaned = base.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+            let dir = (cleaned.isEmpty || cleaned == ".") ? ws.workspaceURL : try ws.validatePath(cleaned)
+            searchRoots = [(dir, ws.workspaceURL)]
         } else {
-            searchWorkspaces = workspaceManagers.map { ($0.value, $0.key) }
+            searchRoots = workspaceManagers.map { ($0.key, $0.key) }
         }
 
-        guard !searchWorkspaces.isEmpty else {
+        guard !searchRoots.isEmpty else {
             throw ToolError.noWorkspace
         }
 
         var matches: [(path: String, modDate: Date)] = []
 
-        for (_, wsURL) in searchWorkspaces {
+        for (dir, wsURL) in searchRoots {
             let fm = FileManager.default
             guard let enumerator = fm.enumerator(
-                at: wsURL,
+                at: dir,
                 includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
                 options: [.skipsHiddenFiles]
             ) else { continue }
@@ -4270,16 +4275,22 @@ class CodeSessionManager: ObservableObject {
                 guard let isRegular = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile,
                       isRegular == true else { continue }
 
-                // Get path relative to workspace
-                var relativePath = fileURL.path
-                if relativePath.hasPrefix(wsURL.path) {
-                    relativePath = String(relativePath.dropFirst(wsURL.path.count))
-                    if relativePath.hasPrefix("/") { relativePath = String(relativePath.dropFirst()) }
+                func relative(to root: URL) -> String {
+                    var p = fileURL.path
+                    if p.hasPrefix(root.path) {
+                        p = String(p.dropFirst(root.path.count))
+                        if p.hasPrefix("/") { p = String(p.dropFirst()) }
+                    }
+                    return p
                 }
+                let relativePath = relative(to: wsURL)
+                let relativeToDir = relative(to: dir)
 
-                // Check if it matches the glob pattern
-                let range = NSRange(relativePath.startIndex..., in: relativePath)
-                if regex.firstMatch(in: relativePath, range: range) != nil {
+                // Match relative to the search folder or the workspace root
+                let hits = [relativeToDir, relativePath].contains { candidate in
+                    regex.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)) != nil
+                }
+                if hits {
                     let modDate = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
                     matches.append((path: relativePath, modDate: modDate))
                 }
@@ -5001,34 +5012,34 @@ class CodeSessionManager: ObservableObject {
 
         // Remove script, style, nav, footer, header blocks
         for tag in ["script", "style", "nav", "footer", "header", "aside", "noscript"] {
-            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>[\\s\\S]*?</\(tag)>", options: .caseInsensitive) {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)(?:\\s[^>]*)?>[\\s\\S]*?</\(tag)>", options: .caseInsensitive) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
             }
         }
 
         // Convert headings
         for (h, prefix) in [("h1", "#"), ("h2", "##"), ("h3", "###"), ("h4", "####"), ("h5", "#####"), ("h6", "######")] {
-            if let regex = try? NSRegularExpression(pattern: "<\(h)[^>]*>(.*?)</\(h)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            if let regex = try? NSRegularExpression(pattern: "<\(h)(?:\\s[^>]*)?>(.*?)</\(h)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\(prefix) $1\n")
             }
         }
 
         // Convert bold / strong
         for tag in ["strong", "b"] {
-            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)(?:\\s[^>]*)?>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "**$1**")
             }
         }
 
         // Convert italic / em
         for tag in ["em", "i"] {
-            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)(?:\\s[^>]*)?>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "*$1*")
             }
         }
 
         // Convert links: <a href="url">text</a> → [text](url)
-        if let regex = try? NSRegularExpression(pattern: #"<a[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+        if let regex = try? NSRegularExpression(pattern: #"<a\s[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[$2]($1)")
         }
 
@@ -5038,12 +5049,12 @@ class CodeSessionManager: ObservableObject {
         }
 
         // Convert pre blocks to fenced code blocks
-        if let regex = try? NSRegularExpression(pattern: "<pre[^>]*>(.*?)</pre>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+        if let regex = try? NSRegularExpression(pattern: "<pre(?:\\s[^>]*)?>(.*?)</pre>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n```\n$1\n```\n")
         }
 
         // Convert list items
-        if let regex = try? NSRegularExpression(pattern: "<li[^>]*>(.*?)</li>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+        if let regex = try? NSRegularExpression(pattern: "<li(?:\\s[^>]*)?>(.*?)</li>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n- $1")
         }
 
@@ -5219,14 +5230,16 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.noWorkspace
         }
 
-        let content1 = try workspace.readFile(relativePath: path1)
+        // Raw contents: readFile's "N\t" line-number prefixes would make
+        // every line after an insertion look changed.
+        let content1 = try workspace.readRawFile(relativePath: path1)
         let content2: String
 
         if let path2 = path2 {
             guard let (workspace2, _) = findWorkspace(for: path2) else {
                 throw ToolError.noWorkspace
             }
-            content2 = try workspace2.readFile(relativePath: path2)
+            content2 = try workspace2.readRawFile(relativePath: path2)
         } else if let provided = content {
             content2 = provided
         } else {
@@ -5630,22 +5643,21 @@ class CodeSessionManager: ObservableObject {
 
     /// Generate a unified diff output between two arrays of lines
     private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
-        // Compute LCS table
+        // LCS table
         let m = oldLines.count
         let n = newLines.count
         var dp = Array(repeating: Array(repeating: 0, count: n + 1), count: m + 1)
-
-        for i in 1...max(m, 1) {
-            for j in 1...max(n, 1) {
-                if i <= m && j <= n && oldLines[i - 1] == newLines[j - 1] {
-                    dp[i][j] = dp[i - 1][j - 1] + 1
-                } else {
-                    dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+        if m > 0 && n > 0 {
+            for i in 1...m {
+                for j in 1...n {
+                    dp[i][j] = oldLines[i - 1] == newLines[j - 1]
+                        ? dp[i - 1][j - 1] + 1
+                        : max(dp[i - 1][j], dp[i][j - 1])
                 }
             }
         }
 
-        // Backtrack to find operations
+        // Backtrack to operations
         enum DiffOp { case equal(String), delete(String), insert(String) }
         var ops: [DiffOp] = []
         var i = m, j = n
@@ -5656,78 +5668,57 @@ class CodeSessionManager: ObservableObject {
             } else if j > 0 && (i == 0 || dp[i][j - 1] >= dp[i - 1][j]) {
                 ops.append(.insert(newLines[j - 1]))
                 j -= 1
-            } else if i > 0 {
+            } else {
                 ops.append(.delete(oldLines[i - 1]))
                 i -= 1
             }
         }
         ops.reverse()
 
-        // Format as unified diff with context
-        var output = "--- \(oldName)\n+++ \(newName)\n"
-        var hunks: [(start: Int, lines: [String])] = []
-        var currentHunk: [String] = []
-        var hunkStart = 0
-        var inChange = false
-        var lastChangeEnd = -1
-
-        for (idx, op) in ops.enumerated() {
+        // Old/new line counts consumed before each op → real hunk line numbers.
+        var oldBefore: [Int] = [], newBefore: [Int] = []
+        var o = 0, nw = 0
+        for op in ops {
+            oldBefore.append(o); newBefore.append(nw)
             switch op {
-            case .equal(let line):
-                let distToLastChange = idx - lastChangeEnd
-                if inChange && distToLastChange <= contextLines * 2 {
-                    currentHunk.append(" \(line)")
-                } else if inChange {
-                    // End current hunk
-                    for trailing in max(0, lastChangeEnd + 1)...min(idx - 1, lastChangeEnd + contextLines) {
-                        if trailing < ops.count, case .equal(let l) = ops[trailing] {
-                            currentHunk.append(" \(l)")
-                        }
-                    }
-                    hunks.append((start: hunkStart, lines: currentHunk))
-                    currentHunk = []
-                    inChange = false
-                }
-            case .delete(let line):
-                if !inChange {
-                    inChange = true
-                    hunkStart = max(0, idx - contextLines)
-                    // Add leading context
-                    for ctx in hunkStart..<idx {
-                        if case .equal(let l) = ops[ctx] {
-                            currentHunk.append(" \(l)")
-                        }
-                    }
-                }
-                currentHunk.append("-\(line)")
-                lastChangeEnd = idx
-            case .insert(let line):
-                if !inChange {
-                    inChange = true
-                    hunkStart = max(0, idx - contextLines)
-                    for ctx in hunkStart..<idx {
-                        if case .equal(let l) = ops[ctx] {
-                            currentHunk.append(" \(l)")
-                        }
-                    }
-                }
-                currentHunk.append("+\(line)")
-                lastChangeEnd = idx
+            case .equal: o += 1; nw += 1
+            case .delete: o += 1
+            case .insert: nw += 1
             }
         }
 
-        if inChange && !currentHunk.isEmpty {
-            hunks.append((start: hunkStart, lines: currentHunk))
+        let changeIndices = ops.indices.filter { if case .equal = ops[$0] { return false }; return true }
+        guard let firstChange = changeIndices.first else { return "" }
+
+        // Group changes whose gap of unchanged lines is small enough to share context.
+        var groups: [(first: Int, last: Int)] = []
+        var groupStart = firstChange, prev = firstChange
+        for idx in changeIndices.dropFirst() {
+            if idx - prev - 1 > contextLines * 2 {
+                groups.append((groupStart, prev))
+                groupStart = idx
+            }
+            prev = idx
         }
+        groups.append((groupStart, prev))
 
-        if hunks.isEmpty { return "" }
-
-        for hunk in hunks {
-            let deletes = hunk.lines.filter { $0.hasPrefix("-") }.count
-            let inserts = hunk.lines.filter { $0.hasPrefix("+") }.count
-            let context = hunk.lines.filter { $0.hasPrefix(" ") }.count
-            output += "@@ -\(hunk.start + 1),\(deletes + context) +\(hunk.start + 1),\(inserts + context) @@\n"
-            output += hunk.lines.joined(separator: "\n") + "\n"
+        var output = "--- \(oldName)\n+++ \(newName)\n"
+        for g in groups {
+            let lo = max(0, g.first - contextLines)
+            let hi = min(ops.count - 1, g.last + contextLines)
+            var lines: [String] = []
+            var oldCount = 0, newCount = 0
+            for k in lo...hi {
+                switch ops[k] {
+                case .equal(let l): lines.append(" \(l)"); oldCount += 1; newCount += 1
+                case .delete(let l): lines.append("-\(l)"); oldCount += 1
+                case .insert(let l): lines.append("+\(l)"); newCount += 1
+                }
+            }
+            let oldStart = oldCount == 0 ? oldBefore[lo] : oldBefore[lo] + 1
+            let newStart = newCount == 0 ? newBefore[lo] : newBefore[lo] + 1
+            output += "@@ -\(oldStart),\(oldCount) +\(newStart),\(newCount) @@\n"
+            output += lines.joined(separator: "\n") + "\n"
         }
 
         let totalDeletes = ops.filter { if case .delete = $0 { return true }; return false }.count
