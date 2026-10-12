@@ -70,6 +70,7 @@ final class BrowserPolicyTests: XCTestCase {
         XCTAssertTrue(allowed("https://cdnjs.cloudflare.com/ajax/libs/x.js"), "allowed even with Open Web off")
     }
 
+    @MainActor
     func testUserTrustedHostsAreNormalisedPersistedAndHonoured() {
         XCTAssertEqual(SandboxedBrowserManager.userTrustedCDNHosts(), [])
         XCTAssertFalse(allowed("https://assets.mycdn.test/app.js"))

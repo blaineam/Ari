@@ -129,6 +129,11 @@ final class CodeSessionBrowserToolTests: CodeSessionManagerTestCase {
         XCTAssertEqual(out, expected, file: file, line: line)
     }
 
+    private func expectRun(_ tool: String, _ expected: String,
+                           file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await expectRun(tool, [:], expected, file: file, line: line)
+    }
+
     private func runExpectingError(_ tool: String, _ params: [String: String], contains needle: String,
                                    file: StaticString = #filePath, line: UInt = #line) async {
         do { _ = try await run(tool, params); XCTFail("\(tool) should have thrown", file: file, line: line) }
