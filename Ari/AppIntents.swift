@@ -1827,7 +1827,12 @@ enum IntentDocumentTextExtractor {
             return text.isEmpty ? nil : text
         }
         if let text = String(data: data, encoding: .utf8) { return text }
-        if let text = String(data: data, encoding: .utf16) { return text }
+        // UTF-16 only when the file announces it with a byte-order mark. Any
+        // even-length byte string is also "valid" UTF-16, so trying it blind
+        // turned a Latin-1 "café" into two unrelated glyphs and dropped the last
+        // byte of an odd-length one.
+        let hasByteOrderMark = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        if hasByteOrderMark, let text = String(data: data, encoding: .utf16) { return text }
         return String(data: data, encoding: .isoLatin1)
     }
 
