@@ -61,11 +61,18 @@ extension UIImage {
         return resized.jpegData(compressionQuality: 0.7)
     }
 
+    /// Fit within `targetSize` PIXELS, keeping the aspect ratio and never upscaling.
+    ///
+    /// This used to work in points and render with the default renderer format,
+    /// whose scale is the screen's. On a 3x phone every image was therefore
+    /// drawn into a canvas three times larger in each direction than asked for:
+    /// a 4096 px photo came out 6144 px wide, "compressed for API" into something
+    /// bigger than the original, and a small picture was tripled.
     func resized(to targetSize: CGSize) -> UIImage {
-        let size = self.size
+        let pixelSize = CGSize(width: size.width * scale, height: size.height * scale)
 
-        let widthRatio  = targetSize.width  / size.width
-        let heightRatio = targetSize.height / size.height
+        let widthRatio  = targetSize.width  / pixelSize.width
+        let heightRatio = targetSize.height / pixelSize.height
 
         // Use the smaller ratio to maintain aspect ratio
         let scaleFactor = min(widthRatio, heightRatio)
@@ -73,9 +80,12 @@ extension UIImage {
         // Don't upscale images
         let finalScale = min(scaleFactor, 1.0)
 
-        let scaledSize = CGSize(width: size.width * finalScale, height: size.height * finalScale)
+        let scaledSize = CGSize(width: (pixelSize.width * finalScale).rounded(),
+                                height: (pixelSize.height * finalScale).rounded())
 
-        let renderer = UIGraphicsImageRenderer(size: scaledSize)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1   // the canvas is measured in pixels
+        let renderer = UIGraphicsImageRenderer(size: scaledSize, format: format)
         return renderer.image { _ in
             self.draw(in: CGRect(origin: .zero, size: scaledSize))
         }
