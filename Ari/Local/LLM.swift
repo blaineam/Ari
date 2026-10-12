@@ -1257,14 +1257,16 @@ open class LLM: ObservableObject {
         let originalLength = text.count
 
         if let template = template {
-            cleaned = cleaned
-                .replacingOccurrences(of: template.system.prefix, with: "")
-                .replacingOccurrences(of: template.system.suffix, with: "")
-                .replacingOccurrences(of: template.user.prefix, with: "")
-                .replacingOccurrences(of: template.user.suffix, with: "")
-                .replacingOccurrences(of: template.bot.prefix, with: "")
-                .replacingOccurrences(of: template.bot.suffix, with: "")
-                .replacingOccurrences(of: template.prefix, with: "")
+            // An affix that is nothing but whitespace is not a marker. Llama's
+            // bot prefix is a single space; stripping it everywhere deleted
+            // every space in the reply ("Helloworld").
+            for affix in [template.system.prefix, template.system.suffix,
+                          template.user.prefix, template.user.suffix,
+                          template.bot.prefix, template.bot.suffix,
+                          template.prefix]
+            where !affix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                cleaned = cleaned.replacingOccurrences(of: affix, with: "")
+            }
         }
 
         cleaned = cleaned
