@@ -533,6 +533,17 @@ final class LANPeerTransport {
                 self.drop(id, peerName: peerName)
             case .cancelled:
                 self.drop(id, peerName: peerName)
+            case .waiting(let error):
+                // A handshake the other side rejects (a key that has not
+                // synced yet) leaves the dialing side WAITING, never failed.
+                // The connection is not in `connections` yet, so nothing else
+                // would ever cancel it, and the peer's name would stay marked
+                // as dialed for good: no retry once the keys converge.
+                if case .tls = error {
+                    self.log.error("PEER-REJECTED: \(error.localizedDescription, privacy: .public)")
+                    DispatchDiagnosticLog.log("LAN peer handshake rejected \(peerName ?? "-"): \(error.localizedDescription)")
+                    connection.cancel()
+                }
             default:
                 break
             }
