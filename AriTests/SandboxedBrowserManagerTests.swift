@@ -122,8 +122,8 @@ enum BrowserTestWindow {
 
     static func host(_ web: WKWebView) {
         guard web.window == nil else { return }
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         window.windowLevel = .normal - 1
         window.isUserInteractionEnabled = false
