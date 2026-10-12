@@ -184,6 +184,8 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
 
         let file = "\(marker)-feature.txt"
         ProviderStub.enqueue(
+            call("git_push", ["note": marker]),
+            call("run_command", ["command": "ls \(marker)"]),
             call("write_file", ["path": file, "content": "agent was here\n"]),
             call("git_add", ["path": file]),
             call("git_commit", ["message": "Add \(marker) feature"]),
@@ -203,25 +205,11 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         let run = try XCTUnwrap(SubAgentRegistry.shared.active.first)
         XCTAssertEqual(run.status, .completed)
         XCTAssertEqual(run.mode, .implement)
-        XCTAssertEqual(run.steps.map(\.tool), ["write_file", "git_add", "git_commit"])
-        XCTAssertNil(m.isolatedWorkspaceOverride, "isolation is released afterwards")
-    }
-
-    func testImplementAgentIsBlockedFromPushAndShell() async throws {
-        try GitFixtures.initRepo(at: workspace)
-        try put("base.txt", "base\n")
-        let identity = GitIdentityStore.shared
-        let savedID = (identity.name, identity.email)
-        identity.name = "Ari Tests"; identity.email = "tests@example.invalid"
-        defer { identity.name = savedID.0; identity.email = savedID.1 }
-        _ = try GitService.shared.add(at: workspace, path: "base.txt")
-        _ = try GitService.shared.commit(at: workspace, message: "base", addAll: false, amend: false)
-
-        ProviderStub.enqueue(call("git_push", ["note": marker]), call("run_command", ["command": "ls \(marker)"]), say("ok"))
-        let out = try await SubAgentRunner.run(spec: spec("implement"), manager: m)
-        XCTAssertTrue(out.contains("ok"), out)
+        XCTAssertEqual(run.steps.map(\.tool), ["git_push", "run_command", "write_file", "git_add", "git_commit"])
+        XCTAssertEqual(run.steps.map(\.success), [false, false, true, true, true], "push and shell are not in the implement allowlist")
         let bodies = sentTexts()
         XCTAssertTrue(bodies[1].contains("[git_push blocked] Not allowed in implement subagent."), bodies[1])
         XCTAssertTrue(bodies[2].contains("[run_command blocked]"), bodies[2])
+        XCTAssertNil(m.isolatedWorkspaceOverride, "isolation is released afterwards")
     }
 }

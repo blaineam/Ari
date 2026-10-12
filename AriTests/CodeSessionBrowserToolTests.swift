@@ -26,6 +26,7 @@ final class CodeSessionBrowserToolTests: CodeSessionManagerTestCase {
         savedOpenWeb = UserDefaults.standard.object(forKey: openWebKey)
         UserDefaults.standard.removeObject(forKey: openWebKey)
         serverWasRunning = server.isRunning
+        BrowserTestWindow.host(browser.webView)
         server.stop()   // so the tool starts it on THIS test's workspace
     }
 

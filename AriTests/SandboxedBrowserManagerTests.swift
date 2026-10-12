@@ -12,6 +12,7 @@
 import XCTest
 import Combine
 import WebKit
+import UIKit
 @testable import Ari
 
 final class BrowserPolicyTests: XCTestCase {
@@ -114,6 +115,25 @@ final class BrowserPolicyTests: XCTestCase {
 
 // MARK: - Live web view
 
+/// An unhosted WKWebView never finishes a navigation, so tests give theirs a real (offscreen) window.
+@MainActor
+enum BrowserTestWindow {
+    private static var windows: [UIWindow] = []
+
+    static func host(_ web: WKWebView) {
+        guard web.window == nil else { return }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        window.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        window.windowLevel = .normal - 1
+        window.isUserInteractionEnabled = false
+        window.isHidden = false
+        web.frame = window.bounds
+        window.addSubview(web)
+        windows.append(window)
+    }
+}
+
 @MainActor
 final class BrowserActionTests: XCTestCase {
 
@@ -127,7 +147,7 @@ final class BrowserActionTests: XCTestCase {
         savedOpenWeb = UserDefaults.standard.object(forKey: openWebKey)
         UserDefaults.standard.removeObject(forKey: openWebKey)
         browser = SandboxedBrowserManager(secondaryTab: true)
-        browser.ensureHosted()   // an unhosted web view never finishes loading
+        BrowserTestWindow.host(browser.webView)
     }
 
     override func tearDown() async throws {
