@@ -559,8 +559,15 @@ open class LLM: ObservableObject {
         }
 
         // Check for custom template override (isBundledModel computed earlier)
+        // The editor (TemplateCustomizationView) and the auto-assignment save
+        // under the model's lowercased NAME; the engine is handed the model's
+        // directory PATH. Looking only under the path meant a template saved
+        // in Settings never applied. The path key stays as a fallback for
+        // anything saved under it.
+        let templateName = URL(fileURLWithPath: path).lastPathComponent.lowercased()
         if !isBundledModel,
-           let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
+           let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(templateName)")
+                ?? UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
            let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData) {
             print("⚠️ [INIT] Custom template found for \(modelName) - overriding default template")
             let override = Template(
