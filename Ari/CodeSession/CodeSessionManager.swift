@@ -766,8 +766,29 @@ class CodeSessionManager: ObservableObject {
 
     /// Bookmark key for a specific conversation + workspace URL combo
     private func bookmarkKey(for conversationID: UUID, url: URL) -> String {
+        // The whole path, not a prefix: sibling folders (~/Projects/a, ~/Projects/b)
+        // share their first base64 characters and used to overwrite each other's bookmark.
+        let urlHash = url.path.data(using: .utf8)?.base64EncodedString() ?? "unknown"
+        return "CodeSession_Bookmark_\(conversationID.uuidString)_\(urlHash)"
+    }
+
+    /// Key written by builds that truncated the path hash to 20 characters. Still read as a
+    /// fallback so existing sessions restore; only trusted when it resolves to the same folder.
+    private func truncatedBookmarkKey(for conversationID: UUID, url: URL) -> String {
         let urlHash = url.path.data(using: .utf8)?.base64EncodedString().prefix(20) ?? "unknown"
         return "CodeSession_Bookmark_\(conversationID.uuidString)_\(urlHash)"
+    }
+
+    private func bookmarkData(for conversationID: UUID, url: URL) -> Data? {
+        if let data = UserDefaults.standard.data(forKey: bookmarkKey(for: conversationID, url: url)) { return data }
+        if let data = UserDefaults.standard.data(forKey: truncatedBookmarkKey(for: conversationID, url: url)) {
+            var stale = false
+            if let resolved = try? URL(resolvingBookmarkData: data, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &stale),
+               resolved.standardizedFileURL.path == url.standardizedFileURL.path {
+                return data
+            }
+        }
+        return UserDefaults.standard.data(forKey: legacyBookmarkKey(for: conversationID))
     }
 
     /// Legacy bookmark key (single workspace per conversation — for migration)
@@ -825,8 +846,7 @@ class CodeSessionManager: ObservableObject {
         for path in paths {
             let url = URL(fileURLWithPath: path)
             // Try new key first, then legacy key
-            let bookmark = UserDefaults.standard.data(forKey: bookmarkKey(for: conv.id, url: url))
-                ?? UserDefaults.standard.data(forKey: legacyBookmarkKey(for: conv.id))
+            let bookmark = bookmarkData(for: conv.id, url: url)
 
             if let bookmark = bookmark {
                 if restoreWorkspace(from: bookmark, expectedURL: url) {
@@ -941,14 +961,14 @@ class CodeSessionManager: ObservableObject {
         workspaceBookmarks.removeValue(forKey: url)
         workspaceURLs.removeAll { $0.path == url.path }
 
+        // If no workspaces left, deactivate (before saving, so the stored flag matches)
+        if workspaceURLs.isEmpty {
+            isActive = false
+        }
+
         if let convID = activeConversationID {
             UserDefaults.standard.removeObject(forKey: bookmarkKey(for: convID, url: url))
             saveStateToConversation(convID, chatModel: chatModel)
-        }
-
-        // If no workspaces left, deactivate
-        if workspaceURLs.isEmpty {
-            isActive = false
         }
 
         workspaceFeedback = WorkspaceFeedback(message: "Removed workspace: \(url.lastPathComponent)", isError: false)

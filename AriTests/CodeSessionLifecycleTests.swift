@@ -260,3 +260,27 @@ final class CodeSessionLifecycleTests: CodeSessionManagerTestCase {
         XCTAssertEqual(m.workspaceURLs.count, 1, "no bookmark and no browsable root: refused")
     }
 }
+
+extension CodeSessionLifecycleTests {
+    func testSiblingWorkspacesKeepSeparateBookmarksAndLegacyTruncatedKeysStillRestore() throws {
+        install([])
+        let conv = newConversation()
+        let a = try makeDir("shared-parent-folder-alpha"), b = try makeDir("shared-parent-folder-beta")
+        m.addWorkspace(a, for: conv.id, chatModel: ChatModel.shared)
+        m.addWorkspace(b, for: conv.id, chatModel: ChatModel.shared)
+        let keys = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix("CodeSession_Bookmark_\(conv.id.uuidString)") }
+        XCTAssertEqual(keys.count, 2, "siblings must not share a bookmark slot")
+
+        // A session saved by an older build used a 20-character path hash for its key.
+        let old = try makeDir("old-build-workspace")
+        var legacy = Conversation()
+        legacy.codeSessionWorkspacePaths = [old.path]
+        legacy.codeSessionIsActive = true
+        addedConversations.append(legacy.id)
+        let prefix = old.path.data(using: .utf8)!.base64EncodedString().prefix(20)
+        UserDefaults.standard.set(try old.bookmarkData(), forKey: "CodeSession_Bookmark_\(legacy.id.uuidString)_\(prefix)")
+        m.switchToConversation(legacy)
+        XCTAssertTrue(m.isActive, "the truncated-key bookmark is still honoured for its own folder")
+        XCTAssertEqual(m.workspaceURLs.map(\.path), [old.path])
+    }
+}

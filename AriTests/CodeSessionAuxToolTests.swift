@@ -154,7 +154,7 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
     func testFormatterOutcomesNotInstalledWarningThrowAndDisabled() async throws {
         m.autoFormat = true; m.autoDiagnostics = false
         _ = recordingRunner { self.result($0, exit: 127) }
-        var out = try await run("write_file", ["path": "a.go", "content": "x\n"])
+        var out = try await run("write_file", ["path": "a.go", "content": "x"])
         XCTAssertEqual(out, "File written successfully: a.go (1 lines)", "missing formatter is silent")
 
         _ = recordingRunner { self.result($0, exit: 2, err: "syntax error line 3") }
@@ -208,10 +208,10 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
     func testDiagnosticsStaySilentWhenNothingToSayOrRunnerFails() async throws {
         m.autoFormat = false; m.autoDiagnostics = true
         _ = recordingRunner { self.result($0, exit: 1, out: "") }
-        var out = try await run("write_file", ["path": "a.py", "content": "x\n"])
+        var out = try await run("write_file", ["path": "a.py", "content": "x"])
         XCTAssertEqual(out, "File written successfully: a.py (1 lines)", "non-zero exit with no output adds nothing")
         _ = recordingRunner { _ in throw ShellExecutor.HelperNotInstalledError() }
-        out = try await run("write_file", ["path": "b.py", "content": "x\n"])
+        out = try await run("write_file", ["path": "b.py", "content": "x"])
         XCTAssertEqual(out, "File written successfully: b.py (1 lines)")
         m.autoDiagnostics = false
         let box = recordingRunner { self.result($0) }

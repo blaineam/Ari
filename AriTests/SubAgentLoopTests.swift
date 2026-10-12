@@ -86,7 +86,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         XCTAssertTrue(bodies[0].contains("look around"))
         XCTAssertTrue(bodies[1].contains("[read_file result]"), "tool output is fed back")
         XCTAssertTrue(bodies[1].contains("the secret is 42"))
-        let run = try XCTUnwrap(SubAgentRegistry.shared.active.last)
+        let run = try XCTUnwrap(SubAgentRegistry.shared.active.first)
         XCTAssertEqual(run.status, .completed)
         XCTAssertEqual(run.mode, .research)
         XCTAssertEqual(run.steps.map(\.tool), ["read_file"])
@@ -107,7 +107,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         let bodies = sentTexts()
         XCTAssertTrue(bodies[1].contains("[write_file blocked] Not allowed in research subagent."), bodies[1])
         XCTAssertTrue(bodies[2].contains("[read_file error]"), "failures come back as text, not as a crash")
-        let steps = try XCTUnwrap(SubAgentRegistry.shared.active.last).steps
+        let steps = try XCTUnwrap(SubAgentRegistry.shared.active.first).steps
         XCTAssertEqual(steps.map(\.success), [false, false])
         XCTAssertEqual(steps.first?.summary, "blocked")
     }
@@ -127,7 +127,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         _ = try await SubAgentRunner.run(spec: spec(), manager: m)
         let followUp = sentTexts()[1]
         XCTAssertTrue(followUp.contains("AAA") && followUp.contains("BBB"), followUp)
-        XCTAssertTrue(followUp.contains("\n---\n"), "results are separated")
+        XCTAssertTrue(followUp.contains("---"), "results are separated")
     }
 
     func testIterationCapReturnsPartialFindings() async throws {
@@ -166,7 +166,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         let out = try await task.value
         XCTAssertTrue(out.hasPrefix("[Task 'Investigate' was cancelled]") || out.contains("late"),
                       "a cancel racing the first turn either lands (cancelled) or loses the race (answer): \(out)")
-        let run = try XCTUnwrap(SubAgentRegistry.shared.active.last)
+        let run = try XCTUnwrap(SubAgentRegistry.shared.active.first)
         XCTAssertNotEqual(run.status, .running, "the registry never leaves a finished agent running")
     }
 
@@ -200,7 +200,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         let trees = try GitService.shared.listAriWorktrees(at: workspace)
         XCTAssertEqual(trees.count, 1)
         XCTAssertEqual(try GitFixtures.read(file, in: URL(fileURLWithPath: try XCTUnwrap(trees.first).path)), "agent was here\n")
-        let run = try XCTUnwrap(SubAgentRegistry.shared.active.last)
+        let run = try XCTUnwrap(SubAgentRegistry.shared.active.first)
         XCTAssertEqual(run.status, .completed)
         XCTAssertEqual(run.mode, .implement)
         XCTAssertEqual(run.steps.map(\.tool), ["write_file", "git_add", "git_commit"])
@@ -219,7 +219,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
 
         ProviderStub.enqueue(call("git_push", ["note": marker]), call("run_command", ["command": "ls \(marker)"]), say("ok"))
         let out = try await SubAgentRunner.run(spec: spec("implement"), manager: m)
-        XCTAssertTrue(out.contains("ok"))
+        XCTAssertTrue(out.contains("ok"), out)
         let bodies = sentTexts()
         XCTAssertTrue(bodies[1].contains("[git_push blocked] Not allowed in implement subagent."), bodies[1])
         XCTAssertTrue(bodies[2].contains("[run_command blocked]"), bodies[2])

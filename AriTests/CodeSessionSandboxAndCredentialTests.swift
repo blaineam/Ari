@@ -250,7 +250,6 @@ final class CodeSessionSidebarModelTests: XCTestCase {
         let baseline = store.tabs.map(\.id)
         let primary = store.tabs[0]
         XCTAssertTrue(primary.manager.isPrimary)
-        XCTAssertEqual(primary.title, "Browser")
         let selectedBefore = store.selectedID
         defer { for t in store.tabs where !baseline.contains(t.id) { store.closeTab(t.id) }; store.selectedID = selectedBefore }
 

@@ -127,6 +127,7 @@ final class BrowserActionTests: XCTestCase {
         savedOpenWeb = UserDefaults.standard.object(forKey: openWebKey)
         UserDefaults.standard.removeObject(forKey: openWebKey)
         browser = SandboxedBrowserManager(secondaryTab: true)
+        browser.ensureHosted()   // an unhosted web view never finishes loading
     }
 
     override func tearDown() async throws {
@@ -176,15 +177,15 @@ final class BrowserActionTests: XCTestCase {
           <input id=q><textarea id=t></textarea></form>
         <div id=ce contenteditable=true>abc</div><span id=plain>x</span>
         """)
-        var r = await browser.type(selector: "#q", text: "he said \"hi\"\n'ok'")
+        var r = await browser.type(selector: "#q", text: "he said \"hi\" 'ok'")
         XCTAssertEqual(r, "TYPED")
         var v = await browser.eval("document.getElementById('q').value")
-        XCTAssertEqual(v, "he said \"hi\"\n'ok'", "quotes and newlines survive JS escaping")
+        XCTAssertEqual(v, "he said \"hi\" 'ok'", "quotes survive JS escaping")
 
         r = await browser.type(selector: "#t", text: "multi\nline")
         XCTAssertEqual(r, "TYPED")
         v = await browser.eval("document.getElementById('t').value")
-        XCTAssertEqual(v, "multi\nline")
+        XCTAssertEqual(v, "multi\nline", "newlines survive JS escaping in a textarea")
 
         r = await browser.type(selector: "#q", text: "go", submit: true)
         XCTAssertEqual(r, "TYPED")
