@@ -182,6 +182,11 @@ final class ChatViewDriveTests: XCTestCase {
         await host?.settle(turns: 6)
         XCTAssertTrue(pressSend())
 
+        // The first cloud send of a session asks for privacy consent before the template is expanded.
+        let asked = await spinUntil(timeout: 20) { self.host?.presentedAlert != nil }
+        XCTAssertTrue(asked, "the privacy notice appears")
+        XCTAssertTrue(host?.tapAlertAction(titled: "I Understand") ?? false)
+
         let confirming = await spinUntil(timeout: 20) { self.host?.accessibilityElement(labelContaining: "Execute All") != nil }
         XCTAssertTrue(confirming, "the template confirmation lists what will run; saw \(host?.accessibilityStrings() ?? [])")
         XCTAssertTrue(host?.hasText("2 permutations") ?? false, "\(host?.accessibilityStrings() ?? [])")
