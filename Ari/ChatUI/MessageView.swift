@@ -32,14 +32,14 @@ struct LocalImageView: View {
 
     // Shared in-memory cache — survives LazyVStack cell recycling within a session.
     #if os(macOS)
-    private static let imageCache: NSCache<NSString, NSImage> = {
+    static let imageCache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 200
         return c
     }()
     private static let screenScale: CGFloat = NSScreen.main?.backingScaleFactor ?? 2.0
     #else
-    private static let imageCache: NSCache<NSString, UIImage> = {
+    static let imageCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.countLimit = 200
         return c
@@ -49,7 +49,7 @@ struct LocalImageView: View {
 
     /// Cache key encodes path, display-pixel size, and encryption status so
     /// the same file shown at different sizes is cached independently.
-    private var cacheKey: NSString {
+    var cacheKey: NSString {
         let maxPx = Int(max(width, height) * Self.screenScale)
         return "\(url.path)_\(maxPx)\(isPrivate ? "_enc" : "")" as NSString
     }
@@ -239,7 +239,7 @@ struct LocalImageView: View {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
     #else
-    private static func downsampleUI(data: Data, maxPixelSize: CGFloat) -> UIImage? {
+    static func downsampleUI(data: Data, maxPixelSize: CGFloat) -> UIImage? {
         let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
         let thumbOpts: [CFString: Any] = [
@@ -363,20 +363,20 @@ struct VideoThumbnailView: View {
 
     // Shared thumbnail cache — keyed on the source video path.
     #if os(macOS)
-    private static let thumbCache: NSCache<NSString, NSImage> = {
+    static let thumbCache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 50
         return c
     }()
     #else
-    private static let thumbCache: NSCache<NSString, UIImage> = {
+    static let thumbCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.countLimit = 50
         return c
     }()
     #endif
 
-    private var cacheKey: NSString { url.path as NSString }
+    var cacheKey: NSString { url.path as NSString }
 
     var body: some View {
         ZStack {
@@ -1531,7 +1531,7 @@ struct MessageView: View {
         }
     }
 
-    private func formatTimestamp(_ date: Date) -> String {
+    func formatTimestamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         let calendar = Calendar.current
 

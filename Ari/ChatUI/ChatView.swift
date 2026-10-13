@@ -625,7 +625,7 @@ extension ChatViewVideoMediaItem: SensitiveShieldableMediaItem {
 /// progress publishes only re-render this small row, not the whole
 /// ChatView body (which observes 7+ other singletons). Hiding when empty
 /// returns EmptyView, so it costs nothing when no download is active.
-private struct MLXDownloadStatusPill: View {
+struct MLXDownloadStatusPill: View {
     let openModelManagement: () -> Void
     @ObservedObject private var downloader = MLXModelDownloader.shared
 
@@ -691,7 +691,7 @@ private struct MLXDownloadStatusPill: View {
     }
 
     /// Pinned-MB/s display — keeps unit from bouncing B/s↔KB/s↔MB/s.
-    private func rateString(_ bps: Double) -> String {
+    func rateString(_ bps: Double) -> String {
         guard bps > 0, bps.isFinite else { return "" }
         let mb = bps / (1024.0 * 1024.0)
         if mb >= 100 { return String(format: "%.0f MB/s", mb) }
@@ -706,7 +706,7 @@ private struct MLXDownloadStatusPill: View {
 /// roughly the same time (e.g. when a Finder drop advertises both
 /// `public.file-url` and `public.folder`); compareAndSet returns true
 /// exactly once, the rest become no-ops.
-private final class AtomicFlag: @unchecked Sendable {
+final class AtomicFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var fired = false
     func compareAndSet() -> Bool {
@@ -7468,7 +7468,7 @@ struct ChatView: View {
 
     /// Extract a URL from an NSItemProvider result item.
     /// Finder drops can provide the URL as a URL, Data (bookmark or path bytes), or String (path).
-    private static func extractURL(from item: NSSecureCoding?) -> URL? {
+    static func extractURL(from item: NSSecureCoding?) -> URL? {
         if let url = item as? URL {
             return url
         }
@@ -9458,7 +9458,9 @@ struct ChatView: View {
             overrideProvider: overrideProvider,
             overrideModel: overrideModel,
             imageData: queuedPrompt.imageData,
-            forceImageGeneration: queuedPrompt.pictureModelID != nil,
+            forceImageGeneration: queuedPrompt.pictureModelID != nil
+                || ChatSendPolicy.dispatchedPromptMakesPicture(
+                    queuedPrompt.prompt, provider: overrideProvider, model: overrideModel),
             dispatchedPictureModelID: queuedPrompt.pictureModelID,
             targetConversationID: conversationID
         )
@@ -15947,7 +15949,7 @@ struct ChatView: View {
         }
     }
 
-    private func loadImageAsDataURI(url: URL, isPrivate: Bool) async -> String? {
+    func loadImageAsDataURI(url: URL, isPrivate: Bool) async -> String? {
         do {
             var imageData: Data
 
@@ -15987,7 +15989,7 @@ struct ChatView: View {
         }
     }
 
-    private func loadVideoAsDataURI(url: URL, isPrivate: Bool) async -> String? {
+    func loadVideoAsDataURI(url: URL, isPrivate: Bool) async -> String? {
         do {
             var videoData: Data
 
@@ -16461,7 +16463,7 @@ struct TemplateConfirmDialogView: View {
     var onConfirm: () -> Void
     var onCancel: () -> Void
 
-    private var totalRuns: Int { permutationCount * max(1, repeatCount) }
+    var totalRuns: Int { permutationCount * max(1, repeatCount) }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -16703,6 +16705,21 @@ enum ChatSendPolicy {
         return false
     }
     
+    /// Whether a prompt dispatched from another device is a picture request.
+    ///
+    /// A dispatched run is a background run, and background runs skip the
+    /// image detection a typed prompt gets (it can ask the person to confirm
+    /// and a background run cannot). That left a prompt sent with an
+    /// image-only model (gpt-image-*, grok-imagine-*, an Imagen/Gemini image
+    /// model) on the executing device's TEXT path, which quietly swaps the
+    /// image model for a chat model and answers in words — the sender asked
+    /// for a picture and got a paragraph. The sender's choice of an image-only
+    /// model is unambiguous, so it is enough: wording is still never used.
+    static func dispatchedPromptMakesPicture(_ prompt: String, provider: ModelProvider?, model: String?) -> Bool {
+        guard let provider, let model else { return false }
+        return imageGenerationType(prompt, provider: provider, model: model, codeModeActive: false) == .modelBased
+    }
+
     /// Whether a send is a picture request: by the conversation's own model
     /// (an image-only model always is) or by its wording (needs confirming).
     static func imageGenerationType(
@@ -18765,7 +18782,7 @@ struct CodeSessionElapsedLabel: View {
             .onAppear { elapsed = Date().timeIntervalSince(startTime) }
     }
 
-    private func formatElapsed(_ t: TimeInterval) -> String {
+    func formatElapsed(_ t: TimeInterval) -> String {
         let s = Int(t)
         if s < 60 { return "\(s)s" }
         return "\(s / 60)m \(s % 60)s"

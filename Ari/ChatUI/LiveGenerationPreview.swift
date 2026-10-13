@@ -55,7 +55,7 @@ struct LiveGenerationPreview: View {
     /// dead the moment it started, and the preview and its status line vanished
     /// for the rest of the run. Three steps' worth of silence is the same
     /// judgement scaled to whatever this run is actually doing.
-    private static func staleAfter(stepDuration: TimeInterval?) -> TimeInterval {
+    static func staleAfter(stepDuration: TimeInterval?) -> TimeInterval {
         guard let stepDuration, stepDuration > 0 else { return minimumStaleAfter }
         return min(maximumStaleAfter, max(minimumStaleAfter, stepDuration * 3))
     }
@@ -118,7 +118,7 @@ struct LiveGenerationPreview: View {
         return remoteLine
     }
 
-    private static func localLine(_ progress: DrawThingsProgress) -> String {
+    static func localLine(_ progress: DrawThingsProgress) -> String {
         if progress.isOnDevice { return onDeviceLine(progress) }
         let subject = progress.isVideo ? "video" : "image"
         return "Generating \(subject) with Draw Things… \(progress.statusText)"
