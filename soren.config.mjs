@@ -60,9 +60,9 @@ export default {
       ],
       tags: ['migration'],
       // Line-coverage floor (Soren headline, Ari.app + extensions + MLXDiffusionKit).
-      // Measured 40.9% on 2026-10-11 (own code, unique files, MLX/generated/vendored
-      // excluded: 40.8%; 21.9% on 2026-10-09). Raise it as tests land.
-      coverageFloor: 40,
+      // Measured 74.4% on 2026-10-13 (2763 tests; own code in Ari.app alone, unique
+      // files, tests/generated excluded: 75.1%; was 40.9% on 2026-10-11). Raise it as tests land.
+      coverageFloor: 73,
       description: 'AriTests on the iOS simulator (unsigned, hermetic) + compiles watch/widget/extensions',
     },
 
@@ -85,7 +85,7 @@ export default {
       extraArgs: ['-only-testing:AriUITests', '-skip-testing:AriUITests/AriUITestsLaunchTests',
                   '-parallel-testing-enabled', 'NO'],
       tags: ['ui'],
-      coverageFloor: 17, // measured 18.4% on 2026-10-11
+      coverageFloor: 18, // measured 18.3% on 2026-10-13
       description: 'AriUITests on the iOS simulator',
     },
 
