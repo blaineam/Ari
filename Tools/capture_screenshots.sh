@@ -38,8 +38,22 @@ export CAP_STATUSBAR_ALLOW="Bereit,Listo,Pronto,Prêt,Ready,就绪,準備完了,
 SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision)
 
 # device name | output key
+# Partial retakes (all optional, default = everything):
+#   SHOT_SCENES="01-chat 02-live-camera"   only those iPhone/iPad scenes (file stems); other frames stay
+#   SHOT_DEVICES="iphone-6.9"              only those device keys (iphone-6.9 ipad-13 watch-46mm)
+# A partial run overlays existing frames instead of wiping the device dir.
+shot_wanted() { # <NN-scene>
+  [ -z "${SHOT_SCENES:-}" ] && return 0
+  case " $SHOT_SCENES " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+device_wanted() { # <key>
+  [ -z "${SHOT_DEVICES:-}" ] && return 0
+  case " $SHOT_DEVICES " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+
+# IPHONE_SIM: a dedicated capture simulator (never the stock one other apps' rigs share).
 DEVICES=(
-  "iPhone 17 Pro Max:iphone-6.9"
+  "${IPHONE_SIM:-iPhone 17 Pro Max}:iphone-6.9"
   "iPad Pro 13-inch (M4):ipad-13"
 )
 
@@ -75,6 +89,7 @@ find "$APP" -maxdepth 1 \( -iname '*gemma*' -o -name 'Models' -o -name '*.gguf' 
 for entry in "${DEVICES[@]}"; do
   DEVICE_NAME="${entry%%:*}"
   DEVICE_KEY="${entry##*:}"
+  device_wanted "$DEVICE_KEY" || continue
   OUT="screenshots/$DEVICE_KEY"
   echo ""
   echo "• $DEVICE_NAME → $OUT"
@@ -93,12 +108,13 @@ for entry in "${DEVICES[@]}"; do
   # Demo mode on; scene selected per-shot below.
   cap_seed_bool "$UDID" "$BUNDLE_ID" AriScreenshotMode true
 
-  rm -rf "$OUT"; mkdir -p "$OUT"
+  [ -n "${SHOT_SCENES:-}" ] || rm -rf "$OUT"; mkdir -p "$OUT"
   i=1
   for scene in "${SCENES[@]}"; do
+    printf -v n "%02d" "$i"
+    shot_wanted "$n-$scene" || { i=$((i+1)); continue; }
     cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene "$scene" >/dev/null
     cap_launch "$UDID" "$BUNDLE_ID"
-    printf -v n "%02d" "$i"
     cap_screenshot "$UDID" "$OUT/$n-$scene.png"
     i=$((i+1))
   done
@@ -111,9 +127,10 @@ for entry in "${DEVICES[@]}"; do
       export CAP_EXTRA_LAUNCH_ARGS="$(cap_locale_args "$LOCALE")"
       li=1
       for scene in "${SCENES[@]}"; do
+        printf -v ln "%02d" "$li"
+        shot_wanted "$ln-$scene" || { li=$((li+1)); continue; }
         cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene "$scene" >/dev/null
         cap_launch "$UDID" "$BUNDLE_ID"
-        printf -v ln "%02d" "$li"
         cap_screenshot "$UDID" "$OUT/$LOCALE/$ln-$scene.png"
         li=$((li+1))
       done
@@ -133,6 +150,7 @@ done
 # "back to <App>" breadcrumb and a different status bar, so the iOS OCR guard
 # does not apply here.
 # ---------------------------------------------------------------------------
+device_wanted watch-46mm || { echo "• Watch leg skipped (SHOT_DEVICES)"; exit 0; }
 WATCH_DEVICE_NAME="${WATCH_DEVICE_NAME:-Apple Watch Series 11 (46mm)}"
 WATCH_KEY="watch-46mm"
 WATCH_BUNDLE_ID="com.blaineam.Ari.watchkitapp"
