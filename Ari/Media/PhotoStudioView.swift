@@ -815,7 +815,7 @@ struct PhotoStudioView: View {
 /// One struct rather than scattered arithmetic because every gesture needs the
 /// mapping in both directions, and a pan offset applied in one place and not
 /// the other is a brush that paints somewhere other than the cursor.
-private struct CanvasLayout {
+struct CanvasLayout {
 
     let rect: CGRect
     let scale: Double
