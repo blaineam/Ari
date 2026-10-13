@@ -9458,7 +9458,9 @@ struct ChatView: View {
             overrideProvider: overrideProvider,
             overrideModel: overrideModel,
             imageData: queuedPrompt.imageData,
-            forceImageGeneration: queuedPrompt.pictureModelID != nil,
+            forceImageGeneration: queuedPrompt.pictureModelID != nil
+                || ChatSendPolicy.dispatchedPromptMakesPicture(
+                    queuedPrompt.prompt, provider: overrideProvider, model: overrideModel),
             dispatchedPictureModelID: queuedPrompt.pictureModelID,
             targetConversationID: conversationID
         )
