@@ -26,7 +26,11 @@ struct DevicePickerSheet: View {
     @State private var overrideProvider: ModelProvider? = nil  // nil = use sender's provider
     @State private var expandTemplate: Bool
 
-    init(prompt: String, modelName: String, modelProvider: String, modelID: String, imageCount: Int, onSend: @escaping (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?, String?) -> Void) {
+    /// `initialDeviceID` opens the sheet with that device already chosen: the
+    /// per-device model menu and the working-directory picker only exist once a
+    /// device is selected, which a hosted test cannot do by tapping.
+    init(prompt: String, modelName: String, modelProvider: String, modelID: String, imageCount: Int, initialDeviceID: String? = nil, onSend: @escaping (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?, String?) -> Void) {
+        _selectedDeviceID = State(initialValue: initialDeviceID)
         self.prompt = prompt
         self.modelName = modelName
         self.modelProvider = modelProvider

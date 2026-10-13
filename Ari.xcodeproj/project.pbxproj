@@ -452,6 +452,7 @@
 		WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */; };
 		CV00000100000011WSESS0T1 /* WatchSessionClient.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000300000001WSESS001 /* WatchSessionClient.swift */; };
 		CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
+		CV00000100000011WCHAT0T1 /* WatchChatView.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000200000001WCHAT001 /* WatchChatView.swift */; };
 		CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
 /* End PBXBuildFile section */
 
@@ -1805,6 +1806,7 @@
 			files = (
 				CV00000100000011WSESS0T1 /* WatchSessionClient.swift in Sources (AriTests) */,
 				CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */,
+				CV00000100000011WCHAT0T1 /* WatchChatView.swift in Sources (AriTests) */,
 				CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

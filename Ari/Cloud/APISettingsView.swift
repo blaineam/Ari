@@ -115,6 +115,10 @@ struct APISettingsView: View {
 
 struct APISettingsViewiOS: View {
     @Environment(\.dismiss) var dismiss
+    /// Opens straight onto one category page instead of the hub. Nothing in the
+    /// app sets it; it lets a hosted test render a page without navigating.
+    let initialCategory: SettingsCategory?
+    init(initialCategory: SettingsCategory? = nil) { self.initialCategory = initialCategory }
     @State private var openAIKey = ""
     @State private var grokKey = ""
     @State private var anthropicKey = ""
@@ -208,19 +212,23 @@ struct APISettingsViewiOS: View {
 
     var body: some View {
         NavigationView {
-            List {
-                ForEach(SettingsCategory.allCases) { category in
-                    NavigationLink {
-                        categoryPage(category)
-                    } label: {
-                        SettingsCategoryRow(category: category)
+            if let initialCategory {
+                categoryPage(initialCategory)
+            } else {
+                List {
+                    ForEach(SettingsCategory.allCases) { category in
+                        NavigationLink {
+                            categoryPage(category)
+                        } label: {
+                            SettingsCategoryRow(category: category)
+                        }
                     }
                 }
-            }
-            .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                .navigationTitle("Settings")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
         }

@@ -8,6 +8,11 @@
 //
 
 import SwiftUI
+#if ARI_UNIT_TESTS
+// Only true when this file is compiled into the unit-test bundle (the watch
+// target has no Ari module); there the shared relay types come from the app.
+@preconcurrency @testable import Ari
+#endif
 
 struct WatchChatView: View {
     @EnvironmentObject private var client: WatchSessionClient
