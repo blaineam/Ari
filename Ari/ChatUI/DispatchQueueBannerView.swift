@@ -33,7 +33,7 @@ struct DispatchQueueBannerView: View {
 
     /// "Generating 6/20 · 34s left", from whatever the executing device last
     /// reported.
-    private func remoteProgressLabel(_ payload: ImageProgressPayload) -> String {
+    func remoteProgressLabel(_ payload: ImageProgressPayload) -> String {
         var text = DrawThingsStage(rawValue: payload.stage)?.label ?? payload.stage.capitalized
         if payload.totalSteps > 0, payload.step > 0 {
             text += " \(min(payload.step, payload.totalSteps))/\(payload.totalSteps)"
@@ -59,7 +59,7 @@ struct DispatchQueueBannerView: View {
     /// a finished member at index i means i are done, and one in flight at
     /// index i means i-1 are. A queued member says nothing — it could be any of
     /// those still waiting — so it contributes nothing.
-    private static func progress(through members: [QueuedPrompt]) -> Int {
+    static func progress(through members: [QueuedPrompt]) -> Int {
         var furthest = 0
         for member in members {
             guard let index = member.batchIndex else { continue }

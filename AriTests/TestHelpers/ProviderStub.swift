@@ -105,7 +105,9 @@ final class ProviderStub: URLProtocol {
 
     // MARK: URLProtocol
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
+    /// File URLs (a generated picture handed over as a temp file) are read from disk by the
+    /// session itself; only network requests are stubbed.
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.isFileURL != true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {

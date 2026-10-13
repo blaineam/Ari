@@ -573,6 +573,8 @@ class ImageEncryptionHelper {
     // MARK: - Helper
 
     private func getDocumentsDirectory() -> URL {
+        // Test seam: tests point the app's documents at a scratch folder.
+        if let override = iCloudManager.shared.documentsDirectoryOverride { return override }
         // Use iCloud Documents if available
         if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
             return iCloudURL

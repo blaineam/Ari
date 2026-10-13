@@ -37,7 +37,7 @@ struct PhotoPicker: UIViewControllerRepresentable {
     }
     
     class Coordinator: NSObject, PHPickerViewControllerDelegate {
-    private func createCGImageFromData(_ data: Data) -> CGImage? {
+    func createCGImageFromData(_ data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         
         let options: [CFString: Any] = [

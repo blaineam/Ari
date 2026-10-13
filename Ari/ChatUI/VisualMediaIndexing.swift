@@ -281,7 +281,7 @@ final class VisualMediaIndex {
 
     // MARK: Persistence (regular-conversation analyses only — see header)
 
-    private static func defaultPersistenceURL() -> URL? {
+    static func defaultPersistenceURL() -> URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory,
                                                   in: .userDomainMask).first else { return nil }
         return base.appendingPathComponent("VisualMediaIndex", isDirectory: true)
@@ -319,7 +319,7 @@ final class VisualMediaIndex {
     /// directories ONLY. Private media lives in the encrypted "Private…"
     /// directories which this loader never touches. `nonisolated` so it can
     /// be handed to the @Sendable mediaLoader without hopping actors.
-    private nonisolated static func loadRegularMediaData(filename: String) -> Data? {
+    nonisolated static func loadRegularMediaData(filename: String) -> Data? {
         let docs = iCloudManager.shared.getDocumentsDirectory()
         for subdirectory in ["UserImages", "GeneratedImages"] {
             let url = docs.appendingPathComponent(subdirectory).appendingPathComponent(filename)
