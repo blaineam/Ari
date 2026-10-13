@@ -133,6 +133,13 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         self.webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
+        // WebKit can report didFinish a beat before it publishes the document
+        // title, so pageTitle read there is empty for fast pages. Track the
+        // title itself rather than sampling it at one moment.
+        titleObservation = webView.observe(\.title, options: [.new]) { [weak self] web, _ in
+            Task { @MainActor [weak self] in self?.pageTitle = web.title ?? "" }
+        }
+
         // Web Inspector — opt in so a developer can attach Safari's
         // Inspector to the sandboxed WebView (Safari → Develop →
         // [This Mac] → Ari → Ari Browser). Requires macOS 13.3+ / iOS 16.4+.
@@ -388,7 +395,16 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         }
     }
 
-    func reload() { webView.reload() }
+    func reload() { track(webView.reload()) }
+
+    /// History navigations start asynchronously; flag loading now so a caller that
+    /// goes straight to waitForPageLoad() waits for the page it asked for instead of
+    /// returning on the stale idle state (and reading the previous URL).
+    private func track(_ navigation: WKNavigation?) {
+        guard let navigation else { return }
+        activeNavigation = navigation
+        isLoading = true
+    }
 
     /// Suspend until the page has finished loading OR `timeoutSeconds`
     /// elapses. Used by the agentic browser_screenshot tool so it doesn't
@@ -412,6 +428,7 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// `isLoading` false mid-load, so `waitForPageLoad` returned before the new
     /// page had finished and `pageTitle` was read empty.
     private var activeNavigation: WKNavigation?
+    private var titleObservation: NSKeyValueObservation?
 
     /// True when a finish/fail callback belongs to a navigation that has been
     /// superseded and must not touch the loading state.
@@ -420,8 +437,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         return active !== navigation
     }
     func stopLoading() { webView.stopLoading() }
-    func goBack() { if webView.canGoBack { webView.goBack() } }
-    func goForward() { if webView.canGoForward { webView.goForward() } }
+    func goBack() { if webView.canGoBack { track(webView.goBack()) } }
+    func goForward() { if webView.canGoForward { track(webView.goForward()) } }
 
     func loadPlaceholder() {
         let openWeb = openWebBrowsingEnabled
