@@ -88,6 +88,10 @@ final class DispatchQueueProcessingTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        // The app started the registry's 10-second refresh timers when the test
+        // host launched; a tick landing mid-test replaces `registeredDevices`
+        // with whatever is on disk and fails any test that seeded it.
+        AriHelpersRegistry.shared.stop()
         TestEncryptionKey.ensure()
         processor.stopMonitoring()
 

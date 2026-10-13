@@ -114,7 +114,7 @@ final class SpeechManagerTests: XCTestCase {
     func testSplitsOnTerminatorsFollowedByWhitespaceAndKeepsTheTail() {
         let out = drain("Hello world. How are you? Fine thanks")
         XCTAssertEqual(out.sentences, ["Hello world.", "How are you?"])
-        XCTAssertEqual(out.rest, "Fine thanks")
+        XCTAssertEqual(out.rest, " Fine thanks", "the tail keeps the whitespace that followed the last break")
     }
 
     func testTerminatorAtEndOfBufferWaitsForMoreText() {
@@ -135,10 +135,16 @@ final class SpeechManagerTests: XCTestCase {
         XCTAssertEqual(drain("Cats vs. dogs is old. Ok").sentences, ["Cats vs. dogs is old."])
     }
 
-    func testNewlinesEndSentencesAndBlankLinesAreDropped() {
+    func testParagraphBreaksEndSentencesButASoftNewlineDoesNot() {
+        // A newline only ends a sentence when more whitespace follows it, so a
+        // wrapped line inside a paragraph is not read as two sentences.
         let out = drain("First line\n\nSecond line\nthird")
-        XCTAssertEqual(out.sentences, ["First line", "Second line"])
-        XCTAssertEqual(out.rest, "third")
+        XCTAssertEqual(out.sentences, ["First line"])
+        XCTAssertEqual(out.rest, "\nSecond line\nthird")
+
+        let paragraphs = drain("One\n\nTwo\n\n")
+        XCTAssertEqual(paragraphs.sentences, ["One", "Two"], "blank lines produce no empty sentences")
+        XCTAssertEqual(paragraphs.rest, "\n")
     }
 
     func testExclamationEndsSentenceAndEmptyInputIsEmpty() {

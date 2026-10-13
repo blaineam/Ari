@@ -35,10 +35,23 @@ final class iCloudManagerMigrationTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// Stands in for the iCloud key-value store, which an unsigned test host
+    /// cannot use and a signed one must never be allowed to touch.
+    private final class MemoryKeyValueStore: UbiquitousKeyValueStoring {
+        var values: [String: Any] = [:]
+        func string(forKey key: String) -> String? { values[key] as? String }
+        func data(forKey key: String) -> Data? { values[key] as? Data }
+        func set(_ value: Any?, forKey key: String) { values[key] = value }
+        func synchronize() -> Bool { true }
+    }
+
+    private let kvStore = MemoryKeyValueStore()
+
     private func makeManager(container: URL? = nil, useContainer: Bool = true) -> iCloudManager {
         iCloudManager(isSignedIn: { [unowned self] in self.signedIn },
                       containerURL: useContainer ? (container ?? cloud) : nil,
-                      localDocuments: local)
+                      localDocuments: local,
+                      keyValueStore: kvStore)
     }
 
     private func convo(_ title: String, id: UUID = UUID(), modified: Date = Date(), isPrivate: Bool = false) -> Conversation {
@@ -291,30 +304,24 @@ final class iCloudManagerMigrationTests: XCTestCase {
 
     func testPassphraseMigrationCopiesLocalSecretToKVStoreOnlyWhenCloudHasNone() async throws {
         let defaults = UserDefaults.standard
-        let kv = NSUbiquitousKeyValueStore.default
         let savedLocal = defaults.string(forKey: "encryptionPassphrase_local")
         let savedHistory = defaults.data(forKey: "passphraseHistory_local")
-        let savedCloud = kv.string(forKey: "encryptionPassphrase")
-        let savedCloudHistory = kv.data(forKey: "passphraseHistory")
         defer {
             for (k, v) in [("encryptionPassphrase_local", savedLocal as Any?), ("passphraseHistory_local", savedHistory as Any?)] {
                 if let v { defaults.set(v, forKey: k) } else { defaults.removeObject(forKey: k) }
             }
-            if let savedCloud { kv.set(savedCloud, forKey: "encryptionPassphrase") } else { kv.removeObject(forKey: "encryptionPassphrase") }
-            if let savedCloudHistory { kv.set(savedCloudHistory, forKey: "passphraseHistory") } else { kv.removeObject(forKey: "passphraseHistory") }
         }
 
-        kv.removeObject(forKey: "encryptionPassphrase")
         defaults.set("local-pass", forKey: "encryptionPassphrase_local")
         defaults.set(Data([4, 5]), forKey: "passphraseHistory_local")
         await makeManager().migrateToiCloud()
-        XCTAssertEqual(kv.string(forKey: "encryptionPassphrase"), "local-pass")
-        XCTAssertEqual(kv.data(forKey: "passphraseHistory"), Data([4, 5]))
+        XCTAssertEqual(kvStore.string(forKey: "encryptionPassphrase"), "local-pass")
+        XCTAssertEqual(kvStore.data(forKey: "passphraseHistory"), Data([4, 5]))
 
         // With an iCloud value already present, the local one must not replace it.
-        kv.set("cloud-pass", forKey: "encryptionPassphrase")
+        kvStore.set("cloud-pass", forKey: "encryptionPassphrase")
         defaults.set("other-local", forKey: "encryptionPassphrase_local")
         await makeManager().migrateToiCloud()
-        XCTAssertEqual(kv.string(forKey: "encryptionPassphrase"), "cloud-pass")
+        XCTAssertEqual(kvStore.string(forKey: "encryptionPassphrase"), "cloud-pass")
     }
 }

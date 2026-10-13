@@ -164,6 +164,10 @@ final class AriHelpersRegistryTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        // The app started the registry's 10-second refresh timers when the test
+        // host launched; a tick landing mid-test replaces `registeredDevices`
+        // with whatever is on disk and fails any test that seeded it.
+        AriHelpersRegistry.shared.stop()
         container = FileManager.default.temporaryDirectory
             .appendingPathComponent("helpers-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
@@ -307,6 +311,10 @@ final class RemoteApprovalNotificationTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        // The app started the registry's 10-second refresh timers when the test
+        // host launched; a tick landing mid-test replaces `registeredDevices`
+        // with whatever is on disk and fails any test that seeded it.
+        AriHelpersRegistry.shared.stop()
         // Never reach the system notification center from the test host.
         manager.notificationSink = { _ in }
     }

@@ -24,6 +24,10 @@ class iCloudManager {
     /// from a temp directory instead.
     private var signedInProvider: (() -> Bool)?
     private var localDocumentsOverride: URL?
+    /// The iCloud key-value store the passphrase migration copies into. The real
+    /// one in the app; a test passes an in-memory store so nothing ever reaches
+    /// the account's actual key-value data.
+    private var keyValueStore: UbiquitousKeyValueStoring = NSUbiquitousKeyValueStore.default
 
     // Cached iCloud container URL to avoid blocking main thread
     // This is set asynchronously during init
@@ -34,7 +38,9 @@ class iCloudManager {
     /// Test seam: a manager with no singleton wiring (no account observer, no
     /// background container lookup) whose iCloud account, ubiquity container
     /// and local Documents folder are supplied by the test.
-    init(isSignedIn: @escaping () -> Bool, containerURL: URL?, localDocuments: URL) {
+    init(isSignedIn: @escaping () -> Bool, containerURL: URL?, localDocuments: URL,
+         keyValueStore: UbiquitousKeyValueStoring = NSUbiquitousKeyValueStore.default) {
+        self.keyValueStore = keyValueStore
         signedInProvider = isSignedIn
         localDocumentsOverride = localDocuments
         cachedICloudContainerURL = containerURL
@@ -351,7 +357,7 @@ class iCloudManager {
         let localPassphrase = UserDefaults.standard.string(forKey: "encryptionPassphrase_local")
         let localHistory = UserDefaults.standard.data(forKey: "passphraseHistory_local")
 
-        let kvStore = NSUbiquitousKeyValueStore.default
+        let kvStore = keyValueStore
         let iCloudPassphrase = kvStore.string(forKey: "encryptionPassphrase")
 
         // Only migrate if we have local data and no iCloud data
@@ -424,3 +430,13 @@ class iCloudManager {
         }
     }
 }
+
+/// The slice of `NSUbiquitousKeyValueStore` the passphrase migration uses.
+protocol UbiquitousKeyValueStoring: AnyObject {
+    func string(forKey key: String) -> String?
+    func data(forKey key: String) -> Data?
+    func set(_ value: Any?, forKey key: String)
+    @discardableResult func synchronize() -> Bool
+}
+
+extension NSUbiquitousKeyValueStore: UbiquitousKeyValueStoring {}

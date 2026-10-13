@@ -23,15 +23,31 @@ final class KeychainLiveServiceTests: XCTestCase {
     private var keychain: KeychainManager!
     private var written: [String] = []
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         service = "com.blainemiller.Ari.tests.\(UUID().uuidString)"
+        // Ari keeps its secrets as iCloud-synchronizable items, which the
+        // keychain refuses (errSecMissingEntitlement) to a host that was not
+        // code-signed with an application identifier — the Soren unit suite
+        // builds unsigned. That is a property of the host, not of the code
+        // under test, so say so rather than report 8 phantom failures.
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service!,
+            kSecAttrAccount as String: "entitlement-probe",
+            kSecValueData as String: Data([1]),
+            kSecAttrSynchronizable as String: true,
+        ]
+        let status = SecItemAdd(probe as CFDictionary, nil)
+        SecItemDelete(probe as CFDictionary)
+        try XCTSkipIf(status == errSecMissingEntitlement,
+                      "this test host is unsigned, so the keychain refuses synchronizable items (\(status))")
         keychain = KeychainManager(service: service, bypassingMemoryStore: true)
         written = []
     }
 
     override func tearDown() {
-        for key in written { keychain.delete(forKey: key) }
+        for key in written { keychain?.delete(forKey: key) }
         super.tearDown()
     }
 
