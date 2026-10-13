@@ -32,7 +32,23 @@ struct DocumentPicker: UIViewControllerRepresentable {
     }
     
     func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
-    
+
+    /// What a picked file says, as text.
+    ///
+    /// UTF-8 first, UTF-16 only when the file announces it with a byte-order
+    /// mark, then Latin-1 (which accepts any byte string). UTF-16 used to be
+    /// tried blind before Latin-1, but every even-length byte string is "valid"
+    /// UTF-16, so a Latin-1 "café au lait" came back as unrelated glyphs and an
+    /// odd-length one lost its last byte.
+    static func readText(from url: URL) -> String {
+        let failure = "Error: Could not read file content"
+        guard let data = try? Data(contentsOf: url) else { return failure }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let hasByteOrderMark = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        if hasByteOrderMark, let text = String(data: data, encoding: .utf16) { return text }
+        return String(data: data, encoding: .isoLatin1) ?? failure
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -50,30 +66,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
             
             // Read content from each file
             for url in urls {
-                let fileName = url.lastPathComponent
-                
-                // Try to read the content
-                do {
-                    let content = try String(contentsOf: url, encoding: .utf8)
-                    parent.documentContents.append((name: fileName, content: content))
-                } catch {
-                    // Try with different encodings
-                    if let content = try? String(contentsOf: url, encoding: .utf16) {
-                        parent.documentContents.append((name: fileName, content: content))
-                    } else if let content = try? String(contentsOf: url, encoding: .ascii) {
-                        parent.documentContents.append((name: fileName, content: content))
-                    } else if let content = try? String(contentsOf: url, encoding: .isoLatin1) {
-                        parent.documentContents.append((name: fileName, content: content))
-                    } else {
-                        // If all else fails, try to read as data and convert
-                        if let data = try? Data(contentsOf: url),
-                           let content = String(data: data, encoding: .utf8) {
-                            parent.documentContents.append((name: fileName, content: content))
-                        } else {
-                            parent.documentContents.append((name: fileName, content: "Error: Could not read file content"))
-                        }
-                    }
-                }
+                parent.documentContents.append((name: url.lastPathComponent, content: DocumentPicker.readText(from: url)))
             }
             
             parent.presentationMode.wrappedValue.dismiss()
