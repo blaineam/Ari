@@ -1,6 +1,25 @@
 Ari Changelog
 =============
 
+7.1.1
+--------------------
+* Optimized for iPhone Duo. Open or folded, Ari fits the screen: chat, the
+  photo and film studios, the live camera and the sidebar use the wide display
+  when it is unfolded. The App Store listing now carries iPhone Duo screenshots
+  in all nine languages.
+* Fixed: attached text files saved as Latin-1 were decoded as UTF-16.
+* Fixed: Grok and OpenAI-compatible streams split on CRLF line endings, and
+  Gemini streams dropped non-ASCII text and braces inside strings.
+* Fixed: a prompt template saved in Settings is found by the engine and
+  changes how the model is prompted; a one-word answer like "No" or "OK" is no
+  longer replaced by the prompt guide; Llama-template replies keep their spaces;
+  pasted CRLF lines become one template group per line.
+* Fixed: a prompt dispatched with an image-only model makes a picture instead
+  of answering in words.
+* Fixed: removing a custom endpoint clears the selection that pointed at it;
+  deleting a model also removes its dangling mlx-models link; a model file
+  download that answers 4xx/5xx is an error, not the weights.
+
 7.1.0
 --------------------
 * Pictures on the device, for real this time. The 7.0.0 notes said Ari could

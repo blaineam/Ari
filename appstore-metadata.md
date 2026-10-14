@@ -50,13 +50,14 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Make pictures on this device. Settings › Voice & Media › On-Device Pictures downloads Stable Diffusion 2.1 or Stable Diffusion XL, converted for Core ML. Ask for a picture while Apple Intelligence or a downloaded model is selected, and it is made here — nothing leaves the device. XL appears where the device has the memory for it.
+Optimized for iPhone Duo. Open or folded, Ari fits the screen: chat, the photo and film studios, the live camera and the sidebar use the wide display when it is unfolded.
 
-Import Model… brings in a model you already have: an MLX language model folder, or Core ML Stable Diffusion resources. Ari checks the folder before copying anything and says what is missing or why it can't be used.
-
-New: import an SDXL checkpoint (.safetensors), including Pony, Illustrious and NoobAI models, and make pictures with it on devices with enough memory — or have another of your devices make them. Watch each picture form, with its steps and the time left. Browse Models offers Stable Diffusion models to download, each with its licence.
-
-"What each tool does" no longer freezes the app. Its film example ran every frame on the main thread; it works in the background now, and the pictures scroll with the rest of the page.
+Fixed:
+• Attached text files saved as Latin-1 now read correctly.
+• Grok and OpenAI-compatible replies no longer break at line endings, and Gemini replies keep accented and non-Latin characters.
+• A prompt template saved in Settings now shapes the model's replies, and short answers like "No" or "OK" are no longer replaced.
+• Asking for a picture while an image-only model is selected makes the picture instead of answering in words.
+• Removing a custom endpoint also clears the model selection that pointed at it.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
