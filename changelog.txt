@@ -7,6 +7,9 @@ Unreleased
   pressed. It now asks Ari to come forward and then opens the camera, so you
   can point it at something and ask.
 
+* Settings › Voice: opening the voice chooser on iPhone could close the whole
+  Settings sheet a moment later. It now opens as a normal page inside Settings.
+
 7.1.1
 --------------------
 * Optimized for iPhone Duo. Open or folded, Ari fits the screen: chat, the

@@ -42,6 +42,7 @@ struct MediaModelSettingsView: View {
             // anywhere in it, so a link had nothing to push into and simply did
             // nothing when clicked — which is indistinguishable from the app
             // having no voice chooser at all.
+            #if os(macOS)
             Button {
                 choosingVoice = true
             } label: {
@@ -56,10 +57,24 @@ struct MediaModelSettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #else
+            // iOS pushes the chooser. A sheet opened from a Section inside the settings SHEET closed the whole
+            // settings sheet a moment after it appeared (the nested presentation was torn down when the form
+            // refreshed under it); the settings here already sit in a navigation stack, so a link is the
+            // natural, stable way in.
+            NavigationLink {
+                VoicePickerView()
+            } label: {
+                LabeledContent("Spoken replies use") {
+                    Text(chosenVoiceName)
+                }
+            }
+            #endif
             MiSpeaksRow()
         } header: {
             Text("Voice")
         }
+        #if os(macOS)
         .sheet(isPresented: $choosingVoice) {
             VoicePickerView()
                 .frame(minWidth: 460, minHeight: 520)
@@ -68,6 +83,7 @@ struct MediaModelSettingsView: View {
                         .padding(12)
                 }
         }
+        #endif
 
         Section {
             Toggle("Mark generated pictures", isOn: $watermarkEnabled)
