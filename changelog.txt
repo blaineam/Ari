@@ -1,6 +1,12 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Lock Screen control: the "Look at Something" button could do nothing when
+  pressed. It now asks Ari to come forward and then opens the camera, so you
+  can point it at something and ask.
+
 7.1.1
 --------------------
 * Optimized for iPhone Duo. Open or folded, Ari fits the screen: chat, the
