@@ -41,16 +41,8 @@ struct LookAtSomethingControl: ControlWidget {
     }
 }
 
-/// What the button runs. A control handed a bare `OpenURLIntent` does nothing from the Lock Screen on a
-/// custom scheme: the system has no intent of Ari's to launch the app for. Wrapping it in an intent that
-/// asks for the app to come forward (`openAppWhenRun`) and then returns the URL to open gives it one.
-/// Still no code shared with the app: the URL is the whole message.
-struct OpenLookIntent: AppIntent {
-    static let title: LocalizedStringResource = "Look at Something"
-    static let description = IntentDescription("Opens Ari's camera so you can ask about whatever is in front of it.")
-    static let openAppWhenRun: Bool = true
-
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(URL(string: "ari://look")!))
-    }
+/// The extension never performs the intent (the app does, once `openAppWhenRun` has brought it forward), so
+/// its half of the bridge is empty.
+enum LookLaunchBridge {
+    @MainActor static func perform() {}
 }

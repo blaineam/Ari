@@ -1226,6 +1226,11 @@ enum LiveLookLaunch {
     }
 }
 
+/// The app's half of `OpenLookIntent` (shared with the Lock Screen control, see LookControlIntent.swift).
+enum LookLaunchBridge {
+    @MainActor static func perform() { LiveLookLaunch.request() }
+}
+
 struct LookAtSomething: AppIntent {
     static let title: LocalizedStringResource = "Look at Something"
     static let description = IntentDescription(

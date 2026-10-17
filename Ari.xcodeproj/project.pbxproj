@@ -412,6 +412,8 @@
 		CC00000100000009CLAUDE9 /* ClaudeAgentSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */; };
 		CC0000010000000BSTALL2 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
+		CT00000000000000000022 /* LookControlIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000021 /* LookControlIntent.swift */; };
+		CT00000000000000000023 /* LookControlIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000021 /* LookControlIntent.swift */; };
 		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
 		CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CT00000000000000000003 /* AriControls.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
@@ -742,6 +744,7 @@
 		CC00000100000004CLAUDE4 /* ClaudeAgentClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentClient.swift; sourceTree = "<group>"; };
 		CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentSettingsView.swift; sourceTree = "<group>"; };
 		CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainThreadStallDetector.swift; sourceTree = "<group>"; };
+		CT00000000000000000021 /* LookControlIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookControlIntent.swift; sourceTree = "<group>"; };
 		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
 		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1213,6 +1216,7 @@
 			isa = PBXGroup;
 			children = (
 				CT00000000000000000001 /* AriControls.swift */,
+				CT00000000000000000021 /* LookControlIntent.swift */,
 				CT00000000000000000002 /* Info.plist */,
 			);
 			path = AriControls;
@@ -1633,6 +1637,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CT00000000000000000023 /* LookControlIntent.swift in Sources */,
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */,
 				WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */,
@@ -1993,6 +1998,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CT00000000000000000011 /* AriControls.swift in Sources */,
+				CT00000000000000000022 /* LookControlIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
