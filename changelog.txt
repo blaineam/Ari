@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.1.2
 --------------------
 * Lock Screen control: the "Look at Something" button could do nothing when
   pressed. It now asks Ari to come forward and then opens the camera, so you

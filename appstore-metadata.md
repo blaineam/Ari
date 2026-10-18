@@ -50,14 +50,9 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Optimized for iPhone Duo. Open or folded, Ari fits the screen: chat, the photo and film studios, the live camera and the sidebar use the wide display when it is unfolded.
-
 Fixed:
-• Attached text files saved as Latin-1 now read correctly.
-• Grok and OpenAI-compatible replies no longer break at line endings, and Gemini replies keep accented and non-Latin characters.
-• A prompt template saved in Settings now shapes the model's replies, and short answers like "No" or "OK" are no longer replaced.
-• Asking for a picture while an image-only model is selected makes the picture instead of answering in words.
-• Removing a custom endpoint also clears the model selection that pointed at it.
+• The Lock Screen "Look at Something" button now opens Ari's camera, so you can point it at something and ask. It used to only vibrate.
+• Settings › Voice no longer closes the whole Settings sheet a moment after it opens on iPhone.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
