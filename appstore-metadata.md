@@ -54,6 +54,9 @@ Fixed:
 • The Lock Screen "Look at Something" button now opens Ari's camera, so you can point it at something and ask. It used to only vibrate.
 • Settings › Voice no longer closes the whole Settings sheet a moment after it opens on iPhone.
 
+## whats_new_macos
+Reliability improvements and bug fixes.
+
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 
