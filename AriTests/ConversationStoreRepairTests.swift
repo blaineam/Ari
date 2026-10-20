@@ -178,6 +178,15 @@ final class ConversationStoreRepairTests: XCTestCase {
                       "a store whose index has not arrived is still a store — not a fresh install")
     }
 
+    func testWaitingForAFileInTheCloudStopsAtTheBudget() throws {
+        let file = directory.appendingPathComponent("\(UUID().uuidString).json")
+        try Data().write(to: ConversationStoreRepair.placeholder(for: file))
+        XCTAssertFalse(ConversationStoreRepair.waitForDownload(file, timeout: 0))
+
+        try Data("{}".utf8).write(to: file)
+        XCTAssertTrue(ConversationStoreRepair.waitForDownload(file, timeout: 0))
+    }
+
     func testAnEmptyFolderIsNotAPerFileStore() throws {
         XCTAssertFalse(ConversationStoreRepair.hasPerFileStore(directory))
         XCTAssertTrue(ConversationStoreRepair.mayWriteIndex(at: directory.appendingPathComponent("index.json")))

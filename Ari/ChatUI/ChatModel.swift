@@ -893,8 +893,17 @@ class ChatModel: ObservableObject {
         var regular: [Conversation] = []
         var private_: [Conversation] = []
 
+        // iOS keeps iCloud files it has not downloaded as ".<name>.icloud"
+        // placeholders, so fileExists is false for them (macOS materializes
+        // them eagerly). Wait for each one, within one shared budget, rather
+        // than dropping every conversation that has not arrived yet.
+        let downloadDeadline = Date().addingTimeInterval(30)
+        ConversationStoreRepair.requestDownloads(in: convosDir)
+
         for entry in index {
             let fileURL = conversationFileURLSync(id: entry.id, isPrivate: entry.isPrivate)
+            _ = ConversationStoreRepair.waitForDownload(
+                fileURL, timeout: max(0, downloadDeadline.timeIntervalSinceNow))
             guard FileManager.default.fileExists(atPath: fileURL.path),
                   let fileData = try? Data(contentsOf: fileURL) else {
                 print("⚠️ [PerFile] Conversation \(entry.id) in index but file missing/corrupt")
