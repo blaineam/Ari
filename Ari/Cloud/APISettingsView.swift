@@ -3067,7 +3067,7 @@ struct AppleIntelligenceStatusRow: View {
             // description. Hardcoding either one would misinform half the users.
             if let support = backend?.imageSupport {
                 Text(support == .native
-                     ? "Image attachments: fully supported. Attached images are sent to the on-device model directly — it sees the image itself, and nothing leaves your device."
+                     ? String(localized: "Image attachments: fully supported. Attached images are sent to the on-device model directly — it sees the image itself, and nothing leaves your device.")
                      : (support.userExplanation ?? ""))
                     .font(.caption)
                     .foregroundColor(.secondary)

@@ -93957,6 +93957,59 @@
           }
         }
       }
+    },
+    "Image attachments: fully supported. Attached images are sent to the on-device model directly — it sees the image itself, and nothing leaves your device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildanhänge: vollständig unterstützt. Angehängte Bilder werden direkt an das geräteinterne Modell gesendet – es sieht das Bild selbst, und nichts verlässt dein Gerät."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images jointes : prises en charge. Les images jointes sont envoyées directement au modèle sur l’appareil – il voit l’image elle-même, et rien ne quitte votre appareil."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes adjuntas: totalmente compatibles. Las imágenes adjuntas se envían directamente al modelo del dispositivo: ve la propia imagen y nada sale de tu dispositivo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini allegate: pienamente supportate. Le immagini allegate vengono inviate direttamente al modello sul dispositivo: vede l’immagine stessa e nulla lascia il tuo dispositivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens anexadas: totalmente compatíveis. As imagens anexadas são enviadas diretamente ao modelo no dispositivo: ele vê a própria imagem e nada sai do seu dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像の添付：完全にサポートされています。添付した画像はデバイス上のモデルに直接送信され、モデルは画像そのものを認識します。データがデバイスの外に出ることはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 첨부: 완전히 지원됩니다. 첨부한 이미지는 기기 내 모델로 직접 전송되어 모델이 이미지를 직접 인식하며, 어떤 데이터도 기기 밖으로 나가지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片附件：完全支持。附加的图片会直接发送到设备上的模型，模型可直接看到图片本身，任何内容都不会离开你的设备。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
