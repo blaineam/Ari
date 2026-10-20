@@ -545,9 +545,6 @@ for L in "${LOCALES[@]}"; do
   for S in "${SCENES[@]}"; do
     OUTFILE=$(out_for "$L" "$S")
     precheck_display
-    if [[ "$CAP_VM" == "1" && "$S" == "api-settings" ]]; then
-      info "⚠ VM: this scene shows 'Apple Intelligence is not supported on this device' (the guest has none) — re-take it with CAP_VM=0 until screenshot mode hides that row"
-    fi
     launch_scene "$L" "$S" ${LARGS[@]+"${LARGS[@]}"}
     wait_window "$L" "$S"
     settle "$L" "$S"

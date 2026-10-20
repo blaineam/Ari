@@ -76,6 +76,9 @@ final class FoundationModelBackend: ChatModelBackend {
 
     var availability: ChatBackendAvailability {
         if let availabilityOverride { return availabilityOverride }
+        // Screenshot mode: present Apple Intelligence as ready (App Store frames must not show the capture
+        // machine's hardware limits, e.g. a virtual Mac with no Apple Intelligence). Never active outside -AriScreenshotMode.
+        if AriScreenshotMode.isActive { return .available }
         return Self.map(model.availability)
     }
 
