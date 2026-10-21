@@ -60,8 +60,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/blaineam/KeyStone",
       "state": {
-        "revision": "0dfc8ee80945a065927dcfa664c210d629a80304",
-        "version": "2.8.1"
+        "revision": "05cb8f563d166d5eb6f80841e62b489f9713e077",
+        "version": "2.8.2"
       }
     },
     {
