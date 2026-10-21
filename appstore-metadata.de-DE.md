@@ -53,8 +53,10 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 
 ## whats_new
 Behoben:
-• Der Button „Etwas ansehen“ auf dem Sperrbildschirm öffnet jetzt die Kamera von Ari, sodass du sie auf etwas richten und fragen kannst. Zuvor hat er nur vibriert.
-• Einstellungen › Stimme schließt auf dem iPhone nicht mehr kurz nach dem Öffnen das gesamte Einstellungsblatt.
+• In iCloud gespeicherte Unterhaltungen fehlen auf dem iPhone nicht mehr, solange ihre Dateien noch geladen werden – Ari wartet jetzt auf jede einzelne.
+• Angehängte Fotos werden auf hochauflösenden Displays nicht mehr größer als das Original an KI-Dienste gesendet, und kleine Bilder werden nicht mehr vergrößert.
+• Kurzbefehle lesen Textdateien im Latin-1-Format jetzt korrekt, statt unzusammenhängende Zeichen anzuzeigen.
+• Von Ari erzeugte Bilder behalten den Namen des Modells, das sie erstellt hat, damit die Galerie ihn anzeigen kann.
 
 ## whats_new_macos
 Verbesserte Zuverlässigkeit und Fehlerbehebungen.

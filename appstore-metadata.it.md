@@ -53,8 +53,10 @@ Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno stu
 
 ## whats_new
 Correzioni:
-• Il pulsante «Guarda qualcosa» nella schermata di blocco ora apre la fotocamera di Ari, così puoi inquadrare qualcosa e fare una domanda. Prima si limitava a vibrare.
-• Impostazioni › Voce non chiude più l'intera schermata Impostazioni pochi istanti dopo l'apertura su iPhone.
+• Le conversazioni salvate in iCloud non scompaiono più su iPhone mentre i loro file sono ancora in download; Ari ora attende ciascuno di essi.
+• Le foto allegate non vengono più inviate ai servizi di IA con dimensioni maggiori dell’originale sugli schermi ad alta risoluzione, e le immagini piccole non vengono più ingrandite.
+• Comandi Rapidi ora legge correttamente i file di testo Latin-1 invece di mostrare caratteri senza senso.
+• Le immagini generate da Ari mantengono il nome del modello che le ha create, così la galleria può mostrarlo.
 
 ## whats_new_macos
 Miglioramenti all'affidabilità e correzioni di bug.

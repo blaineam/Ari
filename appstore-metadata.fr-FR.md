@@ -53,8 +53,10 @@ Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Av
 
 ## whats_new
 Corrections :
-• Le bouton « Regarder quelque chose » de l'écran verrouillé ouvre désormais la caméra d'Ari : il suffit de la pointer vers un objet pour poser votre question. Auparavant, il se contentait de vibrer.
-• Réglages › Voix ne ferme plus toute la feuille des réglages quelques instants après son ouverture sur iPhone.
+• Les conversations stockées dans iCloud ne disparaissent plus sur iPhone tant que leurs fichiers sont en cours de téléchargement ; Ari attend désormais chacun d’eux.
+• Les photos jointes ne sont plus envoyées aux services d’IA plus grandes que l’original sur les écrans haute résolution, et les petites images ne sont plus agrandies.
+• Raccourcis lit désormais correctement les fichiers texte Latin-1 au lieu d’afficher des caractères sans rapport.
+• Les images générées par Ari conservent le nom du modèle qui les a créées, afin que la galerie puisse l’afficher.
 
 ## whats_new_macos
 Améliorations de la fiabilité et corrections de bugs.

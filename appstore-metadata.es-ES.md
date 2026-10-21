@@ -53,8 +53,10 @@ Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio
 
 ## whats_new
 Correcciones:
-• El botón «Mirar algo» de la pantalla de bloqueo ahora abre la cámara de Ari, para que puedas apuntar a algo y preguntar. Antes solo vibraba.
-• Ajustes › Voz ya no cierra toda la hoja de Ajustes un instante después de abrirse en el iPhone.
+• Las conversaciones guardadas en iCloud ya no desaparecen en el iPhone mientras sus archivos aún se descargan; Ari ahora espera a cada uno.
+• Las fotos que adjuntas ya no se envían a los servicios de IA más grandes que el original en pantallas de alta resolución, y las imágenes pequeñas ya no se amplían.
+• Atajos ahora lee correctamente los archivos de texto Latin-1 en lugar de mostrar caracteres sin relación.
+• Las imágenes que genera Ari conservan el nombre del modelo que las creó, para que la galería pueda mostrarlo.
 
 ## whats_new_macos
 Mejoras de fiabilidad y corrección de errores.

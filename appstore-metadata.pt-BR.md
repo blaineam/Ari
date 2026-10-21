@@ -53,8 +53,10 @@ Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com
 
 ## whats_new
 Correções:
-• O botão "Olhar para Algo" da Tela Bloqueada agora abre a câmera do Ari, para você apontar para algo e perguntar. Antes, ele só vibrava.
-• Ajustes › Voz não fecha mais toda a folha de Ajustes um instante depois de abrir no iPhone.
+• As conversas guardadas no iCloud não somem mais no iPhone enquanto seus arquivos ainda estão sendo baixados; o Ari agora espera cada um deles.
+• As fotos anexadas não são mais enviadas aos serviços de IA maiores que o original em telas de alta resolução, e as imagens pequenas não são mais ampliadas.
+• Os Atalhos agora leem corretamente arquivos de texto Latin-1, em vez de mostrar caracteres sem relação.
+• As imagens geradas pelo Ari mantêm o nome do modelo que as criou, para que a galeria possa exibi-lo.
 
 ## whats_new_macos
 Melhorias de confiabilidade e correções de bugs.

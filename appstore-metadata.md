@@ -51,8 +51,10 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 
 ## whats_new
 Fixed:
-• The Lock Screen "Look at Something" button now opens Ari's camera, so you can point it at something and ask. It used to only vibrate.
-• Settings › Voice no longer closes the whole Settings sheet a moment after it opens on iPhone.
+• Conversations kept in iCloud no longer go missing on iPhone while their files are still downloading; Ari now waits for each one.
+• Photos you attach are no longer sent to AI services larger than the original on high-resolution screens, and small pictures are no longer enlarged.
+• Shortcuts now read Latin-1 text files correctly instead of showing unrelated characters.
+• Images Ari generates keep the name of the model that made them, so the gallery can show it.
 
 ## whats_new_macos
 Reliability improvements and bug fixes.
