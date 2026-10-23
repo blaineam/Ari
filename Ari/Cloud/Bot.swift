@@ -235,7 +235,7 @@ class Bot: LLM {
     // CLI aliases, not API ids — the CLI resolves them against whatever the
     // subscription currently entitles. See CloudModelClient.claudeAgentModels.
     @AppStorage("SelectedClaudeAgentModel") private var appStorageSelectedClaudeAgentModel: String = "sonnet"
-    @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-3.5-flash"
+    @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = ModelSelectionHelper.geminiDefaultChatModel
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
     @AppStorage(CustomEndpointSettings.selectedModelKey) private var appStorageSelectedCustomEndpointModel: String = ""
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
@@ -413,29 +413,38 @@ class Bot: LLM {
 
     // Migrate old Gemini model names to new valid ones
     private func migrateGeminiModelName() {
+        let chat = ModelSelectionHelper.geminiDefaultChatModel
         let oldToNewMapping: [String: String] = [
             "gemini-3-pro-preview": "gemini-3.1-pro-preview",
             "gemini-3-pro": "gemini-3.1-pro-preview",
-            "gemini-3-flash": "gemini-3.5-flash",
-            "gemini-3-flash-preview": "gemini-3.5-flash",
+            "gemini-3-flash": chat,
+            "gemini-3-flash-preview": chat,
             "gemini-3-nano": "gemini-3.1-flash-lite",
-            "gemini-2.0-flash-exp": "gemini-3.5-flash",
+            "gemini-2.0-flash-exp": chat,
             "gemini-1.5-pro": "gemini-3.1-pro-preview",
             "gemini-1.5-pro-latest": "gemini-3.1-pro-preview",
-            "gemini-1.5-flash": "gemini-3.5-flash",
-            "gemini-1.5-flash-latest": "gemini-3.5-flash",
+            "gemini-1.5-flash": chat,
+            "gemini-1.5-flash-latest": chat,
             "gemini-1.5-flash-8b": "gemini-3.1-flash-lite",
             // Gemini 2.5 line is deprecated (API shutdown 2026-10-16)
             "gemini-2.5-pro": "gemini-3.1-pro-preview",
-            "gemini-2.5-flash": "gemini-3.5-flash",
+            "gemini-2.5-flash": chat,
             "gemini-2.5-flash-lite": "gemini-3.1-flash-lite",
             "gemini-2.5-flash-image": "gemini-3.1-flash-image",
+            // 3.5 Flash and 3.7 Flash are no longer selectable: Google routes
+            // them to 3.6 Flash and 3.8 Flash at the same price (2026-10-22).
+            "gemini-3.5-flash": "gemini-3.6-flash",
+            "gemini-3.7-flash": "gemini-3.8-flash",
             // Image line went GA (Imagen 4 shuts down 2026-08-17)
             "gemini-3-pro-image-preview": "gemini-3-pro-image",
             "imagen-4": "gemini-3.1-flash-image",
             "imagen-3.0-generate-001": "gemini-3.1-flash-image",
             "imagen-3.0-fast-generate-001": "gemini-3.1-flash-image",
-            "veo-3.1": "veo-3.1-generate-preview"
+            // Veo 3.1 previews were shut down 2026-10-22; Omni Flash replaces them
+            "veo-3.1": ModelSelectionHelper.geminiDefaultVideoModel,
+            "veo-3.1-generate-preview": ModelSelectionHelper.geminiDefaultVideoModel,
+            "veo-3.1-fast-generate-preview": ModelSelectionHelper.geminiDefaultVideoModel,
+            "veo-3.1-lite-generate-preview": ModelSelectionHelper.geminiDefaultVideoModel
         ]
 
         // Migrate instance model
@@ -699,7 +708,7 @@ class Bot: LLM {
                     }
                     apiKey = key
                     var modelToUse = autoSelectGemini ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .gemini) : selectedGeminiModel
-                    if modelToUse.contains("-image") || modelToUse.hasPrefix("imagen-") || modelToUse.hasPrefix("veo-") { modelToUse = "gemini-3.5-flash" }
+                    if ModelSelectionHelper.isGeminiMediaModel(modelToUse) { modelToUse = ModelSelectionHelper.geminiDefaultChatModel }
                     lastUsedProvider = .gemini
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
@@ -1013,7 +1022,7 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let geminiChatModel = (selectedGeminiModel.contains("-image") || selectedGeminiModel.hasPrefix("imagen-") || selectedGeminiModel.hasPrefix("veo-")) ? "gemini-3.5-flash" : selectedGeminiModel
+                    let geminiChatModel = ModelSelectionHelper.isGeminiMediaModel(selectedGeminiModel) ? ModelSelectionHelper.geminiDefaultChatModel : selectedGeminiModel
                     lastUsedProvider = .gemini
                     lastUsedModel = geminiChatModel
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
@@ -1328,7 +1337,7 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let geminiChatModel = (selectedGeminiModel.contains("-image") || selectedGeminiModel.hasPrefix("imagen-") || selectedGeminiModel.hasPrefix("veo-")) ? "gemini-3.5-flash" : selectedGeminiModel
+                    let geminiChatModel = ModelSelectionHelper.isGeminiMediaModel(selectedGeminiModel) ? ModelSelectionHelper.geminiDefaultChatModel : selectedGeminiModel
                     lastUsedProvider = .gemini
                     lastUsedModel = geminiChatModel
 

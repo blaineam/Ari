@@ -1,6 +1,32 @@
 Ari Changelog
 =============
 
+7.1.4
+--------------------
+* Cloud model catalog refreshed against each provider's current lineup.
+  New: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5
+  and Haiku 5.5; Grok 4.7 and Grok Imagine Video 1.5 Lite; Gemini 4 Argon,
+  Nano Banana 2.1 and Gemini Omni Flash for video. Auto-select moves to the
+  current flagships. Your own stored model choice is left alone.
+
+* Gemini video generation uses Gemini Omni Flash. Google shut down the Veo
+  3.1 previews on October 22, 2026; a saved Veo choice moves to Omni on
+  launch. Omni picks the clip length itself, so the duration setting only
+  applies to Veo-style models.
+
+* Retired entries are gone from the pickers: Claude Sonnet 4.5 (retires
+  November 30), GPT-5.1 and GPT-5.4 Nano (successors are cheaper), Grok
+  Imagine Image (Quality) (served by Imagine Image 2.0 from November 2),
+  and Gemini 3.5 and 3.7 Flash, which Google already routes to 3.6 and
+  3.8 Flash at the same price. Saved choices keep working.
+
+* Fixed: GPT-6 models were sent a temperature they reject, and images
+  attached to a GPT-6 conversation were dropped. GPT-5.5 Pro now goes to
+  the Responses API like the other Pro models. Claude Haiku 5.5 and later
+  models are never sent a temperature.
+
+* Code Session cost estimates match each provider's current price list.
+
 7.1.3
 --------------------
 * Conversations kept in iCloud no longer go missing on iPhone while their

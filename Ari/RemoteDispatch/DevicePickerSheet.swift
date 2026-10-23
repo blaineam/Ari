@@ -186,7 +186,7 @@ struct DevicePickerSheet: View {
         let model = effectiveModelID
         if provider == .openai && ["sora-2", "sora-2-pro"].contains(model) { return "sora" }
         if provider == .grok && model.hasPrefix("grok-imagine-video") { return "grok" }
-        if provider == .gemini && model.starts(with: "veo-") { return "veo" }
+        if provider == .gemini && ModelSelectionHelper.isGeminiVideoModel(model) { return "veo" }
         return nil
     }
 
@@ -201,7 +201,7 @@ struct DevicePickerSheet: View {
         // Grok image models
         if provider == .grok && model.hasPrefix("grok-imagine-image") { return true }
         // Gemini image models
-        if provider == .gemini && (model.contains("image") || model.hasPrefix("imagen-")) { return true }
+        if provider == .gemini && ModelSelectionHelper.isGeminiImageModel(model) { return true }
         return false
     }
 

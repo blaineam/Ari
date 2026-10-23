@@ -141,7 +141,7 @@ enum PhotoModelCatalog {
                 .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .grok)) }
         case .gemini:
             return ModelSelectionHelper.geminiModels
-                .filter { $0.contains("-image") }
+                .filter { ModelSelectionHelper.isGeminiImageModel($0) }
                 .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .gemini)) }
         case .followsChat:
             return []

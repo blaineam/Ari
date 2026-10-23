@@ -1158,7 +1158,7 @@ Attached documents:
                 .font(.headline)
                 .padding(.top, 8)
 
-            Text("Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini, and local models with multimodal support (e.g., Qwen 3.5 with mmproj).")
+            Text("Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4, and local models with multimodal support (e.g., Qwen 3.5 with mmproj).")
                 .font(.body)
 
             Divider()

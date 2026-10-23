@@ -287,10 +287,11 @@ final class ProviderStreamingWireTests: XCTestCase {
 
     func testTemperatureGateCoversEveryFamilyThatRejectsIt() {
         for model in ["claude-opus-4-6-thinking", "claude-opus-4-8", "claude-sonnet-4-7", "claude-sonnet-4-8",
-                      "claude-sonnet-5", "Claude-Fable-5-1", "claude-mythos-5", "claude-opus-5"] {
+                      "claude-sonnet-5", "Claude-Fable-5-1", "claude-mythos-5", "claude-opus-5",
+                      "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-6"] {
             XCTAssertTrue(CloudModelClient.anthropicModelRejectsTemperature(model), model)
         }
-        for model in ["claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-5-20251101", ""] {
+        for model in ["claude-sonnet-4-6", "claude-haiku-4-5-20251001", "claude-opus-4-5-20251101", "claude-3-5-haiku-latest", ""] {
             XCTAssertFalse(CloudModelClient.anthropicModelRejectsTemperature(model), model)
         }
     }

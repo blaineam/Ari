@@ -35,7 +35,7 @@ Neu in Ari 7: Ari erschafft Bilder und Filme – und repariert alte. Filme sind 
 
 Richte die Kamera auf etwas und frag danach: „Look at Something“ schickt das Bild an dein Modell – lokal, selbst gehostet oder Cloud –, setzt die Antwort darunter und liest sie auf Wunsch vor. Sprich los: Ari hört zu, antwortet und hört wieder zu. Du findest sie neben dem Mikrofon – und auf Sperrbildschirm, Kontrollzentrum, Action Button oder Siri.
 
-Cloud-Anbieter mit eigenen Schlüsseln: OpenAI (GPT-5-Familie und GPT Image), xAI Grok (4.5 plus Grok Imagine), Anthropic Claude, Google Gemini (plus Imagen und Veo) und AWS Bedrock. Bildfähige Modelle akzeptieren Fotos, außerdem Text- und Quelldateien. Bei Cloud-Nutzung gilt die Richtlinie des Anbieters.
+Cloud-Anbieter mit eigenen Schlüsseln: OpenAI (GPT-6- und GPT-5-Familie plus GPT Image), xAI Grok (4.7 plus Grok Imagine), Anthropic Claude, Google Gemini (plus Nano Banana und Omni-Video) und AWS Bedrock. Bildfähige Modelle akzeptieren Fotos, außerdem Text- und Quelldateien. Bei Cloud-Nutzung gilt die Richtlinie des Anbieters.
 
 Auf dem Mac öffnest du eine Code Session für einen Projektordner mit Grok und agentischen Tools – Lesen, Bearbeiten, Suchen, git, Shell, Browser, Web, MCP – ganz wie ein Terminal-Agent.
 

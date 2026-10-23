@@ -35,7 +35,7 @@ Novedades de Ari 7: crea imágenes y películas, y repara las que ya tienes. Pel
 
 Apunta con la cámara y pregunta: «Mirar algo» envía la imagen al modelo que elijas —local, propio o en la nube—, escribe la respuesta bajo la foto y, si quieres, te la lee. Háblale: te escucha, responde y vuelve a escuchar. Está junto al micrófono, y en la pantalla bloqueada, el centro de control, el botón de acción o Siri.
 
-Proveedores en la nube con tus propias claves: OpenAI (familia GPT-5 y GPT Image), xAI Grok (4.5 y Grok Imagine), Anthropic Claude, Google Gemini (con Imagen y Veo) y AWS Bedrock. Los modelos con visión admiten fotos; importa texto y archivos de código. En la nube rige la política de privacidad de cada proveedor.
+Proveedores en la nube con tus propias claves: OpenAI (familias GPT-6 y GPT-5 más GPT Image), xAI Grok (4.7 y Grok Imagine), Anthropic Claude, Google Gemini (con Nano Banana y vídeo Omni) y AWS Bedrock. Los modelos con visión admiten fotos; importa texto y archivos de código. En la nube rige la política de privacidad de cada proveedor.
 
 En el Mac, abre una Code Session sobre una carpeta de proyecto con Grok y sus herramientas de agente: lectura, edición, búsqueda, git, shell, navegador, web y MCP. El agente gráfico de Ari iguala a uno de terminal.
 

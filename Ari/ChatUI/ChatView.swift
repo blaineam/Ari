@@ -1081,7 +1081,7 @@ struct ChatView: View {
     // CLI aliases rather than API ids — see CloudModelClient.claudeAgentModels.
     @AppStorage("SelectedClaudeAgentModel") private var selectedClaudeAgentModel = "sonnet"
     @AppStorage("AutoSelectClaudeAgent") private var autoSelectClaudeAgent = false
-    @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-3.5-flash"
+    @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = ModelSelectionHelper.geminiDefaultChatModel
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
     @AppStorage(CustomEndpointSettings.selectedModelKey) private var selectedCustomEndpointModel = ""
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
@@ -2278,7 +2278,7 @@ struct ChatView: View {
                         if p == .drawThings { return true }
                         if p == .grok && m.hasPrefix("grok-imagine-") { return true }
                         if p == .openai && m.hasPrefix("gpt-image-") { return true }
-                        if p == .gemini && (m.contains("-image") || m.hasPrefix("imagen-") || m.hasPrefix("veo-")) { return true }
+                        if p == .gemini && ModelSelectionHelper.isGeminiMediaModel(m) { return true }
                         return false
                     }(),
                     onConfirm: { asImageGeneration in
@@ -2775,7 +2775,7 @@ struct ChatView: View {
                 Label("Support & Feedback", systemImage: "lifepreserver")
             }
 
-            // Video generation settings (for Veo)
+            // Video generation settings (Gemini Omni Flash; Veo before it)
             if useSelectedModel && selectedCloudProvider == .gemini &&
                !(KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) ?? "").isEmpty {
                 Menu {
@@ -2790,13 +2790,18 @@ struct ChatView: View {
                         Text("4K").tag("4k")
                     }
 
-                    Picker("Duration", selection: $veoDuration) {
-                        Text("4 seconds").tag(4)
-                        Text("6 seconds").tag(6)
-                        Text("8 seconds").tag(8)
+                    // Omni Flash picks the clip length from the prompt and has
+                    // no duration parameter, so the picker only applies to the
+                    // legacy Veo-style models.
+                    if !selectedGeminiModel.hasPrefix("gemini-omni") {
+                        Picker("Duration", selection: $veoDuration) {
+                            Text("4 seconds").tag(4)
+                            Text("6 seconds").tag(6)
+                            Text("8 seconds").tag(8)
+                        }
                     }
                 } label: {
-                    Label("Veo Video Settings", systemImage: "film")
+                    Label("Gemini Video Settings", systemImage: "film")
                 }
             }
 
@@ -8401,7 +8406,7 @@ struct ChatView: View {
                 // Use haiku for fast, cheap title generation
                 titleResponse = try await conversationBot.selectedModelClient.makeAnthropicRequest(
                     prompt: titlePrompt,
-                    model: model.contains("haiku") ? model : "claude-haiku-4-5",
+                    model: model.contains("haiku") ? model : "claude-haiku-5-5",
                     apiKey: key,
                     history: []
                 )
@@ -8409,7 +8414,7 @@ struct ChatView: View {
                 guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeOpenAIRequest(
                     prompt: titlePrompt,
-                    model: model.contains("mini") ? model : "gpt-5.4-mini",
+                    model: (model.contains("mini") || model.contains("luna")) ? model : "gpt-6-luna",
                     apiKey: key,
                     history: []
                 )
@@ -12301,10 +12306,10 @@ struct ChatView: View {
 
             // Choose provider based on request type and available API keys
             if isVideoRequest {
-                // Video generation - prefer Gemini Veo, then Grok, then OpenAI Sora
+                // Video generation - prefer Gemini Omni Flash, then Grok, then OpenAI Sora
                 if let geminiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !geminiKey.isEmpty {
                     pendingCloudProvider = .gemini
-                    pendingCloudModel = "veo-3.1-generate-preview"
+                    pendingCloudModel = ModelSelectionHelper.geminiDefaultVideoModel
                 } else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                     pendingCloudProvider = .grok
                     pendingCloudModel = "grok-imagine-video"
@@ -13517,8 +13522,8 @@ struct ChatView: View {
             return
         }
 
-        // Check if this is Gemini Veo video generation
-        if conversationProvider == .gemini && conversationModel.starts(with: "veo-") {
+        // Check if this is Gemini video generation (Omni Flash, or a legacy Veo id)
+        if conversationProvider == .gemini && ModelSelectionHelper.isGeminiVideoModel(conversationModel) {
             await handleGeminiVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed, veoModel: conversationModel)
             return
         }
@@ -16754,7 +16759,7 @@ enum ChatSendPolicy {
                 return .modelBased
             }
         } else if conversationProvider == .gemini {
-            if conversationModel.contains("-image") || conversationModel.hasPrefix("imagen-") {
+            if ModelSelectionHelper.isGeminiImageModel(conversationModel) {
                 return .modelBased
             }
         }
@@ -16798,9 +16803,9 @@ enum ChatSendPolicy {
             }
         }
 
-        // Check for Gemini Veo video models
+        // Check for Gemini video models (Omni Flash, or a legacy Veo id)
         if conversationProvider == .gemini {
-            if conversationModel.starts(with: "veo-") {
+            if ModelSelectionHelper.isGeminiVideoModel(conversationModel) {
                 return true
             }
         }

@@ -351,7 +351,7 @@ extension CloudModelClient {
         systemPrompt: String = ""
     ) async throws -> String {
         // Pro reasoning models require the Responses API endpoint
-        if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
+        if Self.openAIModelUsesResponsesAPI(model) {
             return try await makeOpenAIResponsesAPIRequest(
                 prompt: prompt,
                 model: model,
@@ -386,8 +386,7 @@ extension CloudModelClient {
         // Add current prompt with optional images
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
-        if !imagesToProcess.isEmpty &&
-           (model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")) {
+        if !imagesToProcess.isEmpty && Self.openAIModelAcceptsImages(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -406,13 +405,7 @@ extension CloudModelClient {
             "messages": messages
         ]
 
-        if model.hasPrefix("gpt-5") {
-            // GPT-5 family models only support temperature=1
-            requestBody["temperature"] = 1.0
-        } else {
-            // Other models support custom temperature
-            requestBody["temperature"] = 0.7
-        }
+        Self.applyOpenAISampling(to: &requestBody, model: model)
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await PinnedSession.shared.data(for: request)
@@ -464,7 +457,7 @@ extension CloudModelClient {
         tools: [[String: Any]] = []
     ) async throws -> String {
         // Pro reasoning models require the Responses API endpoint (streaming version)
-        if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
+        if Self.openAIModelUsesResponsesAPI(model) {
             return try await makeOpenAIResponsesAPIRequestStreaming(
                 prompt: prompt,
                 model: model,
@@ -493,7 +486,7 @@ extension CloudModelClient {
             ["role": "system", "content": systemContent]
         ]
 
-        let visionCapableForHistory = model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")
+        let visionCapableForHistory = Self.openAIModelAcceptsImages(model)
         let historyTurns = CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt, tools: tools)
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(historyTurns) {
             let role = chat.role == .user ? "user" : "assistant"
@@ -539,13 +532,7 @@ extension CloudModelClient {
             "stream_options": ["include_usage": true]
         ]
 
-        if model.hasPrefix("gpt-5") {
-            // GPT-5 family models only support temperature=1
-            requestBody["temperature"] = 1.0
-        } else {
-            // Other models support custom temperature
-            requestBody["temperature"] = 0.7
-        }
+        Self.applyOpenAISampling(to: &requestBody, model: model)
 
         if !tools.isEmpty {
             requestBody["tools"] = tools
@@ -919,31 +906,53 @@ extension CloudModelClient {
     }
 }
 
+// MARK: - OpenAI model gates
+extension CloudModelClient {
+    /// Pro reasoning tiers (gpt-5.2-pro, gpt-5.4-pro, gpt-5.5-pro, …) are
+    /// served only by the Responses API; Chat Completions rejects them.
+    static func openAIModelUsesResponsesAPI(_ model: String) -> Bool {
+        model.hasSuffix("-pro")
+    }
+
+    /// Every current OpenAI chat model (GPT-5.x and GPT-6.x) and the image
+    /// models accept image_url content. Prefix based so the next release in
+    /// either family is covered without a list edit.
+    static func openAIModelAcceptsImages(_ model: String) -> Bool {
+        model.hasPrefix("gpt-5") || model.hasPrefix("gpt-6") || model.hasPrefix("gpt-image-")
+    }
+
+    /// GPT-6 models reject custom `temperature`/`top_p` outright (400), so
+    /// nothing is sent. The GPT-5 family accepts only the default of 1.
+    /// Anything older still takes a custom value.
+    static func applyOpenAISampling(to body: inout [String: Any], model: String) {
+        if model.hasPrefix("gpt-6") {
+            body.removeValue(forKey: "temperature")
+        } else if model.hasPrefix("gpt-5") {
+            body["temperature"] = 1.0
+        } else {
+            body["temperature"] = 0.7
+        }
+    }
+}
+
 // MARK: - Anthropic Client Extension
 extension CloudModelClient {
     /// Returns true for Anthropic models that reject the `temperature`
-    /// parameter outright (HTTP 400). Anthropic rolled this out for the
-    /// extended-thinking-capable lineup: Opus 4.6+, Opus 4.7+, Sonnet 4.7+.
-    /// Older models still accept `temperature`, so default to allowing it
-    /// and only suppress when the id prefix matches a known-deprecated tier.
+    /// parameter (HTTP 400). Since Claude 4.7 every model rejects a
+    /// non-default sampling value, and API version 2026-10-21 removes the
+    /// parameter for all models, so the gate is default-REJECT: only the
+    /// pre-4.7 ids that still accept `temperature` are listed. A new model
+    /// therefore needs no edit here.
     static func anthropicModelRejectsTemperature(_ model: String) -> Bool {
         let lower = model.lowercased()
-        // Opus 4.6 family (4-6, 4-6-thinking, 4-6-20251015, 4-6-1m, etc.)
-        if lower.hasPrefix("claude-opus-4-6") { return true }
-        // Opus 4.7+ — sampling params fully removed (400 if sent).
-        if lower.hasPrefix("claude-opus-4-7") { return true }
-        if lower.hasPrefix("claude-opus-4-8") { return true }
-        // Sonnet 4.7+ shares the deprecation; Sonnet 5 rejects non-default
-        // sampling params outright.
-        if lower.hasPrefix("claude-sonnet-4-7") { return true }
-        if lower.hasPrefix("claude-sonnet-4-8") { return true }
-        if lower.hasPrefix("claude-sonnet-5") { return true }
-        // Claude Fable 5 / Mythos 5: temperature/top_p/top_k removed.
-        if lower.hasPrefix("claude-fable") { return true }
-        if lower.hasPrefix("claude-mythos") { return true }
-        // Future "claude-opus-5*" — assume removed there too.
-        if lower.hasPrefix("claude-opus-5") { return true }
-        return false
+        guard lower.hasPrefix("claude-") else { return false }
+        let stillAccepts = [
+            "claude-3",
+            "claude-sonnet-4-0", "claude-sonnet-4-2", "claude-sonnet-4-5", "claude-sonnet-4-6",
+            "claude-opus-4-0", "claude-opus-4-1", "claude-opus-4-2", "claude-opus-4-5",
+            "claude-haiku-4-0", "claude-haiku-4-2", "claude-haiku-4-5"
+        ]
+        return !stillAccepts.contains { lower.hasPrefix($0) }
     }
 
     func makeAnthropicRequest(
@@ -3089,12 +3098,18 @@ extension CloudModelClient {
         
         switch provider {
         case .grok:
+            // Honour an Imagine image model the user picked; otherwise the
+            // cheap 1.0 model for generation and 2.0 for edits (the former
+            // "quality" edit model retires 2026-11-02 and is served by 2.0).
+            let selectedGrok = UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? ""
+            let pickedImageModel = (selectedGrok.hasPrefix("grok-imagine-image") && selectedGrok != "grok-imagine-image-quality")
+                ? selectedGrok : nil
             if !inputImageDataArray.isEmpty {
                 urlString = "https://api.x.ai/v1/images/edits"
-                model = "grok-imagine-image-quality"
+                model = pickedImageModel ?? "grok-imagine-image-2.0"
             } else {
                 urlString = "https://api.x.ai/v1/images/generations"
-                model = "grok-imagine-image"
+                model = pickedImageModel ?? "grok-imagine-image"
             }
         case .openai:
             // Use the selected OpenAI model for image generation
@@ -3111,11 +3126,11 @@ extension CloudModelClient {
                 urlString = "https://api.openai.com/v1/images/generations"
             }
         case .gemini:
-            // Use Gemini image generation models (GA line: gemini-3-pro-image,
-            // gemini-3.1-flash-image, gemini-3.1-flash-lite-image — all served
-            // via generateContent; Imagen's predict endpoint is retired)
+            // Use Gemini image generation models (GA line: gemini-nano-banana-2.1,
+            // gemini-3-pro-image, gemini-3.1-flash-image, gemini-3.1-flash-lite-image
+            // — all served via generateContent; Imagen's predict endpoint is retired)
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-3.1-flash-image"
-            if selectedModel.contains("-image") {
+            if ModelSelectionHelper.isGeminiImageModel(selectedModel) && !selectedModel.hasPrefix("imagen-") {
                 model = selectedModel
             } else {
                 model = "gemini-3.1-flash-image"
@@ -3864,9 +3879,106 @@ extension CloudModelClient {
         )
     }
 
-    // MARK: - Gemini Veo 3.1 Video Generation
+    // MARK: - Gemini Omni Flash Video Generation
 
-    /// Generates a video with Gemini Veo 3.1 and waits for completion
+    /// Generates a video with Gemini Omni Flash (`gemini-omni-1.1-flash`),
+    /// the model Google replaced the Veo 3.1 previews with on 2026-10-22.
+    ///
+    /// Omni is served by the Interactions API: one synchronous POST that
+    /// returns the clip inline as base64 (or, with URI delivery, a file to
+    /// download). There is no operation to poll and no duration parameter —
+    /// the model picks the clip length from the prompt, so `durationSeconds`
+    /// from the Veo-era settings is not sent.
+    private func generateGeminiOmniVideo(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        aspectRatio: String,
+        resolution: String,
+        inputImageData: Data?,
+        onProgress: ((String) -> Void)?
+    ) async throws -> Data {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        request.timeoutInterval = 600
+
+        var input: [[String: Any]] = []
+        if let imageData = inputImageData {
+            input.append(["type": "image", "mime_type": "image/jpeg", "data": imageData.base64EncodedString()])
+        }
+        input.append(["type": "text", "text": prompt])
+
+        var requestBody: [String: Any] = [
+            "model": model,
+            "input": input,
+            "response_format": [
+                "type": "video",
+                "aspect_ratio": aspectRatio,
+                "resolution": resolution
+            ]
+        ]
+        if inputImageData != nil {
+            requestBody["generation_config"] = ["video_config": ["task": "image_to_video"]]
+        }
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+        onProgress?("queued")
+
+        let (data, response) = try await PinnedSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ModelError.invalidResponse
+        }
+        if httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                print("🔴 Gemini Omni Error: \(errorMessage)")
+                throw ModelError.apiError("Gemini Omni Error: \(errorMessage)")
+            }
+            print("🔴 Gemini Omni HTTP Error: Status code \(httpResponse.statusCode)")
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            print("🔴 Gemini Omni failed to parse JSON response")
+            throw ModelError.invalidResponse
+        }
+
+        if let status = json["status"] as? String, status != "completed" {
+            let detail = (json["error"] as? [String: Any])?["message"] as? String ?? status
+            throw ModelError.apiError("Gemini Omni generation failed: \(detail)")
+        }
+
+        // The clip is in the model_output step's content.
+        let steps = json["steps"] as? [[String: Any]] ?? []
+        for step in steps where (step["type"] as? String) == "model_output" {
+            for item in step["content"] as? [[String: Any]] ?? [] where (item["type"] as? String) == "video" {
+                if let base64 = item["data"] as? String, let bytes = Data(base64Encoded: base64) {
+                    onProgress?("downloading")
+                    return bytes
+                }
+                if let uri = item["uri"] as? String {
+                    onProgress?("downloading")
+                    return try await downloadGeminiVideo(from: uri, apiKey: apiKey)
+                }
+            }
+        }
+        print("🔴 Gemini Omni response has no video content")
+        throw ModelError.invalidResponse
+    }
+
+    // MARK: - Gemini Video Generation
+
+    /// Generates a video with Gemini and waits for completion. Omni Flash ids
+    /// go through the Interactions API; anything else takes the legacy Veo
+    /// predictLongRunning + poll path (Veo 3.1 itself was shut down
+    /// 2026-10-22, but the shape is kept for any successor served that way).
     func generateGeminiVideoAndWait(
         prompt: String,
         model: String,
@@ -3877,6 +3989,14 @@ extension CloudModelClient {
         inputImageData: Data? = nil,
         onProgress: ((String) -> Void)? = nil
     ) async throws -> Data {
+        if model.hasPrefix("gemini-omni") {
+            print("🎬 Starting Gemini Omni video generation with model: \(model)")
+            return try await generateGeminiOmniVideo(
+                prompt: prompt, model: model, apiKey: apiKey,
+                aspectRatio: aspectRatio, resolution: resolution,
+                inputImageData: inputImageData, onProgress: onProgress
+            )
+        }
         print("🎬 Starting Veo 3.1 video generation with model: \(model)")
         print("   Parameters: aspectRatio=\(aspectRatio), resolution=\(resolution), duration=\(durationSeconds)s")
 

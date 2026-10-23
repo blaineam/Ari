@@ -35,7 +35,7 @@ Novidades do Ari 7: ele cria imagens e filmes — e restaura os que você já te
 
 Aponte a câmera para algo e pergunte. O Look at Something envia o quadro ao modelo escolhido — local, próprio ou na nuvem —, legenda a resposta sob a imagem e a fala, se quiser. Converse e ele ouve, responde e ouve de novo. Fica ao lado do microfone, na Tela Bloqueada, na Central de Controle, no Botão de Ação e na Siri.
 
-Na nuvem, com suas chaves: OpenAI (família GPT-5 e GPT Image), xAI Grok (4.5 e Grok Imagine), Anthropic Claude, Google Gemini (com Imagen e Veo) e AWS Bedrock. Modelos com visão aceitam fotos; importe textos e arquivos de código. Vale a política de privacidade de cada provedor.
+Na nuvem, com suas chaves: OpenAI (famílias GPT-6 e GPT-5 mais GPT Image), xAI Grok (4.7 e Grok Imagine), Anthropic Claude, Google Gemini (com Nano Banana e vídeo Omni) e AWS Bedrock. Modelos com visão aceitam fotos; importe textos e arquivos de código. Vale a política de privacidade de cada provedor.
 
 No Mac, abra uma Code Session numa pasta de projeto com o Grok e ganhe ferramentas agênticas — leitura, edição, busca, git, shell, navegador, web e MCP — no nível de um agente de terminal.
 

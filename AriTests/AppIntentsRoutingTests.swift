@@ -126,7 +126,7 @@ final class AppIntentsRoutingTests: XCTestCase {
         ProviderStub.enqueue(.text(#"[{"candidates":[{"content":{"parts":[{"text":"gemini"}]}}]}]"#))
         reply = try await IntentModelRouter.respond(to: "q", model: model(.gemini, "imagen-4"), maxTokens: 500)
         XCTAssertEqual(reply, "gemini")
-        XCTAssertTrue(ProviderStub.last?.url.contains("/models/gemini-3.5-flash:") == true)
+        XCTAssertTrue(ProviderStub.last?.url.contains("/models/\(ModelSelectionHelper.geminiDefaultChatModel):") == true)
         XCTAssertEqual((ProviderStub.last?.json?["generationConfig"] as? [String: Any])?["maxOutputTokens"] as? Int, 500)
 
         UserDefaults.standard.set("http://10.0.0.5:11434", forKey: "Ollama_Base_URL")

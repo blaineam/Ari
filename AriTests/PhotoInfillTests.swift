@@ -137,7 +137,8 @@ final class PhotoInfillTests: XCTestCase {
     func testEachHostedEngineOffersOnlyItsImageModels() {
         XCTAssertTrue(PhotoModelCatalog.choices(for: .grok).allSatisfy { $0.id.hasPrefix("grok-imagine-image") })
         XCTAssertFalse(PhotoModelCatalog.choices(for: .grok).isEmpty)
-        XCTAssertTrue(PhotoModelCatalog.choices(for: .gemini).allSatisfy { $0.id.contains("-image") })
+        XCTAssertTrue(PhotoModelCatalog.choices(for: .gemini).allSatisfy { ModelSelectionHelper.isGeminiImageModel($0.id) })
+        XCTAssertTrue(PhotoModelCatalog.choices(for: .gemini).contains { $0.id == "gemini-nano-banana-2.1" })
         follow(.grok)
         XCTAssertEqual(PhotoModelCatalog.choices(for: .followsChat, defaults: defaults), PhotoModelCatalog.choices(for: .grok),
                        "following the app lists the followed engine's models")

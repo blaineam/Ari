@@ -456,20 +456,24 @@ class CodeSessionManager: ObservableObject {
             totalCost += Self.estimateCost(prompt: prompt, completion: completion, provider: provider, model: model)
         }
 
-        // Pricing in $/1M tokens (input, output). Updated March 2026.
+        // Pricing in $/1M tokens (input, output). Checked against each
+        // provider's pricing page 2026-10-22.
         static func estimateCost(prompt: Int, completion: Int, provider: String, model: String) -> Double {
             let m = model.lowercased()
             let (inputRate, outputRate): (Double, Double) = {
                 switch provider {
                 case "Anthropic":
                     if m.contains("fable") || m.contains("mythos") { return (10.0, 50.0) }
+                    // Opus 5.5 is $4/$20; Opus 5 and the 4.5–4.8 line are $5/$25
+                    if m.contains("opus-5-5") { return (4.0, 20.0) }
                     if m.contains("opus-5")   { return (5.0, 25.0) }
-                    // Opus 4.6+ dropped to $5/$25; older Opus was $15/$75
-                    if m.contains("opus-4-8") || m.contains("opus-4-7") || m.contains("opus-4-6") { return (5.0, 25.0) }
+                    if m.contains("opus-4-8") || m.contains("opus-4-7") || m.contains("opus-4-6") || m.contains("opus-4-5") { return (5.0, 25.0) }
                     if m.contains("opus-4")   { return (15.0, 75.0) }
-                    // Sonnet 5 is $2/$10, not the $3/$15 the 4.x line charged.
+                    // Sonnet 5 / 5.5 are $2/$10, not the $3/$15 the 4.x line charged.
                     if m.contains("sonnet-5") { return (2.0, 10.0) }
                     if m.contains("sonnet-4") { return (3.0, 15.0) }
+                    // Haiku 5.5 is $0.10/$0.50 up to 100K input ($0.50/$2.50 above)
+                    if m.contains("haiku-5")  { return (0.10, 0.50) }
                     if m.contains("haiku-4")  { return (1.0, 5.0) }
                     if m.contains("opus")     { return (15.0, 75.0) }
                     if m.contains("sonnet")   { return (3.0, 15.0) }
@@ -477,39 +481,51 @@ class CodeSessionManager: ObservableObject {
                     return (3.0, 15.0) // safe default
 
                 case "OpenAI":
-                    // GPT-5 family
+                    // GPT-6 family
                     if m.contains("gpt-6-astra") { return (10.0, 50.0) }
+                    if m.contains("gpt-6.1-sol") || m.contains("gpt-6-sol") { return (2.0, 10.0) }
+                    if m.contains("gpt-6-luna")  { return (0.10, 0.50) }
+                    if m.contains("gpt-6")       { return (2.0, 10.0) }
+                    // GPT-5 family
                     if m.contains("gpt-5.6-cyber") { return (12.5, 75.0) }
                     if m.contains("gpt-5.6-terra") { return (2.0, 12.0) }
                     if m.contains("gpt-5.6-luna") { return (0.20, 1.20) }
                     if m.contains("gpt-5.6-sol")  { return (4.0, 20.0) }
                     if m.contains("gpt-5.6")     { return (4.0, 20.0) }
                     if m.contains("gpt-5.5-pro") { return (30.0, 180.0) }
-                    if m.contains("gpt-5.5")     { return (3.0, 15.0) }
-                    if m.contains("gpt-5.4-pro") { return (6.0, 30.0) }
-                    if m.contains("gpt-5.4-mini") { return (0.25, 1.0) }
+                    if m.contains("gpt-5.5")     { return (5.0, 30.0) }
+                    if m.contains("gpt-5.4-pro") { return (30.0, 180.0) }
+                    if m.contains("gpt-5.4-mini") { return (0.75, 4.50) }
+                    if m.contains("gpt-5.4-nano") { return (0.20, 1.25) }
                     if m.contains("gpt-5.4")     { return (2.5, 15.0) }
-                    if m.contains("gpt-5.2")     { return (1.75, 10.0) }
-                    if m.contains("gpt-5-mini") || m.contains("gpt-5mini") { return (0.25, 1.0) }
-                    if m.contains("gpt-5")    { return (2.5, 10.0) }
-                    return (2.5, 10.0)
+                    if m.contains("gpt-5.2-pro") { return (21.0, 168.0) }
+                    if m.contains("gpt-5.2")     { return (1.75, 14.0) }
+                    if m.contains("gpt-5.1")     { return (1.25, 10.0) }
+                    if m.contains("gpt-5-mini") || m.contains("gpt-5mini") { return (0.25, 2.0) }
+                    if m.contains("gpt-5-nano")  { return (0.05, 0.40) }
+                    if m.contains("gpt-5")    { return (1.25, 10.0) }
+                    return (2.0, 10.0)
 
                 case "Grok":
-                    // Grok 4.5 flagship: $2/$6 per 1M (long-context tier is higher; estimate uses base)
-                    if m.contains("grok-4.6") || m.contains("grok-4.5") { return (2.0, 6.0) }
+                    // Grok 4.5/4.6/4.7: $2/$6 per 1M (long-context tier is higher; estimate uses base)
+                    if m.contains("grok-4.7") || m.contains("grok-4.6") || m.contains("grok-4.5") { return (2.0, 6.0) }
                     if m.contains("grok-4.20") { return (1.25, 2.50) }
                     if m.contains("grok-build") { return (1.0, 2.0) }
                     if m.contains("grok-4.3")  { return (1.25, 2.50) }
                     return (2.0, 6.0)
 
                 case "Gemini":
-                    if m.contains("3.1-pro")  { return (1.25, 10.0) }
-                    if m.contains("3-flash") || m.contains("3.1-flash") { return (0.075, 0.30) }
+                    // Gemini 4 Argon is $2/$10 introductory, $4/$20 from 2026-12-01
+                    if m.contains("gemini-4") { return (2.0, 10.0) }
+                    if m.contains("3.1-pro")  { return (2.0, 12.0) }
                     if m.contains("2.5-pro")  { return (1.25, 10.0) }
-                    if m.contains("flash-lite") { return (0.025, 0.10) }
-                    if m.contains("flash")    { return (0.075, 0.30) }
-                    if m.contains("pro")      { return (1.25, 10.0) }
-                    return (0.075, 0.30) // safe default (flash tier)
+                    if m.contains("3.5-flash-lite") { return (0.30, 2.50) }
+                    if m.contains("flash-lite") { return (0.25, 1.50) }
+                    if m.contains("3-flash-preview") { return (0.50, 3.0) }
+                    // 3.5–3.8 Flash are $0.75/$3.75 through 2026-12-31, $1.50/$7.50 after
+                    if m.contains("flash")    { return (0.75, 3.75) }
+                    if m.contains("pro")      { return (2.0, 12.0) }
+                    return (0.75, 3.75) // safe default (flash tier)
 
                 default:
                     return (0.0, 0.0) // local / Ollama — free

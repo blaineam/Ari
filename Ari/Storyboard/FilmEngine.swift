@@ -33,7 +33,7 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .followsChat: return String(localized: "Selected model")
         case .drawThings: return "Draw Things"
-        case .veo: return "Google Veo"
+        case .veo: return "Gemini Omni"
         case .grokImagine: return "Grok Imagine"
         case .sora: return "OpenAI Sora"
         }
@@ -95,11 +95,11 @@ enum FilmEngineResolver {
 
         switch provider {
         case .gemini:
-            // Only Veo makes video; Gemini's text and image models do not, and
-            // silently sending a shot to one produces a confusing failure
-            // rather than a clip.
+            // Only Omni Flash (Veo before it) makes video; Gemini's text and
+            // image models do not, and silently sending a shot to one produces
+            // a confusing failure rather than a clip.
             let model = defaults.string(forKey: "SelectedGeminiModel") ?? ""
-            return model.hasPrefix("veo-") ? .veo : .drawThings
+            return ModelSelectionHelper.isGeminiVideoModel(model) ? .veo : .drawThings
         case .grok:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? .grokImagine : .drawThings
@@ -125,7 +125,7 @@ enum FilmEngineResolver {
         switch engine {
         case .veo:
             let model = defaults.string(forKey: "SelectedGeminiModel") ?? ""
-            return model.hasPrefix("veo-") ? model : "veo-3.1-generate-preview"
+            return ModelSelectionHelper.isGeminiVideoModel(model) ? model : ModelSelectionHelper.geminiDefaultVideoModel
         case .grokImagine:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? model : "grok-imagine-video"
@@ -162,7 +162,7 @@ enum FilmModelCatalog {
             return (catalog?.models ?? []).map { Choice(id: $0.file, name: $0.name) }
         case .veo:
             return ModelSelectionHelper.geminiModels
-                .filter { $0.hasPrefix("veo-") }
+                .filter { ModelSelectionHelper.isGeminiVideoModel($0) }
                 .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .gemini)) }
         case .grokImagine:
             return ModelSelectionHelper.grokModels

@@ -117,8 +117,8 @@ final class BotRoutingTests: XCTestCase {
         UserDefaults.standard.set("gemini-2.5-flash", forKey: "SelectedGeminiModel")
         UserDefaults.standard.set("gpt-5.4", forKey: "SelectedOpenAIModel")
         let bot = makeBot(.openai)
-        XCTAssertEqual(bot.selectedGeminiModel, "gemini-3.5-flash", "retired Gemini ids move forward")
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "SelectedGeminiModel"), "gemini-3.5-flash")
+        XCTAssertEqual(bot.selectedGeminiModel, "gemini-3.6-flash", "retired Gemini ids move forward")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "SelectedGeminiModel"), "gemini-3.6-flash")
 
         UserDefaults.standard.set("gpt-5.5", forKey: "SelectedOpenAIModel")
         XCTAssertEqual(bot.selectedOpenAIModel, "gpt-5.4", "a later global change doesn't leak into a live Bot")
@@ -274,7 +274,8 @@ final class BotRoutingTests: XCTestCase {
         let gemini = makeBot(.gemini) { UserDefaults.standard.set("veo-3.1-generate-preview", forKey: "SelectedGeminiModel") }
         await gemini.respond(to: "hello zqbot", isUsingSpeech: false)
         XCTAssertEqual(output(gemini), "gemini says hi")
-        XCTAssertEqual(gemini.lastUsedModel, "gemini-3.5-flash")
+        XCTAssertEqual(gemini.lastUsedModel, ModelSelectionHelper.geminiDefaultChatModel,
+                       "a media-only Gemini selection answers a text turn on the chat model")
 
         setKey(KeychainManager.anthropicAPIKey, "sk-ant")
         ProviderStub.enqueue(.text("data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"claude says hi\"}}\n\n"))
@@ -377,7 +378,8 @@ final class BotRoutingTests: XCTestCase {
         let gemini = makeBot(.gemini) { UserDefaults.standard.set("gemini-3.1-flash-image", forKey: "SelectedGeminiModel") }
         await gemini.respond(to: "what? zqbot", with: [photo()], isUsingSpeech: false)
         XCTAssertEqual(output(gemini), "gemini sees it")
-        XCTAssertEqual(gemini.lastUsedModel, "gemini-3.5-flash")
+        XCTAssertEqual(gemini.lastUsedModel, ModelSelectionHelper.geminiDefaultChatModel,
+                       "a media-only Gemini selection answers a text turn on the chat model")
 
         ProviderStub.enqueue(.text("{\"message\":{\"content\":\"llava sees it\"},\"done\":true}\n"))
         let ollama = makeBot(.ollama)

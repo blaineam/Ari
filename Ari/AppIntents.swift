@@ -94,6 +94,9 @@ enum ModelDisplayName {
     static func openAI(_ modelId: String) -> String {
         switch modelId {
         case "gpt-6-astra": return "GPT-6 Astra"
+        case "gpt-6.1-sol": return "GPT-6.1 Sol"
+        case "gpt-6-sol": return "GPT-6 Sol"
+        case "gpt-6-luna": return "GPT-6 Luna"
         case "gpt-5.6-sol": return "GPT-5.6 Sol"
         case "gpt-5.6-terra": return "GPT-5.6 Terra"
         case "gpt-5.6-luna": return "GPT-5.6 Luna"
@@ -116,6 +119,7 @@ enum ModelDisplayName {
 
     static func grok(_ modelId: String) -> String {
         switch modelId {
+        case "grok-4.7": return "Grok 4.7"
         case "grok-4.6": return "Grok 4.6"
         case "grok-4.5": return "Grok 4.5"
         case "grok-4.3": return "Grok 4.3"
@@ -128,15 +132,19 @@ enum ModelDisplayName {
         case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
         case "grok-imagine-video": return "Grok Imagine Video"
         case "grok-imagine-video-1.5": return "Grok Imagine Video 1.5"
+        case "grok-imagine-video-1.5-lite": return "Grok Imagine Video 1.5 Lite"
         default: return modelId
         }
     }
 
     static func anthropic(_ modelId: String) -> String {
         switch modelId {
-        case "claude-opus-5": return "Claude Opus 5"
         case "claude-fable-5-1": return "Claude Fable 5.1"
+        case "claude-opus-5-5": return "Claude Opus 5.5"
+        case "claude-sonnet-5-5": return "Claude Sonnet 5.5"
+        case "claude-haiku-5-5": return "Claude Haiku 5.5"
         case "claude-fable-5": return "Claude Fable 5"
+        case "claude-opus-5": return "Claude Opus 5"
         case "claude-opus-4-8": return "Claude Opus 4.8"
         case "claude-opus-4-7": return "Claude Opus 4.7"
         case "claude-opus-4-6": return "Claude Opus 4.6"
@@ -151,6 +159,7 @@ enum ModelDisplayName {
 
     static func gemini(_ modelId: String) -> String {
         switch modelId {
+        case "gemini-4-argon": return "Gemini 4 Argon"
         case "gemini-3.8-flash": return "Gemini 3.8 Flash"
         case "gemini-3.7-flash": return "Gemini 3.7 Flash"
         case "gemini-3.6-flash": return "Gemini 3.6 Flash"
@@ -158,9 +167,11 @@ enum ModelDisplayName {
         case "gemini-3.5-flash": return "Gemini 3.5 Flash"
         case "gemini-3.5-flash-lite": return "Gemini 3.5 Flash Lite"
         case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
+        case "gemini-nano-banana-2.1": return "Nano Banana 2.1 (Image)"
         case "gemini-3-pro-image": return "Gemini 3 Pro Image"
         case "gemini-3.1-flash-image": return "Gemini 3.1 Flash Image"
         case "gemini-3.1-flash-lite-image": return "Gemini 3.1 Flash Lite Image"
+        case "gemini-omni-1.1-flash": return "Gemini Omni Flash (Video)"
         case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
         case "veo-3.1-fast-generate-preview": return "Veo 3.1 Fast (Video)"
         case "veo-3.1-lite-generate-preview": return "Veo 3.1 Lite (Video)"
@@ -292,7 +303,7 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         case .grok:
             return defaults.string(forKey: "SelectedGrokModel") ?? "grok-4.5"
         case .gemini:
-            return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-3.5-flash"
+            return defaults.string(forKey: "SelectedGeminiModel") ?? ModelSelectionHelper.geminiDefaultChatModel
         case .ollama:
             return configuredOllamaModel
         case .openAICompatible:
@@ -334,7 +345,7 @@ enum ModelCatalog {
         switch provider {
         case .openai: return modelID.hasPrefix("gpt-image-")
         case .grok: return modelID.hasPrefix("grok-imagine-image")
-        case .gemini: return modelID.contains("-image") || modelID.hasPrefix("imagen-")
+        case .gemini: return ModelSelectionHelper.isGeminiImageModel(modelID)
         case .drawThings: return true
         default: return false
         }
@@ -800,8 +811,8 @@ enum IntentModelRouter {
             guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
                 throw AriIntentError.message("Please set your Gemini API key in Ari's settings.")
             }
-            let chatModel = (model.modelID.contains("-image") || model.modelID.hasPrefix("imagen-") || model.modelID.hasPrefix("veo-"))
-                ? "gemini-3.5-flash" : model.modelID
+            let chatModel = ModelSelectionHelper.isGeminiMediaModel(model.modelID)
+                ? ModelSelectionHelper.geminiDefaultChatModel : model.modelID
             return try await client.makeGeminiRequestStreaming(
                 prompt: prompt,
                 model: chatModel,
@@ -1021,6 +1032,9 @@ enum AIProviderEnum: String, AppEnum {
 
 enum OpenAIModelEnum: String, AppEnum {
     case gpt6_astra = "gpt-6-astra"
+    case gpt6_1_sol = "gpt-6.1-sol"
+    case gpt6_sol = "gpt-6-sol"
+    case gpt6_luna = "gpt-6-luna"
     case gpt5_6_sol = "gpt-5.6-sol"
     case gpt5_6_terra = "gpt-5.6-terra"
     case gpt5_6_luna = "gpt-5.6-luna"
@@ -1030,15 +1044,16 @@ enum OpenAIModelEnum: String, AppEnum {
     case gpt5_4 = "gpt-5.4"
     case gpt5_4_pro = "gpt-5.4-pro"
     case gpt5_4_mini = "gpt-5.4-mini"
-    case gpt5_4_nano = "gpt-5.4-nano"
     case gpt5_2 = "gpt-5.2"
     case gpt5_2_pro = "gpt-5.2-pro"
-    case gpt5_1 = "gpt-5.1"
     case gptImage2 = "gpt-image-2"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
         .gpt6_astra: "GPT-6 Astra",
+        .gpt6_1_sol: "GPT-6.1 Sol",
+        .gpt6_sol: "GPT-6 Sol",
+        .gpt6_luna: "GPT-6 Luna",
         .gpt5_6_sol: "GPT-5.6 Sol",
         .gpt5_6_terra: "GPT-5.6 Terra",
         .gpt5_6_luna: "GPT-5.6 Luna",
@@ -1048,44 +1063,47 @@ enum OpenAIModelEnum: String, AppEnum {
         .gpt5_4: "GPT-5.4",
         .gpt5_4_pro: "GPT-5.4 Pro",
         .gpt5_4_mini: "GPT-5.4 Mini",
-        .gpt5_4_nano: "GPT-5.4 Nano",
         .gpt5_2: "GPT-5.2",
         .gpt5_2_pro: "GPT-5.2 Pro",
-        .gpt5_1: "GPT-5.1",
         .gptImage2: "GPT Image 2"
     ]
 }
 
 enum AnthropicModelEnum: String, AppEnum {
-    case opus5 = "claude-opus-5"
     case fable5_1 = "claude-fable-5-1"
+    case opus5_5 = "claude-opus-5-5"
+    case sonnet5_5 = "claude-sonnet-5-5"
+    case haiku5_5 = "claude-haiku-5-5"
     case fable5 = "claude-fable-5"
+    case opus5 = "claude-opus-5"
+    case sonnet5 = "claude-sonnet-5"
     case opus4_8 = "claude-opus-4-8"
     case opus4_7 = "claude-opus-4-7"
     case opus4_6 = "claude-opus-4-6"
-    case sonnet5 = "claude-sonnet-5"
-    case sonnet4_6 = "claude-sonnet-4-6"
-    case sonnet4_5 = "claude-sonnet-4-5-20250929"
     case opus4_5 = "claude-opus-4-5-20251101"
+    case sonnet4_6 = "claude-sonnet-4-6"
     case haiku4_5 = "claude-haiku-4-5-20251001"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
     static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
-        .opus5: "Claude Opus 5",
         .fable5_1: "Claude Fable 5.1",
+        .opus5_5: "Claude Opus 5.5",
+        .sonnet5_5: "Claude Sonnet 5.5",
+        .haiku5_5: "Claude Haiku 5.5",
         .fable5: "Claude Fable 5",
+        .opus5: "Claude Opus 5",
+        .sonnet5: "Claude Sonnet 5",
         .opus4_8: "Claude Opus 4.8",
         .opus4_7: "Claude Opus 4.7",
         .opus4_6: "Claude Opus 4.6",
-        .sonnet5: "Claude Sonnet 5",
-        .sonnet4_6: "Claude Sonnet 4.6",
-        .sonnet4_5: "Claude Sonnet 4.5",
         .opus4_5: "Claude Opus 4.5",
+        .sonnet4_6: "Claude Sonnet 4.6",
         .haiku4_5: "Claude Haiku 4.5"
     ]
 }
 
 enum GrokModelEnum: String, AppEnum {
+    case grok4_7 = "grok-4.7"
     case grok4_6 = "grok-4.6"
     case grok4_5 = "grok-4.5"
     case grok4_3 = "grok-4.3"
@@ -1096,6 +1114,7 @@ enum GrokModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
+        .grok4_7: "Grok 4.7",
         .grok4_6: "Grok 4.6",
         .grok4_5: "Grok 4.5",
         .grok4_3: "Grok 4.3",
@@ -2293,7 +2312,7 @@ enum AriSettingsCatalog {
             id: "SelectedGeminiModel",
             displayName: "Gemini Model",
             kind: .choice(ModelSelectionHelper.geminiModels),
-            defaultValue: "gemini-3.5-flash"
+            defaultValue: ModelSelectionHelper.geminiDefaultChatModel
         ),
         AriSettingDefinition(
             id: "SelectedOllamaModel",

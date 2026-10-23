@@ -63,17 +63,37 @@ final class ModelSelectionHelperTests: XCTestCase {
     }
 
     func testRoutingByPromptKind() {
-        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .openai), "gpt-5.4-nano",
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .openai), "gpt-6-luna",
                        "a short chat goes to the cheapest model")
-        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .anthropic), "claude-haiku-4-5-20251001")
-        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "fix this ```code```", provider: .anthropic), "claude-sonnet-5")
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "fix this ```code```", provider: .openai), "gpt-6.1-sol")
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .anthropic), "claude-haiku-5-5")
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "fix this ```code```", provider: .anthropic), "claude-sonnet-5-5")
         XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .claudeAgent), "haiku",
                        "Claude Agent takes CLI aliases, not model ids")
-        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .grok), ModelSelectionHelper.grokModels.first { $0 == "grok-4.6" })
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .grok), "grok-4.7")
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(for: "hi", provider: .gemini), "gemini-3.1-flash-lite")
+        XCTAssertEqual(ModelSelectionHelper.selectOptimalModel(
+            for: String(repeating: "Research and analyze this report step by step. ", count: 12), provider: .gemini), "gemini-4-argon")
     }
 
     func testGrokVisionModelsAreAllChatModelsInTheList() {
         XCTAssertTrue(ModelSelectionHelper.grokVisionChatModels.isSubset(of: Set(ModelSelectionHelper.grokModels)))
         XCTAssertTrue(ModelSelectionHelper.grokModels.contains(ModelSelectionHelper.grokDefaultChatModel))
+    }
+
+    func testGeminiMediaGatesCoverTheCurrentAndRetiredIds() {
+        XCTAssertTrue(ModelSelectionHelper.geminiModels.contains(ModelSelectionHelper.geminiDefaultChatModel))
+        XCTAssertTrue(ModelSelectionHelper.geminiModels.contains(ModelSelectionHelper.geminiDefaultVideoModel))
+        for id in ["gemini-nano-banana-2.1", "gemini-3-pro-image", "gemini-3.1-flash-lite-image", "imagen-4"] {
+            XCTAssertTrue(ModelSelectionHelper.isGeminiImageModel(id), id)
+            XCTAssertFalse(ModelSelectionHelper.isGeminiVideoModel(id), id)
+        }
+        for id in ["gemini-omni-1.1-flash", "veo-3.1-generate-preview"] {
+            XCTAssertTrue(ModelSelectionHelper.isGeminiVideoModel(id), id)
+            XCTAssertFalse(ModelSelectionHelper.isGeminiImageModel(id), id)
+        }
+        for id in ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.1-flash-lite"] {
+            XCTAssertFalse(ModelSelectionHelper.isGeminiMediaModel(id), id)
+        }
     }
 }

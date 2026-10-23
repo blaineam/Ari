@@ -35,7 +35,7 @@ Ari 7의 새로운 기능: 이제 Ari가 사진과 영상을 만들고, 이미 �
 
 카메라를 비추고 물어보세요. Look at Something은 선택한 모델(온디바이스, 자체 호스팅, 클라우드)에 그 장면을 보내 사진 아래에 답을 달아 주고, 원하면 음성으로 읽어 줍니다. 말을 걸면 듣고, 답하고, 다시 귀를 기울입니다. 마이크 옆에 있으며 잠금 화면, 제어 센터, 동작 버튼, Siri에서도 실행할 수 있습니다.
 
-보유한 키로 쓰는 클라우드 제공업체: OpenAI(GPT-5 제품군 및 GPT Image), xAI Grok(4.5 및 Grok Imagine), Anthropic Claude, Google Gemini(Imagen 및 Veo 포함), AWS Bedrock. 이미지 지원 모델에는 사진을 넣을 수 있고 텍스트와 소스 파일도 가져올 수 있습니다. 클라우드 사용 시 각 제공업체의 개인정보 처리방침이 적용된다는 점을 안내해 드립니다.
+보유한 키로 쓰는 클라우드 제공업체: OpenAI(GPT-6 및 GPT-5 제품군과 GPT Image), xAI Grok(4.7 및 Grok Imagine), Anthropic Claude, Google Gemini(Nano Banana 및 Omni 동영상 포함), AWS Bedrock. 이미지 지원 모델에는 사진을 넣을 수 있고 텍스트와 소스 파일도 가져올 수 있습니다. 클라우드 사용 시 각 제공업체의 개인정보 처리방침이 적용된다는 점을 안내해 드립니다.
 
 Mac에서는 프로젝트 폴더에 Grok으로 Code Session을 열어 읽기, 편집, 검색, git, 셸, 브라우저, 웹, MCP 등 에이전트 도구를 쓸 수 있습니다. Ari의 GUI 에이전트가 터미널 코딩 에이전트에 견줄 만합니다.
 

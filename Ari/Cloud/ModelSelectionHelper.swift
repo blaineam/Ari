@@ -8,9 +8,13 @@
 import Foundation
 
 struct ModelSelectionHelper {
-    // Available models by provider (restricted to latest versions)
+    // Available models by provider (restricted to latest versions).
+    // Refreshed 2026-10-22 from each provider's live model docs.
     static let openAIModels = [
         "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6-sol",
+        "gpt-6-luna",
         "gpt-5.6-sol",
         "gpt-5.6-terra",
         "gpt-5.6-luna",
@@ -20,10 +24,8 @@ struct ModelSelectionHelper {
         "gpt-5.4",
         "gpt-5.4-pro",
         "gpt-5.4-mini",
-        "gpt-5.4-nano",
         "gpt-5.2",
         "gpt-5.2-pro",
-        "gpt-5.1",
         "gpt-image-2.5-sunburst",
         "gpt-image-2.5-flare",
         "gpt-image-2"
@@ -32,9 +34,10 @@ struct ModelSelectionHelper {
     static let grokModels = [
         "grok-imagine-image-2.0",
         "grok-imagine-image",
-        "grok-imagine-image-quality",
         "grok-imagine-video",
         "grok-imagine-video-1.5",
+        "grok-imagine-video-1.5-lite",
+        "grok-4.7",
         "grok-4.6",
         "grok-4.5",
         "grok-4.3",
@@ -46,6 +49,7 @@ struct ModelSelectionHelper {
 
     /// Chat/vision Grok models that accept image_url content (excludes Imagine media models).
     static let grokVisionChatModels: Set<String> = [
+        "grok-4.7",
         "grok-4.6",
         "grok-4.5",
         "grok-4.3",
@@ -56,37 +60,66 @@ struct ModelSelectionHelper {
     ]
 
     /// Default chat model when a Grok image/video model is selected for a text turn.
-    static let grokDefaultChatModel = "grok-4.5"
+    static let grokDefaultChatModel = "grok-4.7"
 
     static let anthropicModels = [
-        "claude-opus-5",
         "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
         "claude-fable-5",
+        "claude-opus-5",
+        "claude-sonnet-5",
         "claude-opus-4-8",
         "claude-opus-4-7",
         "claude-opus-4-6",
-        "claude-sonnet-5",
-        "claude-sonnet-4-6",
-        "claude-sonnet-4-5-20250929",
         "claude-opus-4-5-20251101",
+        "claude-sonnet-4-6",
         "claude-haiku-4-5-20251001"
     ]
 
     static let geminiModels = [
+        "gemini-4-argon",
         "gemini-3.8-flash",
-        "gemini-3.7-flash",
         "gemini-3.6-flash",
         "gemini-3.1-pro-preview",
-        "gemini-3.5-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
+        "gemini-nano-banana-2.1",
         "gemini-3-pro-image",
         "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
-        "veo-3.1-generate-preview",
-        "veo-3.1-fast-generate-preview",
-        "veo-3.1-lite-generate-preview"
+        "gemini-omni-1.1-flash"
     ]
+
+    /// Gemini chat model a media-only Gemini selection falls back to for a
+    /// text turn. 3.6 Flash is what Google routes the retired 3.5 Flash id to,
+    /// at the same price.
+    static let geminiDefaultChatModel = "gemini-3.6-flash"
+
+    /// Gemini video model: Omni Flash replaced the Veo 3.1 previews, which
+    /// Google shut down on 2026-10-22.
+    static let geminiDefaultVideoModel = "gemini-omni-1.1-flash"
+
+    /// True for Gemini ids that make pictures rather than text. Prefix/substring
+    /// based so a new same-family id (another Nano Banana, another `-image`
+    /// release) is covered without a list edit. Imagen is retired but stored
+    /// ids may still carry it.
+    static func isGeminiImageModel(_ id: String) -> Bool {
+        id.contains("-image") || id.hasPrefix("imagen-") || id.contains("nano-banana")
+    }
+
+    /// True for Gemini ids that make video: Omni Flash today, Veo historically
+    /// (kept so a stored Veo id is still treated as a video choice until the
+    /// migration in Bot moves it forward).
+    static func isGeminiVideoModel(_ id: String) -> Bool {
+        id.hasPrefix("gemini-omni") || id.hasPrefix("veo-")
+    }
+
+    /// True for Gemini ids that cannot answer a text turn (image or video).
+    static func isGeminiMediaModel(_ id: String) -> Bool {
+        isGeminiImageModel(id) || isGeminiVideoModel(id)
+    }
 
     // Keywords for different task types
     private static let codingKeywords = [
@@ -170,61 +203,63 @@ struct ModelSelectionHelper {
         
         switch provider {
         case .openai:
-            // GPT-6 Astra is the flagship; Sol stays available for manual
-            // selection and is no longer the automatic answer to everything
-            // hard.
+            // GPT-6 Astra is the flagship for hard multi-step work. GPT-6.1
+            // Sol is the coding / professional-work model and GPT-6 Sol the
+            // general reasoning model, both at $2/$10; GPT-6 Luna is the
+            // efficient tier at $0.10/$0.50. The GPT-5.x line stays available
+            // for manual selection.
             if analysis.isReasoning || analysis.isMath {
-                return isComplex ? "gpt-6-astra" : "gpt-5.4-mini"
+                return isComplex ? "gpt-6-astra" : "gpt-6-sol"
             }
-            // Astra for coding and tool-heavy workflows
+            // Coding and tool-heavy workflows
             else if analysis.isCoding {
-                return isComplex ? "gpt-6-astra" : "gpt-5.4-mini"
+                return "gpt-6.1-sol"
             }
             else if analysis.isResearch || analysis.isAnalysis {
-                return "gpt-6-astra"
+                return isComplex ? "gpt-6-astra" : "gpt-6.1-sol"
             }
             // Quick responses
             else if analysis.isQuick {
-                return "gpt-5.4-nano"
+                return "gpt-6-luna"
             }
-            // Default to GPT-5.6 Terra for general tasks
+            // Default to GPT-6 Sol for general tasks
             else {
-                return "gpt-5.6-terra"
+                return "gpt-6-sol"
             }
-            
+
         case .grok:
-            // Grok 4.6 is the flagship for coding, agentic tool use and knowledge
-            // work, at the same price as 4.5. The 4.20 reasoning / multi-agent
-            // builds stay available for manual selection.
-            return "grok-4.6"
-            
+            // Grok 4.7 is the flagship for coding, agentic tool use and knowledge
+            // work, at the same price as 4.6 and 4.5. The 4.20 reasoning /
+            // multi-agent builds stay available for manual selection.
+            return "grok-4.7"
+
         case .anthropic:
-            // Claude Opus 5 is Anthropic's recommended starting point for most
-            // workloads and is priced at the same $5/$25 as Opus 4.8. Fable 5.1
-            // is stronger on long-horizon agentic work but costs twice as much,
-            // so it stays a manual choice.
+            // Claude Opus 5.5 is Anthropic's recommended starting point for most
+            // workloads and is cheaper than Opus 5 ($4/$20 vs $5/$25). Fable 5.1
+            // is stronger on long-horizon agentic work but costs 2.5x, so it
+            // stays a manual choice.
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "claude-opus-5"
+                return "claude-opus-5-5"
             }
-            // Claude Sonnet 5 reaches near-Opus quality on coding at Sonnet cost
+            // Claude Sonnet 5.5 is the speed/intelligence balance for coding
             else if analysis.isCoding {
-                return "claude-sonnet-5"
+                return "claude-sonnet-5-5"
             }
-            // Claude Sonnet 5 for analysis tasks
+            // Claude Sonnet 5.5 for analysis tasks
             else if analysis.isAnalysis {
-                return "claude-sonnet-5"
+                return "claude-sonnet-5-5"
             }
-            // Claude Opus 5 for creative tasks requiring deep analysis
+            // Claude Opus 5.5 for creative tasks requiring deep analysis
             else if analysis.isCreative || (analysis.isResearch && !isComplex) {
-                return "claude-opus-5"
+                return "claude-opus-5-5"
             }
-            // Claude Haiku 4.5 for quick responses and simple tasks
+            // Claude Haiku 5.5 for quick responses and simple tasks
             else if analysis.isQuick || wordCount < 30 {
-                return "claude-haiku-4-5-20251001"
+                return "claude-haiku-5-5"
             }
-            // Default to Claude Sonnet 5 for general tasks
+            // Default to Claude Sonnet 5.5 for general tasks
             else {
-                return "claude-sonnet-5"
+                return "claude-sonnet-5-5"
             }
 
         case .claudeAgent:
@@ -239,21 +274,21 @@ struct ModelSelectionHelper {
             }
 
         case .gemini:
-            // Gemini 3.1 Pro Preview is the most capable for complex reasoning and research
+            // Gemini 4 Argon is the most capable for complex reasoning and research
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "gemini-3.1-pro-preview"
+                return "gemini-4-argon"
             }
             // Gemini 3.8 Flash for coding tasks (current GA workhorse)
             else if analysis.isCoding {
                 return "gemini-3.8-flash"
             }
-            // Gemini 3.1 Flash Lite for quick tasks (fastest)
+            // Gemini 3.1 Flash Lite for quick tasks (cheapest)
             else if analysis.isQuick || wordCount < 30 {
                 return "gemini-3.1-flash-lite"
             }
-            // Gemini 3.5 Flash for general tasks (stable, good balance)
+            // Gemini 3.8 Flash for general tasks
             else {
-                return "gemini-3.5-flash"
+                return "gemini-3.8-flash"
             }
 
         case .ollama, .openAICompatible, .local, .appleIntelligence, .drawThings, .bedrock:
@@ -267,6 +302,9 @@ struct ModelSelectionHelper {
         case .openai:
             switch model {
             case "gpt-6-astra": return "GPT-6 Astra"
+            case "gpt-6.1-sol": return "GPT-6.1 Sol"
+            case "gpt-6-sol": return "GPT-6 Sol"
+            case "gpt-6-luna": return "GPT-6 Luna"
             case "gpt-5.6-sol": return "GPT-5.6 Sol"
             case "gpt-5.6-terra": return "GPT-5.6 Terra"
             case "gpt-5.6-luna": return "GPT-5.6 Luna"
@@ -293,6 +331,8 @@ struct ModelSelectionHelper {
             case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
             case "grok-imagine-video": return "Grok Imagine Video"
             case "grok-imagine-video-1.5": return "Grok Imagine Video 1.5"
+            case "grok-imagine-video-1.5-lite": return "Grok Imagine Video 1.5 Lite"
+            case "grok-4.7": return "Grok 4.7"
             case "grok-4.6": return "Grok 4.6"
             case "grok-4.5": return "Grok 4.5"
             case "grok-4.3": return "Grok 4.3"
@@ -305,13 +345,16 @@ struct ModelSelectionHelper {
 
         case .anthropic:
             switch model {
-            case "claude-opus-5": return "Claude Opus 5"
             case "claude-fable-5-1": return "Claude Fable 5.1"
+            case "claude-opus-5-5": return "Claude Opus 5.5"
+            case "claude-sonnet-5-5": return "Claude Sonnet 5.5"
+            case "claude-haiku-5-5": return "Claude Haiku 5.5"
             case "claude-fable-5": return "Claude Fable 5"
+            case "claude-opus-5": return "Claude Opus 5"
+            case "claude-sonnet-5": return "Claude Sonnet 5"
             case "claude-opus-4-8": return "Claude Opus 4.8"
             case "claude-opus-4-7": return "Claude Opus 4.7"
             case "claude-opus-4-6": return "Claude Opus 4.6"
-            case "claude-sonnet-5": return "Claude Sonnet 5"
             case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
             case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
             case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
@@ -321,16 +364,19 @@ struct ModelSelectionHelper {
 
         case .gemini:
             switch model {
+            case "gemini-4-argon": return "Gemini 4 Argon"
             case "gemini-3.8-flash": return "Gemini 3.8 Flash"
             case "gemini-3.7-flash": return "Gemini 3.7 Flash"
             case "gemini-3.6-flash": return "Gemini 3.6 Flash"
-            case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
             case "gemini-3.5-flash": return "Gemini 3.5 Flash"
+            case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
             case "gemini-3.5-flash-lite": return "Gemini 3.5 Flash Lite"
             case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
+            case "gemini-nano-banana-2.1": return "Nano Banana 2.1 (Image)"
             case "gemini-3-pro-image": return "Gemini 3 Pro Image"
             case "gemini-3.1-flash-image": return "Gemini 3.1 Flash Image"
             case "gemini-3.1-flash-lite-image": return "Gemini 3.1 Flash Lite Image"
+            case "gemini-omni-1.1-flash": return "Gemini Omni Flash (Video)"
             case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
             case "veo-3.1-fast-generate-preview": return "Veo 3.1 Fast (Video)"
             case "veo-3.1-lite-generate-preview": return "Veo 3.1 Lite (Video)"

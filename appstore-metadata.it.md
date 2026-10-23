@@ -35,7 +35,7 @@ Novità di Ari 7: Ari crea immagini e film, e ripara quelli che hai già. Films 
 
 Inquadra qualcosa e fai una domanda: Look at Something invia il fotogramma al modello scelto (on-device, self-hosted o cloud), scrive la risposta sotto l'immagine e, se vuoi, la legge ad alta voce. Parlagli e ti ascolta, risponde e torna in ascolto. Sta accanto al microfono e su schermata di blocco, Centro di Controllo, tasto Azione e Siri.
 
-Provider cloud con le tue chiavi: OpenAI (GPT-5 e GPT Image), xAI Grok (4.5 e Grok Imagine), Anthropic Claude, Google Gemini (con Imagen e Veo) e AWS Bedrock. I modelli con visione accettano foto; importa file di testo e sorgenti. Usando il cloud, si applica la privacy policy di ogni provider.
+Provider cloud con le tue chiavi: OpenAI (GPT-6, GPT-5 e GPT Image), xAI Grok (4.7 e Grok Imagine), Anthropic Claude, Google Gemini (con Nano Banana e video Omni) e AWS Bedrock. I modelli con visione accettano foto; importa file di testo e sorgenti. Usando il cloud, si applica la privacy policy di ogni provider.
 
 Su Mac apri una Code Session su una cartella con Grok e strumenti agentici (lettura, modifica, ricerca, git, shell, browser, web e MCP), come un agente da terminale.
 

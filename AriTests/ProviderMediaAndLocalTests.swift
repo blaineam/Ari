@@ -505,6 +505,7 @@ final class ProviderMediaAndLocalTests: XCTestCase {
     }
 
     func testGrokImageGenerationAndEditing() async throws {
+        UserDefaults.standard.removeObject(forKey: "SelectedGrokModel")
         UserDefaults.standard.set("16:9", forKey: "GrokImage_AspectRatio")
         UserDefaults.standard.set("2k", forKey: "GrokImage_Resolution")
         ProviderStub.enqueue(.json(["data": [["url": "https://imgen.x.ai/abc.jpg"]]]))
@@ -522,7 +523,7 @@ final class ProviderMediaAndLocalTests: XCTestCase {
         _ = await CloudModelClient().generateImage(from: "edit", apiKey: "xai", provider: .grok, inputImageDataArray: [Data([1])])
         XCTAssertEqual(sent.url, "https://api.x.ai/v1/images/edits")
         json = try XCTUnwrap(sent.json)
-        XCTAssertEqual(json["model"] as? String, "grok-imagine-image-quality")
+        XCTAssertEqual(json["model"] as? String, "grok-imagine-image-2.0", "the retired quality model is served by 2.0")
         XCTAssertEqual((json["image"] as? [String: Any])?["type"] as? String, "image_url")
 
         ProviderStub.enqueue(.json(["data": [["url": "https://assets.grok.com/e.jpg"]]]))
@@ -767,6 +768,60 @@ final class ProviderMediaAndLocalTests: XCTestCase {
         XCTAssertNotNil(((body["instances"] as? [[String: Any]])?.first)?["referenceImage"])
         XCTAssertEqual(requests[1].url, "https://generativelanguage.googleapis.com/v1beta/operations/abc")
         XCTAssertEqual(requests[4].header("x-goog-api-key"), "AIza")
+    }
+
+    func testGeminiOmniVideoIsOneSynchronousInteraction() async throws {
+        let clip = Data("OMNI".utf8)
+        ProviderStub.enqueue(.json([
+            "id": "v1_abc", "status": "completed", "model": "gemini-omni-1.1-flash",
+            "steps": [
+                ["type": "user_input", "content": [["type": "text", "text": "sunrise"]]],
+                ["type": "thought", "content": [["type": "thought", "text": "…"]]],
+                ["type": "model_output", "content": [["type": "video", "mime_type": "video/mp4", "data": clip.base64EncodedString()]]],
+            ],
+        ]))
+        var states: [String] = []
+        let video = try await CloudModelClient().generateGeminiVideoAndWait(
+            prompt: "sunrise", model: "gemini-omni-1.1-flash", apiKey: "AIza",
+            aspectRatio: "9:16", resolution: "1080p", durationSeconds: 6, inputImageData: Data([1])) { states.append($0) }
+        XCTAssertEqual(video, clip)
+        XCTAssertEqual(states, ["queued", "downloading"])
+        let requests = ProviderStub.recorded
+        XCTAssertEqual(requests.count, 1, "Omni returns the clip inline: nothing to poll, nothing to download")
+        XCTAssertEqual(requests[0].url, "https://generativelanguage.googleapis.com/v1beta/interactions")
+        XCTAssertEqual(requests[0].header("x-goog-api-key"), "AIza")
+        let body = try XCTUnwrap(requests[0].json)
+        XCTAssertEqual(body["model"] as? String, "gemini-omni-1.1-flash")
+        let format = try XCTUnwrap(body["response_format"] as? [String: Any])
+        XCTAssertEqual(format["type"] as? String, "video")
+        XCTAssertEqual(format["aspect_ratio"] as? String, "9:16")
+        XCTAssertEqual(format["resolution"] as? String, "1080p")
+        XCTAssertNil(format["duration"], "Omni has no duration parameter")
+        let input = try XCTUnwrap(body["input"] as? [[String: Any]])
+        XCTAssertEqual(input.map { $0["type"] as? String }, ["image", "text"])
+        XCTAssertEqual(input[0]["data"] as? String, Data([1]).base64EncodedString())
+        XCTAssertEqual(((body["generation_config"] as? [String: Any])?["video_config"] as? [String: Any])?["task"] as? String, "image_to_video")
+
+        // URI delivery is downloaded like a Veo file
+        ProviderStub.enqueue(
+            .json(["status": "completed", "steps": [["type": "model_output", "content": [
+                ["type": "video", "mime_type": "video/mp4", "uri": "https://generativelanguage.googleapis.com/v1beta/files/q:download?alt=media"]]]]]),
+            .data(Data("FILE".utf8)))
+        let fromFile = try await CloudModelClient().generateGeminiVideoAndWait(prompt: "x", model: "gemini-omni-1.1-flash", apiKey: "k")
+        XCTAssertEqual(fromFile, Data("FILE".utf8))
+
+        ProviderStub.enqueue(.json(["error": ["message": "quota"]], status: 429))
+        await expectError({ try await CloudModelClient().generateGeminiVideoAndWait(prompt: "x", model: "gemini-omni-1.1-flash", apiKey: "k") }) {
+            XCTAssertEqual(self.apiMessage($0), "Gemini Omni Error: quota")
+        }
+        ProviderStub.enqueue(.json(["status": "failed", "error": ["message": "unsafe"]]))
+        await expectError({ try await CloudModelClient().generateGeminiVideoAndWait(prompt: "x", model: "gemini-omni-1.1-flash", apiKey: "k") }) {
+            XCTAssertEqual(self.apiMessage($0), "Gemini Omni generation failed: unsafe")
+        }
+        ProviderStub.enqueue(.json(["status": "completed", "steps": [] as [[String: Any]]]))
+        await expectError({ try await CloudModelClient().generateGeminiVideoAndWait(prompt: "x", model: "gemini-omni-1.1-flash", apiKey: "k") }) {
+            guard case ModelError.invalidResponse = $0 else { return XCTFail("\($0)") }
+        }
     }
 
     func testVeoErrorPaths() async {

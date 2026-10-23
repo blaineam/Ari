@@ -53,7 +53,8 @@ final class ChatSendPolicyTests: XCTestCase {
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2"))
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2-pro"))
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .grok, model: "grok-imagine-video-1.5"))
-        XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .gemini, model: "veo-3.1-generate-preview"))
+        XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .gemini, model: "gemini-omni-1.1-flash"))
+        XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .gemini, model: "veo-3.1-generate-preview"), "a stored Veo id is still a video choice")
         XCTAssertFalse(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "gpt-5.5"))
         XCTAssertFalse(ChatSendPolicy.isVideoGenerationRequest(provider: .grok, model: "grok-imagine-image"))
         XCTAssertFalse(ChatSendPolicy.isVideoGenerationRequest(provider: .anthropic, model: "sora-2"),

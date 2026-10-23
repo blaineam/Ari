@@ -5985,6 +5985,58 @@
         }
       }
     },
+    "Access GPT-6, GPT-5, and GPT Image models": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6-, GPT-5- und GPT Image-Modelle nutzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accede a los modelos GPT-6, GPT-5 y GPT Image"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accédez aux modèles GPT-6, GPT-5 et GPT Image"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi ai modelli GPT-6, GPT-5 e GPT Image"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6、GPT-5、GPT Image の各モデルを利用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6, GPT-5, GPT Image 모델 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acesse os modelos GPT-6, GPT-5 e GPT Image"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 GPT-6、GPT-5 和 GPT Image 模型"
+          }
+        }
+      }
+    },
     "AFTER:": {
       "localizations": {
         "zh-Hans": {
@@ -7235,58 +7287,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accedi ai modelli Claude per conversazioni ponderate"
-          }
-        }
-      }
-    },
-    "Access GPT-5, GPT Image, and Sora models": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 GPT-5、GPT Image 和 Sora 模型"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GPT-5、GPT Image、Sora の各モデルを利用"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GPT-5-, GPT Image- und Sora-Modelle nutzen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accédez aux modèles GPT-5, GPT Image et Sora"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accede a los modelos GPT-5, GPT Image y Sora"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GPT-5, GPT Image, Sora 모델 사용"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acesse os modelos GPT-5, GPT Image e Sora"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accedi ai modelli GPT-5, GPT Image e Sora"
           }
         }
       }
@@ -23995,6 +23995,58 @@
         }
       }
     },
+    "Gemini Video Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini-Videoeinstellungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de vídeo de Gemini"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages vidéo Gemini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni video Gemini"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 動画設定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 동영상 설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurações de vídeo do Gemini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini 视频设置"
+          }
+        }
+      }
+    },
     "GPT Image 2": {
       "localizations": {
         "zh-Hans": {
@@ -29507,54 +29559,54 @@
         }
       }
     },
-    "Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini, and local models with multimodal support (e.g., Qwen 3.5 with mmproj).": {
+    "Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4, and local models with multimodal support (e.g., Qwen 3.5 with mmproj).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "图像会直接发送给具备视觉能力的模型进行分析。支持的视觉模型包括 GPT-4o、Claude 3.5 Sonnet、Grok Vision、Gemini，以及支持多模态的本地模型（例如搭配 mmproj 的 Qwen 3.5）。"
+            "value": "图像会直接发送给具备视觉能力的模型进行分析。支持的视觉模型包括 GPT-6、Claude Opus 5.5、Grok 4.7、Gemini 4，以及支持多模态的本地模型（例如搭配 mmproj 的 Qwen 3.5）。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "画像は視覚対応モデルに直接送信されて解析されます。対応する視覚モデルには GPT-4o、Claude 3.5 Sonnet、Grok Vision、Gemini、およびマルチモーダル対応のローカルモデル（例：mmproj を使用した Qwen 3.5）が含まれます。"
+            "value": "画像は視覚対応モデルに直接送信されて解析されます。対応する視覚モデルには GPT-6、Claude Opus 5.5、Grok 4.7、Gemini 4、およびマルチモーダル対応のローカルモデル（例：mmproj を使用した Qwen 3.5）が含まれます。"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bilder werden zur Analyse direkt an Modelle mit Bildverständnis gesendet. Unterstützte Vision-Modelle sind unter anderem GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini sowie lokale Modelle mit Multimodal-Unterstützung (z. B. Qwen 3.5 mit mmproj)."
+            "value": "Bilder werden zur Analyse direkt an Modelle mit Bildverständnis gesendet. Unterstützte Vision-Modelle sind unter anderem GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 sowie lokale Modelle mit Multimodal-Unterstützung (z. B. Qwen 3.5 mit mmproj)."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les images sont envoyées directement aux modèles dotés de la vision pour analyse. Les modèles de vision pris en charge incluent GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini et les modèles locaux compatibles multimodal (par exemple Qwen 3.5 avec mmproj)."
+            "value": "Les images sont envoyées directement aux modèles dotés de la vision pour analyse. Les modèles de vision pris en charge incluent GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 et les modèles locaux compatibles multimodal (par exemple Qwen 3.5 avec mmproj)."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las imágenes se envían directamente a modelos con capacidad de visión para su análisis. Los modelos de visión compatibles incluyen GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini y modelos locales con compatibilidad multimodal (por ejemplo, Qwen 3.5 con mmproj)."
+            "value": "Las imágenes se envían directamente a modelos con capacidad de visión para su análisis. Los modelos de visión compatibles incluyen GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 y modelos locales con compatibilidad multimodal (por ejemplo, Qwen 3.5 con mmproj)."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이미지는 분석을 위해 비전 지원 모델로 직접 전송됩니다. 지원되는 비전 모델에는 GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini 및 멀티모달을 지원하는 로컬 모델(예: mmproj를 사용하는 Qwen 3.5)이 포함됩니다."
+            "value": "이미지는 분석을 위해 비전 지원 모델로 직접 전송됩니다. 지원되는 비전 모델에는 GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 및 멀티모달을 지원하는 로컬 모델(예: mmproj를 사용하는 Qwen 3.5)이 포함됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As imagens são enviadas diretamente para modelos com visão para análise. Os modelos de visão compatíveis incluem GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini e modelos locais com suporte multimodal (por exemplo, Qwen 3.5 com mmproj)."
+            "value": "As imagens são enviadas diretamente para modelos com visão para análise. Os modelos de visão compatíveis incluem GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 e modelos locais com suporte multimodal (por exemplo, Qwen 3.5 com mmproj)."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le immagini vengono inviate direttamente ai modelli con capacità visive per l'analisi. I modelli visivi supportati includono GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini e modelli locali con supporto multimodale (ad esempio Qwen 3.5 con mmproj)."
+            "value": "Le immagini vengono inviate direttamente ai modelli con capacità visive per l'analisi. I modelli visivi supportati includono GPT-6, Claude Opus 5.5, Grok 4.7, Gemini 4 e modelli locali con supporto multimodale (ad esempio Qwen 3.5 con mmproj)."
           }
         }
       }
@@ -54095,58 +54147,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Valore"
-          }
-        }
-      }
-    },
-    "Veo Video Settings": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veo 视频设置"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veo 動画設定"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veo Videoeinstellungen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réglages vidéo Veo"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajustes de vídeo de Veo"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veo 동영상 설정"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configurações de vídeo do Veo"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impostazioni video Veo"
           }
         }
       }

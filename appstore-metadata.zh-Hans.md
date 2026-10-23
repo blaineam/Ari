@@ -35,7 +35,7 @@ Ari 7 新功能：Ari 不仅能生成图片与影片，还能修复你手中的�
 
 把镜头对准眼前的事物，直接发问。Look at Something 会把画面交给你选定的任意模型——设备端、自建或云端——在图片下方给出文字说明，还可朗读出来。你说它听，答完再听，随时接着聊。它就在麦克风旁边，也可加入锁定屏幕、控制中心、操作按钮或 Siri。
 
-使用自己的密钥接入云端服务商：OpenAI（GPT-5 系列与 GPT Image）、xAI Grok（4.5 及 Grok Imagine）、Anthropic Claude、Google Gemini（含 Imagen 与 Veo），以及 AWS Bedrock。支持视觉的模型可接收照片，也可导入文本与源代码文件。使用云端服务时，Ari 会提醒你各服务商的隐私政策同样适用。
+使用自己的密钥接入云端服务商：OpenAI（GPT-6 与 GPT-5 系列及 GPT Image）、xAI Grok（4.7 及 Grok Imagine）、Anthropic Claude、Google Gemini（含 Nano Banana 与 Omni 视频），以及 AWS Bedrock。支持视觉的模型可接收照片，也可导入文本与源代码文件。使用云端服务时，Ari 会提醒你各服务商的隐私政策同样适用。
 
 在 Mac 上，可针对项目文件夹开启 Code Session，用 Grok 调用各类智能体工具——读取、编辑、搜索、git、终端、浏览器、网络与 MCP——让 Ari 的图形界面智能体拥有媲美终端编程智能体的能力。
 
