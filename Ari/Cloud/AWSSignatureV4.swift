@@ -117,13 +117,16 @@ enum AWSBedrockRegion: String, CaseIterable, Codable {
         }
     }
 
-    /// The inference profile prefix for cross-region inference (e.g. "us", "eu", "ap")
+    /// The geographic inference-profile prefix ("us.anthropic.claude-…").
+    /// AWS's prefixes are `us`, `eu`, `apac`, `jp`, `au`, `global` and
+    /// `us-gov` — "ap" was never one, and GovCloud profiles are "us-gov.",
+    /// not "us.", so those two regions used to produce ids Bedrock rejects.
     var inferenceProfilePrefix: String {
         switch self {
         case .usEast1, .usEast2, .usWest2: return "us"
         case .euWest1, .euWest2, .euCentral1: return "eu"
-        case .apSoutheast1, .apSoutheast2, .apNortheast1: return "ap"
-        case .usGovWest1, .usGovEast1: return "us"
+        case .apSoutheast1, .apSoutheast2, .apNortheast1: return "apac"
+        case .usGovWest1, .usGovEast1: return "us-gov"
         }
     }
 
@@ -149,42 +152,112 @@ enum AWSBedrockRegion: String, CaseIterable, Codable {
     var bedrockControlEndpoint: String {
         return "https://bedrock.\(rawValue).amazonaws.com"
     }
+
+    /// Bedrock's Messages-API endpoint ("Claude in Amazon Bedrock"): the same
+    /// request shape as api.anthropic.com, SSE streaming, SigV4 service name
+    /// "bedrock-mantle". Commercial regions only — AWS offers no GovCloud or
+    /// FIPS host for it.
+    var bedrockMessagesEndpoint: String {
+        return "https://bedrock-mantle.\(rawValue).api.aws"
+    }
 }
 
 // MARK: - Available Bedrock Models
 
-struct BedrockModelInfo {
+struct BedrockModelInfo: Codable, Hashable {
     let modelID: String
     let displayName: String
     let provider: String
 
-    static let availableModels: [BedrockModelInfo] = [
-        // Anthropic Claude
-        BedrockModelInfo(modelID: "anthropic.claude-opus-4-6-v1:0", displayName: "Claude Opus 4.6", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-sonnet-4-6-v1:0", displayName: "Claude Sonnet 4.6", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-sonnet-4-20250514-v1:0", displayName: "Claude Sonnet 4", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-3-5-sonnet-20241022-v2:0", displayName: "Claude 3.5 Sonnet v2", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-3-5-haiku-20241022-v1:0", displayName: "Claude 3.5 Haiku", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-3-opus-20240229-v1:0", displayName: "Claude 3 Opus", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-3-sonnet-20240229-v1:0", displayName: "Claude 3 Sonnet", provider: "Anthropic"),
-        BedrockModelInfo(modelID: "anthropic.claude-3-haiku-20240307-v1:0", displayName: "Claude 3 Haiku", provider: "Anthropic"),
+    /// What Bedrock last said this account can run in the selected region
+    /// (`BedrockModelCatalog`), or — before the first successful fetch — the
+    /// fallback below.
+    static var availableModels: [BedrockModelInfo] { BedrockModelCatalog.current }
 
-        // Meta Llama
-        BedrockModelInfo(modelID: "meta.llama3-1-405b-instruct-v1:0", displayName: "Llama 3.1 405B", provider: "Meta"),
-        BedrockModelInfo(modelID: "meta.llama3-1-70b-instruct-v1:0", displayName: "Llama 3.1 70B", provider: "Meta"),
-        BedrockModelInfo(modelID: "meta.llama3-1-8b-instruct-v1:0", displayName: "Llama 3.1 8B", provider: "Meta"),
-
-        // Amazon Titan
-        BedrockModelInfo(modelID: "amazon.titan-text-premier-v1:0", displayName: "Titan Text Premier", provider: "Amazon"),
-        BedrockModelInfo(modelID: "amazon.titan-text-express-v1", displayName: "Titan Text Express", provider: "Amazon"),
-
-        // Mistral
-        BedrockModelInfo(modelID: "mistral.mistral-large-2407-v1:0", displayName: "Mistral Large", provider: "Mistral"),
-        BedrockModelInfo(modelID: "mistral.mixtral-8x7b-instruct-v0:1", displayName: "Mixtral 8x7B", provider: "Mistral"),
+    /// Deliberately short: Bedrock's own answer (ListFoundationModels plus
+    /// ListInferenceProfiles) replaces it on the first successful fetch, so
+    /// this only has to be right enough to pick something before credentials
+    /// are validated. Ids from platform.claude.com's two Bedrock pages,
+    /// 2026-10-22: the bare ids are served by the Messages endpoint, the
+    /// versioned ones by InvokeModel.
+    static let fallbackModels: [BedrockModelInfo] = [
+        BedrockModelInfo(modelID: "anthropic.claude-opus-5-5", displayName: "Claude Opus 5.5", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-sonnet-5-5", displayName: "Claude Sonnet 5.5", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-haiku-5-5", displayName: "Claude Haiku 5.5", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-opus-4-8", displayName: "Claude Opus 4.8", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-sonnet-5", displayName: "Claude Sonnet 5", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-haiku-4-5", displayName: "Claude Haiku 4.5", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-opus-4-6-v1", displayName: "Claude Opus 4.6", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-sonnet-4-6", displayName: "Claude Sonnet 4.6", provider: "Anthropic"),
     ]
 
     static func displayName(for modelID: String) -> String {
-        availableModels.first(where: { $0.modelID == modelID })?.displayName ?? modelID
+        let catalog = BedrockModelCatalog.current + fallbackModels
+        if let hit = catalog.first(where: { $0.modelID == modelID }) { return hit.displayName }
+        // A profile id ("us.anthropic.claude-…") names the same model as its bare id.
+        let bare = CloudModelClient.bedrockVendorModelId(modelID)
+        if let hit = catalog.first(where: { CloudModelClient.bedrockVendorModelId($0.modelID) == bare }) {
+            return hit.displayName
+        }
+        return modelID
+    }
+}
+
+/// The Bedrock model list as Bedrock last reported it, kept in UserDefaults
+/// so the chat picker, Shortcuts, the watch catalog and remote dispatch all
+/// read one list instead of each guessing. Keyed by region: an account's
+/// models differ between regions, and the cross-region profile ids carry
+/// the region's prefix.
+enum BedrockModelCatalog {
+    static let modelsKey = "BedrockModelCatalog"
+    static let regionKey = "BedrockModelCatalogRegion"
+    /// Tests point this at their own suite.
+    nonisolated(unsafe) static var defaults: UserDefaults = .standard
+
+    static var selectedRegion: AWSBedrockRegion {
+        AWSBedrockRegion(rawValue: defaults.string(forKey: "SelectedBedrockRegion") ?? "") ?? .usEast1
+    }
+
+    /// The cached list for the selected region, or the fallback.
+    static var current: [BedrockModelInfo] {
+        cached(for: selectedRegion) ?? BedrockModelInfo.fallbackModels
+    }
+
+    static func cached(for region: AWSBedrockRegion) -> [BedrockModelInfo]? {
+        guard defaults.string(forKey: regionKey) == region.rawValue,
+              let data = defaults.data(forKey: modelsKey),
+              let models = try? JSONDecoder().decode([BedrockModelInfo].self, from: data),
+              !models.isEmpty else { return nil }
+        return models
+    }
+
+    static func store(_ models: [BedrockModelInfo], region: AWSBedrockRegion) {
+        guard !models.isEmpty, let data = try? JSONEncoder().encode(models) else { return }
+        defaults.set(data, forKey: modelsKey)
+        defaults.set(region.rawValue, forKey: regionKey)
+    }
+
+    static func clear() {
+        defaults.removeObject(forKey: modelsKey)
+        defaults.removeObject(forKey: regionKey)
+    }
+
+    /// Asks Bedrock again with whatever Settings holds. Safe to call often:
+    /// nothing happens without credentials, and a failed call keeps the last
+    /// good list rather than emptying the picker.
+    @discardableResult
+    static func refresh() async -> [BedrockModelInfo] {
+        guard BedrockAuth.hasCredentials else { return [] }
+        let region = selectedRegion
+        let client = CloudModelClient()
+        switch BedrockAuth.mode {
+        case .iamCredentials:
+            guard let credentials = AWSCredentials.fromKeychain() else { return [] }
+            return await client.fetchBedrockModels(credentials: credentials, region: region)
+        case .bearerToken:
+            guard let token = BedrockAuth.bearerToken else { return [] }
+            return await client.fetchBedrockModels(bearerToken: token, region: region)
+        }
     }
 }
 

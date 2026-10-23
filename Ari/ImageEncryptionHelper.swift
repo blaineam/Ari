@@ -334,7 +334,7 @@ class ImageEncryptionHelper {
         return content
     }
 
-    // MARK: - Video Storage (Sora 2)
+    // MARK: - Video Storage
 
     /// Saves AI-generated video with encryption if in private conversation
     func saveGeneratedVideo(data: Data, isPrivate: Bool, userPrompt: String? = nil, modelName: String? = nil) throws -> String {

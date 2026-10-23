@@ -266,7 +266,6 @@ final class StoryboardGenerationTests: XCTestCase {
     func testHostedEnginesWithoutCredentialsFailWithoutAnyNetwork() async throws {
         let expected: [(FilmEngine, String)] = [
             (.veo, "no Gemini API key"),
-            (.sora, "no OpenAI API key"),
             (.grokImagine, "no xAI credentials"),
         ]
         for (engine, message) in expected {
@@ -278,6 +277,17 @@ final class StoryboardGenerationTests: XCTestCase {
             XCTAssertTrue(reason.hasPrefix(engine.label + ": ") && reason.contains(message),
                           "\(engine): \(film.segments[0].failureReason ?? "nil")")
         }
+    }
+
+    /// OpenAI shut Sora down on 2026-09-24 and the engine is gone; a film saved
+    /// with it must still load (StoryboardStore.load swallows decode failures,
+    /// so an unknown engine would make the whole film vanish), following the
+    /// chat selection like a film that never chose one.
+    func testAFilmSavedWithTheRetiredSoraEngineStillDecodes() throws {
+        let decoder = JSONDecoder()
+        XCTAssertEqual(try decoder.decode(FilmEngine.self, from: Data("\"sora\"".utf8)), .followsChat)
+        XCTAssertEqual(try decoder.decode(FilmEngine.self, from: Data("\"grokImagine\"".utf8)), .grokImagine)
+        XCTAssertFalse(FilmEngine.allCases.map(\.rawValue).contains("sora"))
     }
 
     // MARK: Progress and estimates

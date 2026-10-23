@@ -1043,16 +1043,16 @@ struct ImageGenerationContent: View {
 
             Divider()
 
-            Text("Video Generation with Sora 2")
+            Text("Video Generation")
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("Ari supports AI video generation using OpenAI's Sora 2 model, allowing you to create videos from text descriptions.")
+            Text("Ari makes short videos from a text description with Gemini Omni Flash or Grok Imagine Video, using your own API key for that provider.")
                 .font(.body)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "Sora 2 (Fast) - Quick video generation, 720p")
-                BulletPoint(text: "Sora 2 Pro (High Quality) - Higher quality, more detailed videos")
+                BulletPoint(text: "Gemini Omni Flash (Google) - picks the clip length itself; image-to-video from an attached photo")
+                BulletPoint(text: "Grok Imagine Video (xAI) - choose aspect ratio, resolution and length in Grok Video Settings")
             }
 
             Text("How to Generate Videos")
@@ -1060,14 +1060,14 @@ struct ImageGenerationContent: View {
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Select 'Sora 2' or 'Sora 2 Pro' from the OpenAI models in the model selector")
+                NumberedStep(number: 1, text: "Select Gemini Omni Flash from the Gemini models, or Grok Imagine Video from the Grok models, in the model selector")
                 NumberedStep(number: 2, text: "Enter your video description prompt")
                 NumberedStep(number: 3, text: "Send the prompt - video generation will begin")
                 NumberedStep(number: 4, text: "Progress is shown as the video generates (may take several minutes)")
                 NumberedStep(number: 5, text: "The completed video appears in the conversation and can be played or shared")
             }
 
-            InfoBox(text: "Video generation requires an OpenAI API key and is only triggered when you explicitly select a Sora model.")
+            InfoBox(text: "Video generation needs a Gemini or xAI API key and only runs when you explicitly select a video model.")
 
             Text("Image-to-Video")
                 .font(.headline)
@@ -1080,7 +1080,7 @@ struct ImageGenerationContent: View {
                 .font(.headline)
                 .padding(.top, 8)
 
-            Text("Video generation uses significantly more API credits than text or image generation. Check OpenAI's pricing for current Sora 2 rates.")
+            Text("Video generation uses far more API credit than text or images. Check Google's and xAI's pricing for current video rates.")
                 .font(.body)
                 .foregroundColor(.secondary)
         }

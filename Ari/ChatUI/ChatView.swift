@@ -1084,7 +1084,7 @@ struct ChatView: View {
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = ModelSelectionHelper.geminiDefaultChatModel
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
     @AppStorage(CustomEndpointSettings.selectedModelKey) private var selectedCustomEndpointModel = ""
-    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-5-5"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
     @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false
@@ -1097,8 +1097,6 @@ struct ChatView: View {
     @AppStorage("GrokVideoAspectRatio") private var grokVideoAspectRatio = "16:9"
     @AppStorage("GrokVideoResolution") private var grokVideoResolution = "720p"
     @AppStorage("GrokVideoDuration") private var grokVideoDuration = 5
-    @AppStorage("SoraVideoSize") private var soraVideoSize = "1280x720"
-    @AppStorage("SoraVideoDuration") private var soraVideoDuration = 8
 
     // OpenAI image generation settings
     @AppStorage("ImageGeneration_Size") private var imageGenSize = "1024x1024"
@@ -2830,27 +2828,6 @@ struct ChatView: View {
                     }
                 } label: {
                     Label("Grok Video Settings", systemImage: "film")
-                }
-            }
-
-            // Video generation settings (for Sora 2)
-            if useSelectedModel && selectedCloudProvider == .openai &&
-               !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty {
-                Menu {
-                    Picker("Video Size", selection: $soraVideoSize) {
-                        Text("720p (1280x720)").tag("1280x720")
-                        Text("1080p (1920x1080)").tag("1920x1080")
-                        Text("Square (1080x1080)").tag("1080x1080")
-                        Text("Portrait (720x1280)").tag("720x1280")
-                    }
-
-                    Picker("Duration", selection: $soraVideoDuration) {
-                        Text("4 seconds").tag(4)
-                        Text("8 seconds").tag(8)
-                        Text("12 seconds").tag(12)
-                    }
-                } label: {
-                    Label("Sora Video Settings", systemImage: "film")
                 }
             }
 
@@ -9342,12 +9319,10 @@ struct ChatView: View {
 
         // Apply video settings from QueuedPrompt (save originals, apply overrides, restore after)
         // Video gen handlers read from AppStorage, so we temporarily override them
-        var origVideoSettings: (String, Int, String, String, Int, String, String, Int)? = nil
+        var origVideoSettings: (String, String, Int, String, String, Int)? = nil
         if let vs = queuedPrompt.videoSettings {
             await MainActor.run {
-                origVideoSettings = (soraVideoSize, soraVideoDuration, grokVideoAspectRatio, grokVideoResolution, grokVideoDuration, veoAspectRatio, veoResolution, veoDuration)
-                if let v = vs.soraVideoSize { self.soraVideoSize = v }
-                if let v = vs.soraVideoDuration { self.soraVideoDuration = v }
+                origVideoSettings = (grokVideoAspectRatio, grokVideoResolution, grokVideoDuration, veoAspectRatio, veoResolution, veoDuration)
                 if let v = vs.grokVideoAspectRatio { self.grokVideoAspectRatio = v }
                 if let v = vs.grokVideoResolution { self.grokVideoResolution = v }
                 if let v = vs.grokVideoDuration { self.grokVideoDuration = v }
@@ -9530,14 +9505,12 @@ struct ChatView: View {
 
             // Restore original video settings
             if let orig = origVideoSettings {
-                self.soraVideoSize = orig.0
-                self.soraVideoDuration = orig.1
-                self.grokVideoAspectRatio = orig.2
-                self.grokVideoResolution = orig.3
-                self.grokVideoDuration = orig.4
-                self.veoAspectRatio = orig.5
-                self.veoResolution = orig.6
-                self.veoDuration = orig.7
+                self.grokVideoAspectRatio = orig.0
+                self.grokVideoResolution = orig.1
+                self.grokVideoDuration = orig.2
+                self.veoAspectRatio = orig.3
+                self.veoResolution = orig.4
+                self.veoDuration = orig.5
             }
 
             // Restore this device's own picture model choice
@@ -12306,16 +12279,17 @@ struct ChatView: View {
 
             // Choose provider based on request type and available API keys
             if isVideoRequest {
-                // Video generation - prefer Gemini Omni Flash, then Grok, then OpenAI Sora
-                if let geminiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !geminiKey.isEmpty {
-                    pendingCloudProvider = .gemini
-                    pendingCloudModel = ModelSelectionHelper.geminiDefaultVideoModel
-                } else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
+                // Video generation - prefer Gemini Omni Flash, then Grok Imagine.
+                // OpenAI's Sora was the last resort until OpenAI shut the Videos
+                // API down on September 24, 2026; with no key at all the Gemini
+                // handler is the one that explains which key is missing.
+                if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty,
+                   (KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) ?? "").isEmpty {
                     pendingCloudProvider = .grok
                     pendingCloudModel = "grok-imagine-video"
                 } else {
-                    pendingCloudProvider = .openai
-                    pendingCloudModel = "sora-2"
+                    pendingCloudProvider = .gemini
+                    pendingCloudModel = ModelSelectionHelper.geminiDefaultVideoModel
                 }
             } else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
@@ -13495,7 +13469,7 @@ struct ChatView: View {
         }
     }
 
-    // MARK: - Video Generation with Sora 2
+    // MARK: - Video Generation
     private func handleVideoGeneration(_ prompt: String, conversationID: UUID, inputImageData: Data? = nil) async {
         // CRITICAL: Get the target conversation and use ITS settings
         guard let targetResult = getTargetConversation(conversationID: conversationID) else {
@@ -13528,33 +13502,13 @@ struct ChatView: View {
             return
         }
 
-        // Determine Sora model (default to sora-2)
-        let soraModel: SoraModel = conversationModel == "sora-2-pro" ? .sora2Pro : .sora2
-
-        // Get OpenAI API key (Sora requires OpenAI)
-        guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
-            if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
-                let lastIndex = targetConversation.messages.count - 1
-                targetConversation.messages[lastIndex].content = "⚠️ Please configure OpenAI API key for video generation"
-                await MainActor.run {
-                    chatModel.update(targetConversation)
-                    if isCurrentlyViewed {
-                        chatModel.current = targetConversation
-                        scrollID = UUID()
-                    }
-                    self.loading = false
-                }
-            }
-            return
-        }
-
-        // Update message to show video generation is starting
+        // Nothing else makes video. OpenAI's Sora used to be the fallback
+        // here until OpenAI shut the Videos API down on September 24, 2026.
+        print("⚠️ \(conversationProvider.rawValue)/\(conversationModel) does not generate video")
         if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
             let lastIndex = targetConversation.messages.count - 1
-            targetConversation.messages[lastIndex].content = "🎬 Generating video with \(soraModel.displayName)..."
-            targetConversation.messages[lastIndex].videoGenerationStatus = .queued
-            targetConversation.messages[lastIndex].videoGenerationProgress = 0
-
+            targetConversation.messages[lastIndex].videoGenerationStatus = .failed
+            targetConversation.messages[lastIndex].content = String(localized: "⚠️ This model does not generate video. Choose Gemini Omni Flash or Grok Imagine Video.")
             await MainActor.run {
                 chatModel.update(targetConversation)
                 if isCurrentlyViewed {
@@ -13563,187 +13517,9 @@ struct ChatView: View {
                 }
             }
         }
-
-        // Use passed-in image data or fall back to selectedImages
-        var inputImage: Data? = inputImageData
-        if inputImage == nil && !selectedImages.isEmpty {
-            #if os(iOS)
-            inputImage = selectedImages.first?.jpegDataUpright(compressionQuality: 0.9)
-            #endif
-        }
-
-        let client = CloudModelClient()
-
-        do {
-            // Convert size string to enum
-            let videoSize = SoraVideoSize(rawValue: soraVideoSize) ?? .hd720
-
-            // Create video job and poll for completion
-            let createResponse = try await client.createSoraVideo(
-                prompt: prompt,
-                apiKey: apiKey,
-                model: soraModel,
-                size: videoSize,
-                seconds: soraVideoDuration,
-                inputImageData: inputImage
-            )
-
-            let videoId = createResponse.id
-            print("🎬 Sora video job created: \(videoId)")
-
-            // Update message with job ID
-            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
-                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
-                    let lastIndex = targetConv.messages.count - 1
-                    targetConv.messages[lastIndex].videoGenerationJobId = videoId
-                    targetConv.messages[lastIndex].videoGenerationStatus = .inProgress
-                    await MainActor.run {
-                        chatModel.update(targetConv)
-                    }
-                }
-            }
-
-            // Poll for completion
-            var attempts = 0
-            let maxAttempts = 180  // 30 minutes with 10-second intervals
-            var status: SoraVideoResponse?
-
-            while attempts < maxAttempts {
-                try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
-                status = try await client.getSoraVideoStatus(videoId: videoId, apiKey: apiKey)
-                let progress = status?.progress ?? 0
-
-                print("🎬 Sora video status: \(status?.status ?? "unknown"), progress: \(progress)%")
-
-                // Update progress in UI
-                if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
-                    if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
-                        let lastIndex = targetConv.messages.count - 1
-                        targetConv.messages[lastIndex].videoGenerationProgress = progress
-                        targetConv.messages[lastIndex].content = "🎬 Generating video... \(progress)%"
-                        await MainActor.run {
-                            chatModel.update(targetConv)
-                            if self.chatModel.current?.id == conversationID {
-                                self.chatModel.current = targetConv
-                            }
-                        }
-                    }
-                }
-
-                if status?.status == "completed" {
-                    break
-                } else if status?.status == "failed" {
-                    throw ModelError.apiError(status?.error?.message ?? "Video generation failed")
-                }
-
-                attempts += 1
-            }
-
-            guard status?.status == "completed" else {
-                throw ModelError.apiError("Video generation timed out")
-            }
-
-            // Download video and thumbnail
-            print("🎬 Sora video completed! Downloading...")
-            let videoData = try await client.downloadSoraVideo(videoId: videoId, apiKey: apiKey)
-
-            var thumbnailData: Data? = nil
-            do {
-                thumbnailData = try await client.downloadSoraVideoThumbnail(videoId: videoId, apiKey: apiKey)
-            } catch {
-                print("⚠️ Failed to download thumbnail: \(error)")
-            }
-
-            // Save video locally
-            guard var targetConv = getTargetConversation(conversationID: conversationID)?.conversation else {
-                print("⚠️ Cannot find target conversation for saving video")
-                return
-            }
-            let isPrivate = targetConv.isPrivate
-            let isCurrentlyViewedNow = chatModel.current?.id == conversationID
-
-            // Create GeneratedVideos directory (use iCloud if available, same as Message.getVideoURL)
-            let docsDir = iCloudManager.shared.getDocumentsDirectory()
-            let videosDir = docsDir.appendingPathComponent(isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos")
-            try FileManager.default.createDirectory(at: videosDir, withIntermediateDirectories: true)
-
-            // Save video file
-            let videoFilename = "\(UUID().uuidString).mp4"
-            let videoURL = videosDir.appendingPathComponent(videoFilename)
-
-            let finalVideoData: Data
-            if isPrivate {
-                finalVideoData = try EncryptionManager.shared.encrypt(videoData)
-            } else {
-                finalVideoData = videoData
-            }
-            try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
-
-            // Save thumbnail if available
-            var thumbnailFilename: String? = nil
-            if let thumbData = thumbnailData {
-                thumbnailFilename = "\(UUID().uuidString).webp"
-                let thumbnailURL = videosDir.appendingPathComponent(thumbnailFilename!)
-                let finalThumbData: Data
-                if isPrivate {
-                    finalThumbData = try EncryptionManager.shared.encrypt(thumbData)
-                } else {
-                    finalThumbData = thumbData
-                }
-                try finalThumbData.write(to: thumbnailURL, options: [.atomic, .completeFileProtection])
-            }
-
-            // Update message with video info
-            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
-                let lastIndex = targetConv.messages.count - 1
-                targetConv.messages[lastIndex].videoFilename = videoFilename
-                targetConv.messages[lastIndex].videoThumbnailFilename = thumbnailFilename
-                targetConv.messages[lastIndex].videoGenerationStatus = .completed
-                targetConv.messages[lastIndex].videoGenerationProgress = 100
-                targetConv.messages[lastIndex].content = "✨ Video generated successfully!"
-                targetConv.messages[lastIndex].generatedByProvider = .openai
-                targetConv.messages[lastIndex].generatedByModel = soraModel.rawValue
-
-                await MainActor.run {
-                    chatModel.update(targetConv)
-                    if isCurrentlyViewedNow {
-                        chatModel.current = targetConv
-                        scrollID = UUID()
-                    }
-                }
-            }
-
-            print("🎬 Video saved to: \(videoFilename)")
-
-        } catch {
-            print("🔴 Video generation error: \(error)")
-            // Update message with error
-            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
-                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
-                    let lastIndex = targetConv.messages.count - 1
-                    targetConv.messages[lastIndex].videoGenerationStatus = .failed
-                    targetConv.messages[lastIndex].content = "❌ Video generation failed: \(error.localizedDescription)"
-                    await MainActor.run {
-                        chatModel.update(targetConv)
-                        if chatModel.current?.id == conversationID {
-                            chatModel.current = targetConv
-                            scrollID = UUID()
-                        }
-                    }
-                }
-            }
-        }
-
-        // Clean up
         await MainActor.run {
             self.loading = false
             self.conversationsLoading.remove(conversationID)
-            self.selectedImages = []
-
-            if self.voiceManager.conversationMode {
-                self.voiceManager.resumeListeningInConversationMode()
-            }
-
             #if os(iOS)
             updateIdleTimerState()
             #endif
@@ -14633,27 +14409,15 @@ struct ChatView: View {
     }
 
     private func fetchBedrockModels() async {
-        // Only fetch if credentials are available
-        guard BedrockAuth.hasCredentials else { return }
-
-        let client = CloudModelClient()
-        let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
-        let region = AWSBedrockRegion(rawValue: regionStr) ?? .usEast1
-
-        let models: [BedrockModelInfo]
-        if BedrockAuth.mode == .iamCredentials, let creds = AWSCredentials.fromKeychain() {
-            models = await client.fetchBedrockModels(credentials: creds, region: region)
-        } else if BedrockAuth.mode == .bearerToken, let token = BedrockAuth.bearerToken {
-            models = await client.fetchBedrockModels(bearerToken: token, region: region)
-        } else {
-            models = []
-        }
-
+        // Bedrock is asked what it serves; the answer lives in
+        // BedrockModelCatalog, which Shortcuts, the watch catalog and remote
+        // dispatch read too. A failed fetch keeps the last good list.
+        await BedrockModelCatalog.refresh()
+        let models = BedrockModelInfo.availableModels
         await MainActor.run {
-            if !models.isEmpty {
+            if availableBedrockModels != models {
                 availableBedrockModels = models
             }
-            // Keep static fallback if API fetch returns empty
         }
     }
     
@@ -16738,9 +16502,9 @@ enum ChatSendPolicy {
             "write a prompt", "write me a prompt", "write a video prompt", "write an image prompt",
             "create a prompt", "create me a prompt", "make a prompt",
             "generate a prompt", "come up with a prompt", "suggest a prompt",
-            "video ai prompt", "image ai prompt", "sora prompt", "sora 2 prompt", "video prompt",
-            "prompt for sora", "prompt for video", "prompt for image", "prompt that will",
-            "write a sora", "write me a sora", "dalle prompt", "dall-e prompt", "midjourney prompt"
+            "video ai prompt", "image ai prompt", "video prompt",
+            "prompt for video", "prompt for image", "prompt that will",
+            "dalle prompt", "dall-e prompt", "midjourney prompt"
         ]
         let isAskingForPrompt = promptWritingPatterns.contains { lowercaseText.contains($0) }
         if isAskingForPrompt {
@@ -16789,12 +16553,9 @@ enum ChatSendPolicy {
     static func isVideoGenerationRequest(provider conversationProvider: ModelProvider, model conversationModel: String) -> Bool {
         // ONLY trigger video generation when a video model is explicitly selected
         // Video generation is expensive and should never auto-trigger based on keywords
-        if conversationProvider == .openai {
-            // Check if sora-2 or sora-2-pro is selected
-            if ["sora-2", "sora-2-pro"].contains(conversationModel) {
-                return true
-            }
-        }
+        // OpenAI makes no video: Sora and the Videos API were shut down on
+        // September 24, 2026, so a conversation still carrying "sora-2" is a
+        // plain chat with whatever OpenAI answers.
 
         // Check for Grok video models (grok-imagine-video, grok-imagine-video-1.5)
         if conversationProvider == .grok {

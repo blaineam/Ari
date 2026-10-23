@@ -254,8 +254,11 @@ final class BotRoutingTests: XCTestCase {
         let bot = makeBot(.bedrock) { UserDefaults.standard.set("us-west-2", forKey: "SelectedBedrockRegion") }
         await bot.respond(to: "hello zqbot", isUsingSpeech: false)
         XCTAssertEqual(bot.lastUsedProvider, .bedrock)
-        XCTAssertEqual(ProviderStub.last?.header("Authorization"), "Bearer ABSK")
-        XCTAssertEqual(ProviderStub.last?.request.url?.host, "bedrock-runtime.us-west-2.amazonaws.com")
+        // The default model (Claude Sonnet 5.5) lives on Bedrock's Messages
+        // endpoint, where the bearer token travels as x-api-key.
+        XCTAssertEqual(ProviderStub.last?.header("x-api-key"), "ABSK")
+        XCTAssertNil(ProviderStub.last?.header("Authorization"))
+        XCTAssertEqual(ProviderStub.last?.request.url?.host, "bedrock-mantle.us-west-2.api.aws")
         XCTAssertTrue(output(bot).hasPrefix("I need more context"), "an empty stream is replaced by the prompt guide")
     }
 

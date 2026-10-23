@@ -309,7 +309,7 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         case .openAICompatible:
             return configuredCustomEndpointModel
         case .bedrock:
-            return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
+            return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-5-5"
         case .drawThings:
             return selectedDrawThingsModel
         case .claudeAgent:
@@ -1411,7 +1411,7 @@ struct AskAri: AppIntent {
                     ?? MLXModelRegistry.recommendedLocalModelName
                 return make(.local, name)
             case .bedrock:
-                return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0")
+                return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-5-5")
             case .gemini, .drawThings, .claudeAgent:
                 return nil // never reachable from AIProviderEnum
             }
@@ -2324,7 +2324,7 @@ enum AriSettingsCatalog {
             id: "SelectedBedrockModel",
             displayName: "Bedrock Model",
             kind: .choice(BedrockModelInfo.availableModels.map(\.modelID)),
-            defaultValue: "anthropic.claude-sonnet-4-6-v1:0"
+            defaultValue: "anthropic.claude-sonnet-5-5"
         ),
         AriSettingDefinition(
             id: "SelectedBedrockRegion",

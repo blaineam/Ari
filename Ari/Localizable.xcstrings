@@ -10359,58 +10359,6 @@
         }
       }
     },
-    "Ari supports AI video generation using OpenAI's Sora 2 model, allowing you to create videos from text descriptions.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari 支持使用 OpenAI 的 Sora 2 模型生成 AI 视频，让你通过文字描述创建视频。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari は OpenAI の Sora 2 モデルによる AI 動画生成に対応しており、テキストの説明から動画を作成できます。"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari unterstützt KI-Videogenerierung mit dem Sora 2 Modell von OpenAI, sodass du Videos aus Textbeschreibungen erstellen kannst."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari prend en charge la génération de vidéos par IA avec le modèle Sora 2 d'OpenAI, ce qui vous permet de créer des vidéos à partir de descriptions textuelles."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari admite la generación de vídeo con IA mediante el modelo Sora 2 de OpenAI, lo que te permite crear vídeos a partir de descripciones de texto."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari는 OpenAI의 Sora 2 모델을 사용한 AI 동영상 생성을 지원하여 텍스트 설명으로 동영상을 만들 수 있습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Ari é compatível com geração de vídeo por IA usando o modelo Sora 2 da OpenAI, permitindo criar vídeos a partir de descrições em texto."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ari supporta la generazione di video con IA tramite il modello Sora 2 di OpenAI, consentendoti di creare video da descrizioni testuali."
-          }
-        }
-      }
-    },
     "Ari supports multiple image generation models, allowing you to create images from text descriptions.": {
       "localizations": {
         "zh-Hans": {
@@ -46899,58 +46847,6 @@
         }
       }
     },
-    "Sora Video Settings": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora 视频设置"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora ビデオ設定"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora Videoeinstellungen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réglages vidéo Sora"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajustes de vídeo de Sora"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora 비디오 설정"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configurações de vídeo do Sora"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impostazioni video Sora"
-          }
-        }
-      }
-    },
     "Speak ${text}": {
       "localizations": {
         "zh-Hans": {
@@ -54307,58 +54203,6 @@
         }
       }
     },
-    "Video Generation with Sora 2": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 Sora 2 生成视频"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora 2 で動画を生成"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Videogenerierung mit Sora 2"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Génération de vidéos avec Sora 2"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Generación de vídeo con Sora 2"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sora 2로 동영상 생성"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geração de vídeo com Sora 2"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Generazione video con Sora 2"
-          }
-        }
-      }
-    },
     "Video Pricing Note": {
       "localizations": {
         "zh-Hans": {
@@ -54511,58 +54355,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dimensioni video"
-          }
-        }
-      }
-    },
-    "Video generation uses significantly more API credits than text or image generation. Check OpenAI's pricing for current Sora 2 rates.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "生成视频消耗的 API 额度远高于生成文本或图片。当前 Sora 2 费率请查看 OpenAI 的定价页面。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "動画生成は、テキストや画像の生成よりもはるかに多くの API クレジットを消費します。現在の Sora 2 の料金は OpenAI の価格ページでご確認ください。"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Videogenerierung verbraucht deutlich mehr API-Guthaben als die Text- oder Bildgenerierung. Aktuelle Sora 2-Preise findest du in der Preisübersicht von OpenAI."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La génération de vidéos consomme beaucoup plus de crédits API que la génération de texte ou d'images. Consultez la tarification d'OpenAI pour connaître les tarifs actuels de Sora 2."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La generación de vídeo consume muchos más créditos de API que la de texto o imágenes. Consulta los precios de OpenAI para ver las tarifas actuales de Sora 2."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "동영상 생성은 텍스트나 이미지 생성보다 훨씬 많은 API 크레딧을 사용합니다. 현재 Sora 2 요금은 OpenAI의 가격 정보를 확인하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A geração de vídeo consome muito mais créditos de API do que a geração de texto ou imagens. Consulte os preços da OpenAI para ver as tarifas atuais do Sora 2."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La generazione di video consuma molti più crediti API rispetto a quella di testo o immagini. Consulta i prezzi di OpenAI per le tariffe attuali di Sora 2."
           }
         }
       }
@@ -94007,6 +93799,214 @@
           "stringUnit": {
             "state": "translated",
             "value": "图片附件：完全支持。附加的图片会直接发送到设备上的模型，模型可直接看到图片本身，任何内容都不会离开你的设备。"
+          }
+        }
+      }
+    },
+    "Video Generation": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videogenerierung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generación de vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Génération de vidéos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generazione video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画生成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동영상 생성"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geração de vídeo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频生成"
+          }
+        }
+      }
+    },
+    "Ari makes short videos from a text description with Gemini Omni Flash or Grok Imagine Video, using your own API key for that provider.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari erstellt kurze Videos aus einer Textbeschreibung mit Gemini Omni Flash oder Grok Imagine Video – mit deinem eigenen API-Schlüssel für den jeweiligen Anbieter."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari crea vídeos cortos a partir de una descripción de texto con Gemini Omni Flash o Grok Imagine Video, usando tu propia clave de API de ese proveedor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari crée de courtes vidéos à partir d'une description textuelle avec Gemini Omni Flash ou Grok Imagine Video, en utilisant votre propre clé d'API pour ce fournisseur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari crea brevi video da una descrizione testuale con Gemini Omni Flash o Grok Imagine Video, usando la tua chiave API per quel provider."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari は Gemini Omni Flash または Grok Imagine Video を使い、テキストの説明から短い動画を作成します。各プロバイダーのご自身の API キーを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari는 Gemini Omni Flash 또는 Grok Imagine Video로 텍스트 설명에서 짧은 동영상을 만듭니다. 해당 제공업체의 본인 API 키를 사용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari cria vídeos curtos a partir de uma descrição em texto com o Gemini Omni Flash ou o Grok Imagine Video, usando sua própria chave de API desse provedor."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 使用 Gemini Omni Flash 或 Grok Imagine Video，根据文字描述生成短视频，并使用你自己的该服务商 API 密钥。"
+          }
+        }
+      }
+    },
+    "Video generation uses far more API credit than text or images. Check Google's and xAI's pricing for current video rates.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Videogenerierung verbraucht weit mehr API-Guthaben als Text oder Bilder. Die aktuellen Videopreise findest du bei Google und xAI."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La generación de vídeo consume mucho más crédito de API que el texto o las imágenes. Consulta los precios de Google y xAI para ver las tarifas actuales de vídeo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La génération de vidéos consomme bien plus de crédit d'API que le texte ou les images. Consultez les tarifs de Google et de xAI pour connaître les prix actuels de la vidéo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La generazione video consuma molto più credito API rispetto a testo o immagini. Controlla i prezzi di Google e xAI per le tariffe video attuali."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画生成はテキストや画像よりもはるかに多くの API クレジットを消費します。最新の動画料金は Google と xAI の料金表をご確認ください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "동영상 생성은 텍스트나 이미지보다 훨씬 많은 API 크레딧을 사용합니다. 현재 동영상 요금은 Google과 xAI의 가격 정책을 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A geração de vídeo consome muito mais crédito de API do que texto ou imagens. Confira os preços do Google e da xAI para as tarifas atuais de vídeo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频生成消耗的 API 额度远多于文字或图片。请查看 Google 和 xAI 的定价以了解当前视频费率。"
+          }
+        }
+      }
+    },
+    "⚠️ This model does not generate video. Choose Gemini Omni Flash or Grok Imagine Video.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Dieses Modell erzeugt keine Videos. Wähle Gemini Omni Flash oder Grok Imagine Video."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Este modelo no genera vídeo. Elige Gemini Omni Flash o Grok Imagine Video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Ce modèle ne génère pas de vidéo. Choisissez Gemini Omni Flash ou Grok Imagine Video."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Questo modello non genera video. Scegli Gemini Omni Flash o Grok Imagine Video."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ このモデルは動画を生成しません。Gemini Omni Flash または Grok Imagine Video を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ 이 모델은 동영상을 생성하지 않습니다. Gemini Omni Flash 또는 Grok Imagine Video를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Este modelo não gera vídeo. Escolha o Gemini Omni Flash ou o Grok Imagine Video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ 此模型不生成视频。请选择 Gemini Omni Flash 或 Grok Imagine Video。"
           }
         }
       }

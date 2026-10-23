@@ -50,8 +50,9 @@ final class ChatSendPolicyTests: XCTestCase {
     // MARK: Video requests
 
     func testOnlyAnExplicitVideoModelMakesVideo() {
-        XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2"))
-        XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2-pro"))
+        XCTAssertFalse(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2"),
+                       "OpenAI shut Sora and the Videos API down on 2026-09-24; a stored sora-2 is a plain chat")
+        XCTAssertFalse(ChatSendPolicy.isVideoGenerationRequest(provider: .openai, model: "sora-2-pro"))
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .grok, model: "grok-imagine-video-1.5"))
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .gemini, model: "gemini-omni-1.1-flash"))
         XCTAssertTrue(ChatSendPolicy.isVideoGenerationRequest(provider: .gemini, model: "veo-3.1-generate-preview"), "a stored Veo id is still a video choice")

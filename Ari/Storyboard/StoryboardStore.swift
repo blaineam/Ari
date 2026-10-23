@@ -486,7 +486,7 @@ final class StoryboardStore: ObservableObject {
             switch engine {
             case .drawThings, .followsChat:
                 movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
-            case .veo, .grokImagine, .sora:
+            case .veo, .grokImagine:
                 movie = try await renderInTheCloud(
                     segment, engine: engine, startFrame: startFrame,
                     narrating: storyboard.narrationMode == .prompted,
@@ -738,21 +738,6 @@ final class StoryboardStore: ObservableObject {
                 resolution: defaults.string(forKey: "GrokVideoResolution") ?? "720p",
                 inputImageData: startFrame,
                 onProgress: report
-            ).videoData
-        case .sora:
-            guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey),
-                  !key.isEmpty else {
-                throw StoryboardError.exportFailed("no OpenAI API key — add one in Settings")
-            }
-            let size = SoraVideoSize(rawValue: defaults.string(forKey: "SoraVideoSize") ?? "") ?? .hd720
-            data = try await client.generateSoraVideoAndWait(
-                prompt: prompt,
-                apiKey: key,
-                model: SoraModel(rawValue: model) ?? .sora2,
-                size: size,
-                seconds: seconds,
-                inputImageData: startFrame,
-                onProgress: { _, stage in report(stage) }
             ).videoData
         case .drawThings, .followsChat:
             throw StoryboardError.exportFailed("not a hosted engine")

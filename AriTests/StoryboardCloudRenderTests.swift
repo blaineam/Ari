@@ -94,24 +94,6 @@ final class StoryboardCloudRenderTests: XCTestCase {
 
     // MARK: Engines
 
-    func testASoraShotIsCreatedPolledDownloadedAndKept() async throws {
-        let bytes = try await movieBytes()
-        _ = KeychainManager.shared.setString("sk-test", forKey: KeychainManager.openAIAPIKey)
-        func job(_ status: String) -> ProviderStub.Reply {
-            .json(["id": "video_9", "object": "video", "created_at": 1, "status": status, "model": "sora-2"])
-        }
-        ProviderStub.enqueue(job("queued"), job("in_progress"), job("completed"), .data(bytes), .text("", status: 404))
-        let film = oneShotFilm(engine: .sora, frames: 81, fps: 16)
-        await store.generate(film)
-
-        try assertRendered(film, bytes: bytes)
-        let create = try XCTUnwrap(ProviderStub.recorded.first?.json)
-        XCTAssertEqual(create["seconds"] as? String, "5", "81 frames at 16 fps is five seconds")
-        XCTAssertTrue((create["prompt"] as? String ?? "").contains("A kite over the sea"))
-        XCTAssertEqual(ProviderStub.recorded.first?.header("Authorization"), "Bearer sk-test")
-        XCTAssertEqual(store.storyboards.first { $0.id == film.id }?.segments[0].takes.first?.engine, FilmEngine.sora.label)
-    }
-
     func testAVeoShotIsPolledUntilDoneThenDownloaded() async throws {
         let bytes = try await movieBytes()
         _ = KeychainManager.shared.setString("AIza-test", forKey: KeychainManager.geminiAPIKey)
@@ -152,29 +134,27 @@ final class StoryboardCloudRenderTests: XCTestCase {
     }
 
     func testAHostedFailureIsReportedAgainstTheEngineAndLeavesTheShotFailed() async throws {
-        _ = KeychainManager.shared.setString("sk-test", forKey: KeychainManager.openAIAPIKey)
+        _ = KeychainManager.shared.setString("xai-test", forKey: KeychainManager.grokAPIKey)
         ProviderStub.enqueue(.json(["error": ["message": "Invalid size"]], status: 400))
-        let film = oneShotFilm(engine: .sora)
+        let film = oneShotFilm(engine: .grokImagine)
         await store.generate(film)
 
         let done = try XCTUnwrap(store.storyboards.first { $0.id == film.id })
         XCTAssertEqual(done.segments[0].state, .failed)
-        XCTAssertTrue(done.segments[0].failureReason?.hasPrefix(FilmEngine.sora.label + ": ") ?? false)
+        XCTAssertTrue(done.segments[0].failureReason?.hasPrefix(FilmEngine.grokImagine.label + ": ") ?? false)
         XCTAssertTrue(done.segments[0].takes.isEmpty)
         XCTAssertEqual(store.lastError, done.segments[0].failureReason)
     }
 
     func testTheNextShotOpensOnTheLastFrameOfTheOneBefore() async throws {
         let bytes = try await movieBytes()
-        _ = KeychainManager.shared.setString("sk-test", forKey: KeychainManager.openAIAPIKey)
-        func job(_ status: String) -> ProviderStub.Reply {
-            .json(["id": "video_9", "object": "video", "created_at": 1, "status": status, "model": "sora-2"])
-        }
-        // Two shots: the second's create call is multipart and carries the frame.
-        ProviderStub.enqueue(job("queued"), job("completed"), .data(bytes), .text("", status: 404),
-                             job("queued"), job("completed"), .data(bytes), .text("", status: 404))
+        _ = KeychainManager.shared.setString("xai-test", forKey: KeychainManager.grokAPIKey)
+        let created: ProviderStub.Reply = .json(["request_id": "req_1"])
+        let finished: ProviderStub.Reply = .json(["video": ["url": "https://vidgen.x.ai/out.mp4", "duration": 5]])
+        // Two shots: the second's create call carries the frame as base64.
+        ProviderStub.enqueue(created, finished, .data(bytes), created, finished, .data(bytes))
         var film = store.create(title: "Two")
-        film.engine = .sora
+        film.engine = .grokImagine
         film.continuous = true
         film.segments = [StoryboardSegment(description: "One"), StoryboardSegment(description: "Two")]
         store.update(film)

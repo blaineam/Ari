@@ -27,6 +27,31 @@ Ari Changelog
 
 * Code Session cost estimates match each provider's current price list.
 
+* OpenAI Sora is gone. OpenAI shut down Sora 2, Sora 2 Pro and the Videos
+  API on September 24, 2026, so the Sora pickers, the Film Studio engine
+  and the OpenAI video route are removed. Video now comes from Gemini Omni
+  Flash or Grok Imagine Video; a conversation or film saved with Sora
+  still opens, and a Sora prompt in the dispatch queue still decodes.
+
+* AWS Bedrock asks Bedrock what it serves. The model picker, Shortcuts, the
+  watch catalog and remote dispatch share one list fetched from
+  ListFoundationModels and ListInferenceProfiles for the selected region
+  (refreshed in API settings and whenever the region changes), with the
+  cross-region profile id where Bedrock requires one. Until the first
+  fetch succeeds a short built-in list stands in; the Claude 3 ids, which
+  reach end of life on Bedrock on November 13, are no longer offered.
+
+* Claude Opus 4.7 and later, the Claude 5 models and Haiku 4.5 on Bedrock go
+  through Bedrock's Messages endpoint (bedrock-mantle), with the same
+  request shape and streaming as Anthropic's own API; Opus 4.6, Sonnet 4.6
+  and the other versioned ids keep using InvokeModel. Temperature is sent
+  only to the models that still accept it, on either path. The default
+  Bedrock model is Claude Sonnet 5.5; a stored choice is left alone.
+
+* Fixed: Bedrock cross-region profile ids for the Asia Pacific regions used
+  the prefix "ap." instead of "apac.", and GovCloud regions used "us."
+  instead of "us-gov.", so on-demand calls there were rejected.
+
 7.1.3
 --------------------
 * Conversations kept in iCloud no longer go missing on iPhone while their

@@ -154,7 +154,8 @@ final class AppIntentsRoutingTests: XCTestCase {
         UserDefaults.standard.set("us-gov-east-1", forKey: "SelectedBedrockRegion")
         UserDefaults.standard.set(true, forKey: "BedrockUseFIPS")
         ProviderStub.enqueue(.data(Data()))
-        _ = try await IntentModelRouter.respond(to: "q", model: model(.bedrock, "anthropic.claude-sonnet-4-6-v1:0"))
+        // An InvokeModel id: the Messages endpoint has no GovCloud or FIPS host.
+        _ = try await IntentModelRouter.respond(to: "q", model: model(.bedrock, "anthropic.claude-sonnet-4-6"))
         XCTAssertEqual(ProviderStub.last?.request.url?.host, "bedrock-runtime-fips.us-gov-east-1.amazonaws.com")
 
         UserDefaults.standard.set("us-east-1", forKey: "SelectedBedrockRegion")
@@ -362,7 +363,7 @@ final class AppIntentsRoutingTests: XCTestCase {
         UserDefaults.standard.set("qwen3-4b-4bit", forKey: "AppIntentsModel")
         XCTAssertEqual(ask.legacyResolution()?.modelID, "qwen3-4b-4bit")
         ask.providerOverride = .bedrock
-        XCTAssertEqual(ask.legacyResolution()?.modelID, "anthropic.claude-sonnet-4-6-v1:0")
+        XCTAssertEqual(ask.legacyResolution()?.modelID, "anthropic.claude-sonnet-5-5")
 
         let modelOnly = AskAri()
         modelOnly.anthropicModel = .opus5

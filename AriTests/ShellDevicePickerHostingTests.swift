@@ -108,7 +108,7 @@ final class ShellDevicePickerHostingTests: XCTestCase {
         XCTAssertGreaterThan(chatExtent, 100)
         chat.tearDown()
         let generation: [(ModelProvider, String)] = [
-            (.openai, "sora-2"), (.openai, "sora-2-pro"), (.openai, "gpt-image-1"),
+            (.openai, "gpt-image-1"),
             (.grok, "grok-imagine-video"), (.grok, "grok-imagine-image"),
             (.gemini, "veo-3.0-generate-001"), (.gemini, "gemini-2.5-flash-image"), (.gemini, "imagen-4.0-generate-001"),
             (.drawThings, "FLUX.1 schnell"),

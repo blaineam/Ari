@@ -280,7 +280,10 @@ final class ImageProgressSyncTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         savedClock = sync.clock
-        savedDeliver = sync.deliver
+        // The app module is Swift 5 mode, so its function value is not
+        // Sendable from here; a main-actor closure around it is.
+        let original = sync.deliver
+        savedDeliver = { data, conversationID in original(data, conversationID) }
         delivered = []
         sync.clock = { [unowned self] in self.now }
         sync.deliver = { [unowned self] data, _ in

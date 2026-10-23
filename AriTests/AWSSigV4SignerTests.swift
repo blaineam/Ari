@@ -121,9 +121,10 @@ final class AWSSigV4SignerTests: XCTestCase {
         XCTAssertEqual(AWSBedrockRegion.usGovEast1.bedrockFIPSEndpoint, "https://bedrock-runtime-fips.us-gov-east-1.amazonaws.com")
         XCTAssertEqual(AWSBedrockRegion.euCentral1.bedrockControlEndpoint, "https://bedrock.eu-central-1.amazonaws.com")
         XCTAssertEqual(Set(AWSBedrockRegion.allCases.filter(\.isGovCloud)), [.usGovWest1, .usGovEast1])
-        XCTAssertEqual(AWSBedrockRegion.apNortheast1.inferenceProfilePrefix, "ap")
-        XCTAssertEqual(AWSBedrockRegion.usGovWest1.inferenceProfilePrefix, "us")
+        XCTAssertEqual(AWSBedrockRegion.apNortheast1.inferenceProfilePrefix, "apac", "AWS's prefix is apac, never ap")
+        XCTAssertEqual(AWSBedrockRegion.usGovWest1.inferenceProfilePrefix, "us-gov", "GovCloud profiles are us-gov.")
         XCTAssertEqual(AWSBedrockRegion.euWest2.inferenceProfilePrefix, "eu")
+        XCTAssertEqual(AWSBedrockRegion.usEast1.bedrockMessagesEndpoint, "https://bedrock-mantle.us-east-1.api.aws")
     }
 
     func testCredentialsComeFromTheKeychainAndRequireBothHalves() {

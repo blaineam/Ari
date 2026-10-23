@@ -16,7 +16,7 @@ struct Message: Identifiable, Hashable, Codable {
     var userImageFilenames: [String]? = nil  // Filenames for multiple user-provided images
     var attachedDocumentFilenames: [String]? = nil  // Document filenames
 
-    // Video generation support (Sora 2)
+    // Video generation support (Grok Imagine, Gemini Omni)
     var videoFilename: String? = nil  // Filename for AI-generated video
     var videoThumbnailFilename: String? = nil  // Filename for video thumbnail
     var videoGenerationJobId: String? = nil  // OpenAI video job ID for polling
@@ -277,7 +277,7 @@ struct Message: Identifiable, Hashable, Codable {
     }
 }
 
-// Video generation status for Sora 2
+// Video generation status for a hosted video job
 enum VideoGenerationStatus: String, Codable {
     case queued = "queued"
     case inProgress = "in_progress"

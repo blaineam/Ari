@@ -161,7 +161,7 @@ struct APISettingsViewiOS: View {
     @State private var showBedrockSecretKey = false
     @State private var showBedrockAPIKey = false
     @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
-    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-6-v1:0"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-5-5"
     @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
     @AppStorage("BedrockAuthMode") private var bedrockAuthMode: String = "iam"
 
@@ -1231,6 +1231,12 @@ struct APISettingsViewiOS: View {
                         }
                     }
                 }
+                // The model list comes from Bedrock itself: ask again whenever
+                // these settings are shown or the region changes.
+                .task { await BedrockModelCatalog.refresh() }
+                .onChange(of: selectedBedrockRegion) { _, _ in
+                    Task { await BedrockModelCatalog.refresh() }
+                }
 
                 // FIPS toggle
                 Toggle(isOn: $bedrockUseFIPS) {
@@ -1617,7 +1623,7 @@ struct APISettingsViewMacOS: View {
     @State private var showBedrockSecretKey = false
     @State private var showBedrockAPIKey = false
     @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
-    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-6-v1:0"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-5-5"
     @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
     @AppStorage("BedrockAuthMode") private var bedrockAuthMode: String = "iam"
 
@@ -2839,6 +2845,12 @@ struct APISettingsViewMacOS: View {
                             .tag(region.rawValue)
                     }
                 }
+            }
+            // The model list comes from Bedrock itself: ask again whenever
+            // these settings are shown or the region changes.
+            .task { await BedrockModelCatalog.refresh() }
+            .onChange(of: selectedBedrockRegion) { _, _ in
+                Task { await BedrockModelCatalog.refresh() }
             }
 
             // FIPS toggle

@@ -201,44 +201,15 @@ final class ChatViewDispatchFlowTests: XCTestCase {
 
     // MARK: Video
 
-    func testASoraModelPromptRunsAVideoJobToCompletionAndSavesTheClip() async throws {
-        ProviderStub.requiredBodyMarker = nil   // the poll and download calls are GETs with no body
-        ProviderStub.chunkSize = 4096
-        ProviderStub.route("api.openai.com/v1/videos") { request, _ in
-            let url = request.url?.absoluteString ?? ""
-            if url.contains("variant=video") { return .data(Data("MP4DATA".utf8)) }
-            if url.contains("variant=thumbnail") { return .text("", status: 404) }
-            return .json(["id": "video_123", "object": "video", "created_at": 1, "model": "sora-2",
-                          "status": request.httpMethod == "POST" ? "queued" : "completed", "progress": 100])
-        }
-        let convo = try await hostedConversation(model: "sora-2")
-        let execute = try XCTUnwrap(DispatchQueueProcessor.shared.onExecutePrompt)
-        var prompt = queued("a wave breaking zqchat", in: convo, model: "sora-2")
-        prompt.selectedModel = "sora-2"
-        DispatchQueueProcessor.shared.queueItems = [prompt]
-        _ = await execute(prompt, convo.id)
-
-        let reply = try XCTUnwrap(conversation(convo.id)?.messages.last(where: { !$0.isCurrentUser }))
-        XCTAssertNotNil(reply.videoFilename, "the finished clip is saved and referenced by filename")
-        if let url = reply.getVideoURL(isPrivate: false) {
-            XCTAssertEqual(try? Data(contentsOf: url), Data("MP4DATA".utf8))
-        }
-        XCTAssertTrue(ProviderStub.recorded.contains { $0.request.httpMethod == "POST" && $0.url.hasSuffix("/v1/videos") })
-    }
-
-    func testASoraJobThatFailsLeavesAReadableMessageNotAStuckSpinner() async throws {
+    func testAVideoJobThatFailsLeavesAReadableMessageNotAStuckSpinner() async throws {
         ProviderStub.requiredBodyMarker = nil
-        ProviderStub.route("api.openai.com/v1/videos") { request, _ in
-            if request.httpMethod == "POST" {
-                return .json(["id": "video_9", "object": "video", "created_at": 1, "status": "queued", "model": "sora-2"])
-            }
-            return .json(["id": "video_9", "object": "video", "created_at": 1, "status": "failed", "model": "sora-2",
-                          "error": ["message": "content policy"]])
+        ProviderStub.route("x.ai") { request, _ in
+            if request.httpMethod == "POST" { return .json(["request_id": "req_9"]) }
+            return .json(["error": ["message": "content policy"]])
         }
-        let convo = try await hostedConversation(model: "sora-2")
+        let convo = try await hostedConversation(provider: .grok, model: "grok-imagine-video")
         let execute = try XCTUnwrap(DispatchQueueProcessor.shared.onExecutePrompt)
-        var prompt = queued("a storm zqchat", in: convo, model: "sora-2")
-        prompt.selectedModel = "sora-2"
+        let prompt = queued("a storm zqchat", in: convo, provider: .grok, model: "grok-imagine-video")
         DispatchQueueProcessor.shared.queueItems = [prompt]
         _ = await execute(prompt, convo.id)
 

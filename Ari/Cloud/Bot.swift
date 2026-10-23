@@ -242,7 +242,7 @@ class Bot: LLM {
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
     @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
     @AppStorage("AutoSelectGemini") private var appStorageAutoSelectGemini: Bool = false
-    @AppStorage("SelectedBedrockModel") private var appStorageSelectedBedrockModel: String = "anthropic.claude-sonnet-4-6-v1:0"
+    @AppStorage("SelectedBedrockModel") private var appStorageSelectedBedrockModel: String = "anthropic.claude-sonnet-5-5"
     @AppStorage("SelectedBedrockRegion") private var appStorageSelectedBedrockRegion: String = "us-east-1"
     @AppStorage("BedrockUseFIPS") private var appStorageBedrockUseFIPS: Bool = false
 

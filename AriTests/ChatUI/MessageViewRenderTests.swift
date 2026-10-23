@@ -281,7 +281,7 @@ final class MessageViewRenderTests: XCTestCase {
         reply.videoFilename = unique("mp4")
         reply.videoThumbnailFilename = unique()
         reply.generatedByProvider = .openai
-        reply.generatedByModel = "sora-2"
+        reply.generatedByModel = "grok-imagine-video"
         let host = try await render(reply)
         XCTAssertGreaterThan(host.fittingSize().height, 50)
 

@@ -107,9 +107,11 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     }
 
     struct VideoSettings: Codable, Equatable {
-        // Sora 2 (OpenAI)
-        var soraVideoSize: String?          // e.g. "1280x720", "1920x1080"
-        var soraVideoDuration: Int?         // 4, 8, or 12 seconds
+        // OpenAI Sora — retired when OpenAI shut the Videos API down on
+        // September 24, 2026. Kept so a queued prompt written before then
+        // still decodes; nothing reads them.
+        var soraVideoSize: String?
+        var soraVideoDuration: Int?
 
         // Grok Imagine Video
         var grokVideoAspectRatio: String?   // e.g. "16:9", "9:16"

@@ -5,7 +5,7 @@
 //  The parts of CloudModelClient that aren't a plain chat turn: Ollama (chat,
 //  the /api/generate fallback, NDJSON streaming, model listing), AWS Bedrock
 //  (SigV4 / bearer, per-family bodies, the binary event stream), image
-//  generation per provider, the Sora / Grok / Veo video jobs driven through
+//  generation per provider, the Grok / Gemini video jobs driven through
 //  their whole create → poll → download sequence, and API-key checks.
 //
 //  Everything is answered by ProviderStub; the video poll interval is zeroed
@@ -26,6 +26,7 @@ final class ProviderMediaAndLocalTests: XCTestCase {
             "SelectedOpenAIModel", "SelectedGeminiModel", "ImageGeneration_Size", "ImageGeneration_Quality",
             "GeminiImage_AspectRatio", "GeminiImage_Size", "GeminiImage_PersonGeneration",
             "GrokImage_AspectRatio", "GrokImage_Resolution",
+            "SelectedBedrockRegion", BedrockModelCatalog.modelsKey, BedrockModelCatalog.regionKey,
         ])
     }
 
@@ -301,6 +302,169 @@ final class ProviderMediaAndLocalTests: XCTestCase {
         }
     }
 
+    // MARK: Bedrock Messages endpoint (Opus 4.7 and later, Haiku 4.5)
+
+    func testWhichBedrockIdsGoToTheMessagesEndpoint() {
+        for model in ["anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5-5", "anthropic.claude-haiku-5-5",
+                      "anthropic.claude-opus-4-7", "anthropic.claude-fable-5-1", "anthropic.claude-haiku-4-5",
+                      "us.anthropic.claude-opus-5", "global.anthropic.claude-sonnet-5"] {
+            XCTAssertTrue(CloudModelClient.bedrockUsesMessagesEndpoint(model), model)
+        }
+        for model in ["anthropic.claude-opus-4-6-v1", "anthropic.claude-sonnet-4-6", "global.anthropic.claude-opus-4-6-v1",
+                      "anthropic.claude-haiku-4-5-20251001-v1:0", "anthropic.claude-opus-4-5-20251101-v1:0",
+                      "anthropic.claude-opus-5-5-v1:0", "meta.llama3-1-8b-instruct-v1:0", "arn:aws:bedrock:us-east-1:1:x", ""] {
+            XCTAssertFalse(CloudModelClient.bedrockUsesMessagesEndpoint(model), model)
+        }
+    }
+
+    func testBedrockMessagesEndpointRequestShape() async throws {
+        ProviderStub.enqueue(.json(["content": [["type": "text", "text": " via Mantle "]],
+                                    "usage": ["input_tokens": 9, "output_tokens": 3]]))
+        let client = CloudModelClient()
+        let reply = try await client.makeBedrockRequest(
+            prompt: "hi", model: "anthropic.claude-opus-5-5", region: .euWest1,
+            history: [Ari.Chat(role: .user, content: "a"), Ari.Chat(role: .bot, content: "b")],
+            systemPrompt: "Brief.", useFIPS: true, bearerToken: "ABSK-token")
+        XCTAssertEqual(reply, "via Mantle")
+        XCTAssertEqual(client.lastInputTokens, 9)
+        XCTAssertEqual(client.lastOutputTokens, 3)
+        XCTAssertEqual(sent.url, "https://bedrock-mantle.eu-west-1.api.aws/anthropic/v1/messages",
+                       "the Messages endpoint, never the FIPS InvokeModel host")
+        XCTAssertEqual(sent.header("x-api-key"), "ABSK-token", "a bearer token goes in x-api-key here")
+        XCTAssertNil(sent.header("Authorization"))
+        XCTAssertEqual(sent.header("anthropic-version"), "2023-06-01")
+        let json = try XCTUnwrap(sent.json)
+        XCTAssertEqual(json["model"] as? String, "anthropic.claude-opus-5-5", "the id goes in the body, unprefixed")
+        XCTAssertNil(json["anthropic_version"], "that field belongs to InvokeModel")
+        XCTAssertNil(json["temperature"], "Opus 5.5 rejects temperature however it is reached")
+        XCTAssertNil(json["stream"])
+        XCTAssertEqual((json["messages"] as? [[String: Any]])?.count, 3)
+        XCTAssertTrue((json["system"] as? String)?.hasSuffix("Brief.") == true)
+
+        // Haiku 4.5 is on this endpoint too and still takes a temperature.
+        ProviderStub.enqueue(.json(["content": [["text": "ok"]]]))
+        _ = try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-haiku-4-5", region: .usEast1, bearerToken: "t")
+        XCTAssertEqual(sent.json?["temperature"] as? Double, 0.7)
+
+        // SigV4 signs for the "bedrock-mantle" service.
+        let creds = AWSCredentials(accessKeyID: "AKIDEXAMPLE", secretAccessKey: "secret", sessionToken: nil)
+        ProviderStub.enqueue(.json(["content": [["text": "ok"]]]))
+        _ = try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "us.anthropic.claude-sonnet-5-5", credentials: creds, region: .usWest2)
+        XCTAssertTrue(sent.header("Authorization")?.contains("/us-west-2/bedrock-mantle/aws4_request") == true, sent.header("Authorization") ?? "nil")
+        XCTAssertNil(sent.header("x-api-key"))
+        XCTAssertEqual(sent.json?["model"] as? String, "us.anthropic.claude-sonnet-5-5", "a profile id the user typed is sent as is")
+
+        // The legacy ids keep their InvokeModel path and body.
+        ProviderStub.enqueue(.json(["content": [["text": "ok"]]]))
+        _ = try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-sonnet-4-6", region: .apNortheast1, bearerToken: "t")
+        XCTAssertEqual(sent.request.url?.path, "/model/apac.anthropic.claude-sonnet-4-6/invoke")
+        XCTAssertEqual(sent.json?["anthropic_version"] as? String, "bedrock-2023-05-31")
+        XCTAssertEqual(sent.json?["temperature"] as? Double, 0.7)
+    }
+
+    func testBedrockMessagesEndpointStreamsSSEAndReportsErrors() async throws {
+        let body = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":21}}}\n\n"
+            + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}\n\n"
+            + "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"from Bedrock\"}}\n\n"
+            + "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":4}}\n\n"
+            + "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+        ProviderStub.enqueue(.text(body, headers: ["Content-Type": "text/event-stream"]))
+        let client = CloudModelClient()
+        let reply = try await client.makeBedrockRequestStreaming(prompt: "p", model: "anthropic.claude-sonnet-5-5",
+                                                                 region: .usEast1, bearerToken: "t")
+        XCTAssertEqual(reply, "Hello from Bedrock")
+        XCTAssertEqual(client.lastInputTokens, 21)
+        XCTAssertEqual(client.lastOutputTokens, 4)
+        XCTAssertEqual(sent.url, "https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages")
+        XCTAssertEqual(sent.header("Accept"), "text/event-stream")
+        XCTAssertEqual(sent.json?["stream"] as? Bool, true)
+
+        ProviderStub.enqueue(.json(["type": "error", "error": ["type": "invalid_request_error", "message": "temperature: not supported"]], status: 400))
+        await expectError({ try await CloudModelClient().makeBedrockRequestStreaming(prompt: "p", model: "anthropic.claude-opus-5-5", region: .usEast1, bearerToken: "t") }) {
+            XCTAssertEqual(self.apiMessage($0), "Bedrock API Error: temperature: not supported")
+        }
+        ProviderStub.enqueue(.json(["message": "The security token included in the request is invalid."], status: 403))
+        await expectError({ try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-opus-5-5", region: .usEast1, bearerToken: "t") }) {
+            XCTAssertEqual(self.apiMessage($0), "Bedrock API Error: The security token included in the request is invalid.")
+        }
+        ProviderStub.enqueue(.text("", status: 503))
+        await expectError({ try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-opus-5-5", region: .usEast1, bearerToken: "t") }) {
+            XCTAssertEqual(self.httpCode($0), 503)
+        }
+        await expectError({ try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-opus-5-5", region: .usEast1) }) {
+            guard case ModelError.missingAPIKey = $0 else { return XCTFail("\($0)") }
+        }
+        // AWS offers no GovCloud host for this endpoint: say so instead of dialling a name that does not resolve.
+        let before = ProviderStub.recorded.count
+        await expectError({ try await CloudModelClient().makeBedrockRequest(prompt: "p", model: "anthropic.claude-opus-5-5", region: .usGovWest1, bearerToken: "t") }) {
+            XCTAssertTrue(self.apiMessage($0)?.contains("GovCloud") == true, self.apiMessage($0) ?? "nil")
+        }
+        XCTAssertEqual(ProviderStub.recorded.count, before, "nothing was sent")
+    }
+
+    // MARK: Bedrock catalog from the API
+
+    func testBedrockCatalogComesFromTheListingsWithProfileIdsWhereRequired() {
+        let summaries: [[String: Any]] = [
+            ["modelId": "anthropic.claude-opus-5-5", "modelName": "Claude Opus 5.5", "providerName": "Anthropic",
+             "inferenceTypesSupported": ["INFERENCE_PROFILE"], "inputModalities": ["TEXT", "IMAGE"], "outputModalities": ["TEXT"],
+             "modelLifecycle": ["status": "ACTIVE"]],
+            ["modelId": "anthropic.claude-sonnet-4-6", "modelName": "Claude Sonnet 4.6", "providerName": "Anthropic",
+             "inferenceTypesSupported": ["INFERENCE_PROFILE"], "inputModalities": ["TEXT"], "modelLifecycle": ["status": "ACTIVE"]],
+            ["modelId": "anthropic.claude-sonnet-4-20250514-v1:0", "modelName": "Claude Sonnet 4", "providerName": "Anthropic",
+             "inferenceTypesSupported": ["INFERENCE_PROFILE"], "inputModalities": ["TEXT"], "modelLifecycle": ["status": "EOL"]],
+            ["modelId": "meta.llama3-1-8b-instruct-v1:0", "modelName": "Llama 3.1 8B Instruct", "providerName": "Meta",
+             "inferenceTypesSupported": ["ON_DEMAND", "INFERENCE_PROFILE"], "inputModalities": ["TEXT"], "modelLifecycle": ["status": "LEGACY"]],
+            ["modelId": "amazon.titan-embed-text-v2:0", "modelName": "Titan Text Embeddings V2", "providerName": "Amazon",
+             "inferenceTypesSupported": ["ON_DEMAND"], "inputModalities": ["TEXT"], "outputModalities": ["EMBEDDING"]],
+            ["modelId": "amazon.nova-canvas-v1:0", "modelName": "Nova Canvas", "providerName": "Amazon",
+             "inferenceTypesSupported": ["ON_DEMAND"], "inputModalities": ["IMAGE"]],
+            ["modelId": "mistral.mixtral-8x7b-instruct-v0:1", "modelName": "Mixtral 8x7B", "providerName": "Mistral AI"],
+            ["modelId": "mistral.mixtral-8x7b-instruct-v0:1", "modelName": "Mixtral 8x7B", "providerName": "Mistral AI"],
+        ]
+        let profiles: [[String: Any]] = [
+            ["inferenceProfileId": "global.anthropic.claude-opus-5-5", "models": [["modelArn": "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5"]]],
+            ["inferenceProfileId": "eu.anthropic.claude-opus-5-5", "models": [["modelArn": "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-opus-5-5"]]],
+            ["inferenceProfileId": "us.anthropic.claude-opus-5-5", "models": [["modelArn": "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5"]]],
+            ["inferenceProfileId": "us.anthropic.claude-opus-5-5-v1:0", "models": [["modelArn": "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5-v1:0"]]],
+        ]
+        let catalog = CloudModelClient.bedrockCatalog(from: summaries, profiles: profiles, region: .euCentral1)
+        XCTAssertEqual(catalog.map(\.modelID), [
+            "eu.anthropic.claude-opus-5-5",          // profile-only: the region's own profile wins over global
+            "anthropic.claude-sonnet-4-6",           // profile-only but no profile listed: bare, prefixed at request time
+            "meta.llama3-1-8b-instruct-v1:0",        // on-demand: bare; LEGACY is still callable
+            "mistral.mixtral-8x7b-instruct-v0:1",    // no inference types reported: assumed on-demand; listed once
+        ], "EOL, embedding-only and image-only models are dropped; Anthropic first, then by vendor")
+        XCTAssertEqual(catalog.first?.displayName, "Claude Opus 5.5")
+        let usCatalog = CloudModelClient.bedrockCatalog(from: summaries, profiles: profiles, region: .usEast1)
+        XCTAssertEqual(usCatalog.first?.modelID, "us.anthropic.claude-opus-5-5", "the ARN match is exact, not a prefix match")
+        let noRegional = CloudModelClient.bedrockCatalog(from: summaries, profiles: Array(profiles.prefix(1)), region: .apSoutheast2)
+        XCTAssertEqual(noRegional.first?.modelID, "global.anthropic.claude-opus-5-5", "global when the geography has none")
+        XCTAssertEqual(CloudModelClient.bedrockCatalog(from: [], profiles: profiles, region: .usEast1), [])
+    }
+
+    func testBedrockCatalogCacheAndFallbackAndDisplayNames() {
+        BedrockModelCatalog.clear()
+        UserDefaults.standard.set("eu-west-1", forKey: "SelectedBedrockRegion")
+        XCTAssertEqual(BedrockModelInfo.availableModels, BedrockModelInfo.fallbackModels, "before any fetch, the short hand-written list")
+        XCTAssertTrue(BedrockModelInfo.fallbackModels.contains { $0.modelID == "anthropic.claude-sonnet-5-5" }, "the default selection is in it")
+        XCTAssertFalse(BedrockModelInfo.fallbackModels.contains { $0.modelID.contains("claude-3") }, "Claude 3 reaches EOL on Bedrock 2026-11-13")
+
+        let fetched = [BedrockModelInfo(modelID: "eu.anthropic.claude-opus-5-5", displayName: "Claude Opus 5.5", provider: "Anthropic")]
+        BedrockModelCatalog.store(fetched, region: .euWest1)
+        XCTAssertEqual(BedrockModelInfo.availableModels, fetched)
+        XCTAssertEqual(BedrockModelInfo.displayName(for: "eu.anthropic.claude-opus-5-5"), "Claude Opus 5.5")
+        XCTAssertEqual(BedrockModelInfo.displayName(for: "global.anthropic.claude-opus-5-5"), "Claude Opus 5.5", "any profile of a listed model")
+        XCTAssertEqual(BedrockModelInfo.displayName(for: "anthropic.claude-sonnet-4-6"), "Claude Sonnet 4.6", "the fallback still names what the account did not list")
+        XCTAssertEqual(BedrockModelInfo.displayName(for: "cohere.command-x"), "cohere.command-x")
+
+        UserDefaults.standard.set("us-east-1", forKey: "SelectedBedrockRegion")
+        XCTAssertEqual(BedrockModelInfo.availableModels, BedrockModelInfo.fallbackModels, "another region's list is not this region's")
+        BedrockModelCatalog.store([], region: .usEast1)
+        XCTAssertNil(BedrockModelCatalog.cached(for: .usEast1), "an empty list is never stored")
+        BedrockModelCatalog.clear()
+    }
+
     /// One AWS event-stream message: prelude, string headers, payload, CRC
     /// placeholders (the client doesn't verify CRCs).
     private func eventMessage(type: String, payload: Data, extraHeader: Bool = false) -> Data {
@@ -395,18 +559,29 @@ final class ProviderMediaAndLocalTests: XCTestCase {
         let offlineBearer = await CloudModelClient().validateBedrockBearerToken("t", region: .usEast1)
         XCTAssertFalse(offlineBearer)
 
+        BedrockModelCatalog.clear()
         ProviderStub.enqueue(.json(["modelSummaries": [
-            ["modelId": "anthropic.claude-sonnet-4-6-v1:0", "modelName": "Claude Sonnet 4.6", "providerName": "Anthropic"],
+            ["modelId": "anthropic.claude-sonnet-4-6", "modelName": "Claude Sonnet 4.6", "providerName": "Anthropic"],
             ["modelId": "incomplete"],
-        ]]))
+        ]]), .json(["inferenceProfileSummaries": []]))
         let models = await CloudModelClient().fetchBedrockModels(bearerToken: "t", region: .usWest2)
-        XCTAssertEqual(models.map(\.modelID), ["anthropic.claude-sonnet-4-6-v1:0"])
+        XCTAssertEqual(models.map(\.modelID), ["anthropic.claude-sonnet-4-6"])
         XCTAssertEqual(models.first?.provider, "Anthropic")
-        XCTAssertEqual(sent.url, "https://bedrock.us-west-2.amazonaws.com/foundation-models?byOutputModality=TEXT")
+        let listed = ProviderStub.recorded.suffix(2).map(\.url)
+        XCTAssertEqual(listed, ["https://bedrock.us-west-2.amazonaws.com/foundation-models?byOutputModality=TEXT",
+                                "https://bedrock.us-west-2.amazonaws.com/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000"])
+        XCTAssertEqual(BedrockModelCatalog.cached(for: .usWest2), models, "the answer is cached for every picker")
+        XCTAssertNil(BedrockModelCatalog.cached(for: .usEast1), "a cache is for the region it was fetched in")
 
         ProviderStub.enqueue(.json(["modelSummaries": []]))
         _ = await CloudModelClient().fetchBedrockModels(credentials: creds, region: .usEast1)
-        XCTAssertTrue(sent.header("Authorization")?.hasPrefix("AWS4-HMAC-SHA256") == true)
+        XCTAssertTrue(ProviderStub.recorded.suffix(2).first?.header("Authorization")?.hasPrefix("AWS4-HMAC-SHA256") == true)
+        XCTAssertEqual(BedrockModelCatalog.cached(for: .usWest2), models, "an empty answer never replaces a good list")
+
+        ProviderStub.enqueue(.text("", status: 403))
+        let rejected403 = await CloudModelClient().fetchBedrockModels(bearerToken: "t", region: .usWest2)
+        XCTAssertEqual(rejected403, [])
+        XCTAssertEqual(BedrockModelCatalog.cached(for: .usWest2), models, "nor does a failed one")
 
         let none = await CloudModelClient().fetchBedrockModels(region: .usEast1)
         XCTAssertEqual(none.count, 0, "no credentials means no request")
@@ -574,99 +749,6 @@ final class ProviderMediaAndLocalTests: XCTestCase {
         ProviderStub.enqueue(.json(["candidates": [["content": ["parts": [["inlineData": ["mimeType": "image/png", "data": "%%%"]]]]]]]))
         let bad = await CloudModelClient().generateImage(from: "x", apiKey: "k", provider: .gemini)
         XCTAssertNil(bad)
-    }
-
-    // MARK: - Sora
-
-    private func soraJob(_ status: String, progress: Int? = nil, error: String? = nil) -> ProviderStub.Reply {
-        var object: [String: Any] = ["id": "video_123", "object": "video", "created_at": 1, "status": status, "model": "sora-2"]
-        if let progress { object["progress"] = progress }
-        if let error { object["error"] = ["message": error] }
-        return .json(object)
-    }
-
-    func testSoraJobRunsFromCreateToDownloadWithoutSleeping() async throws {
-        ProviderStub.enqueue(
-            soraJob("queued"),
-            soraJob("in_progress", progress: 40),
-            soraJob("weird_state", progress: 60),
-            soraJob("completed", progress: 100),
-            .data(Data("MP4".utf8)),
-            .text("", status: 404)
-        )
-        var updates: [(Int, String)] = []
-        let result = try await CloudModelClient().generateSoraVideoAndWait(
-            prompt: "a wave", apiKey: "sk", model: .sora2Pro, size: .portrait, seconds: 4) { updates.append(($0, $1)) }
-        XCTAssertEqual(result.videoData, Data("MP4".utf8))
-        XCTAssertNil(result.thumbnailData, "a thumbnail failure doesn't fail the video")
-        XCTAssertEqual(updates.map(\.1), ["queued", "in_progress", "weird_state", "completed"])
-        XCTAssertEqual(updates.map(\.0), [0, 40, 60, 100])
-
-        let requests = ProviderStub.recorded
-        XCTAssertEqual(requests.count, 6)
-        let create = try XCTUnwrap(requests[0].json)
-        XCTAssertEqual(create["model"] as? String, "sora-2-pro")
-        XCTAssertEqual(create["size"] as? String, "720x1280")
-        XCTAssertEqual(create["seconds"] as? String, "4")
-        XCTAssertEqual(requests[1].url, "https://api.openai.com/v1/videos/video_123")
-        XCTAssertEqual(requests[4].url, "https://api.openai.com/v1/videos/video_123/content?variant=video")
-        XCTAssertEqual(requests[5].url, "https://api.openai.com/v1/videos/video_123/content?variant=thumbnail")
-    }
-
-    func testSoraFailuresAndImageToVideoUpload() async throws {
-        ProviderStub.enqueue(soraJob("queued"), soraJob("failed", error: "content policy"))
-        await expectError({ try await CloudModelClient().generateSoraVideoAndWait(prompt: "x", apiKey: "k") }) {
-            XCTAssertEqual(self.apiMessage($0), "content policy")
-        }
-
-        ProviderStub.enqueue(.json(["error": ["message": "Invalid size"]], status: 400))
-        await expectError({ try await CloudModelClient().createSoraVideo(prompt: "x", apiKey: "k", inputImageData: Data([0xFF, 0xD8])) }) {
-            XCTAssertEqual(self.apiMessage($0), "Sora API Error: Invalid size")
-        }
-        let multipart = String(decoding: sent.body, as: UTF8.self)
-        XCTAssertTrue(sent.header("Content-Type")?.hasPrefix("multipart/form-data") == true)
-        XCTAssertTrue(multipart.contains("name=\"input_reference\"; filename=\"reference.jpg\""))
-        XCTAssertTrue(multipart.contains("name=\"seconds\"\r\n\r\n8\r\n"))
-
-        ProviderStub.enqueue(.text("", status: 500))
-        await expectError({ try await CloudModelClient().createSoraVideo(prompt: "x", apiKey: "k") }) {
-            XCTAssertEqual(self.httpCode($0), 500)
-        }
-        ProviderStub.enqueue(.json(["error": ["message": "not found"]], status: 404))
-        await expectError({ try await CloudModelClient().getSoraVideoStatus(videoId: "v", apiKey: "k") }) {
-            XCTAssertEqual(self.apiMessage($0), "Sora API Error: not found")
-        }
-        ProviderStub.enqueue(.text("", status: 502))
-        await expectError({ try await CloudModelClient().getSoraVideoStatus(videoId: "v", apiKey: "k") }) {
-            XCTAssertEqual(self.httpCode($0), 502)
-        }
-    }
-
-    func testSoraRemixAndDelete() async throws {
-        ProviderStub.enqueue(soraJob("queued"))
-        let remix = try await CloudModelClient().remixSoraVideo(videoId: "video_1", prompt: "now in winter", apiKey: "k")
-        XCTAssertEqual(remix.id, "video_123")
-        XCTAssertEqual(sent.url, "https://api.openai.com/v1/videos/video_1/remix")
-        XCTAssertEqual(sent.json?["prompt"] as? String, "now in winter")
-
-        ProviderStub.enqueue(.json(["error": ["message": "cannot remix"]], status: 409))
-        await expectError({ try await CloudModelClient().remixSoraVideo(videoId: "v", prompt: "p", apiKey: "k") }) {
-            XCTAssertEqual(self.apiMessage($0), "Sora Remix Error: cannot remix")
-        }
-        ProviderStub.enqueue(.text("", status: 500))
-        await expectError({ try await CloudModelClient().remixSoraVideo(videoId: "v", prompt: "p", apiKey: "k") }) {
-            XCTAssertEqual(self.httpCode($0), 500)
-        }
-
-        ProviderStub.enqueue(.text("", status: 204))
-        try await CloudModelClient().deleteSoraVideo(videoId: "video_1", apiKey: "k")
-        XCTAssertEqual(sent.request.httpMethod, "DELETE")
-        ProviderStub.enqueue(.text("", status: 404))
-        await expectError({ try await CloudModelClient().deleteSoraVideo(videoId: "v", apiKey: "k") }) {
-            XCTAssertEqual(self.httpCode($0), 404)
-        }
-        XCTAssertEqual(SoraModel.sora2.displayName, "Sora 2 (Fast)")
-        XCTAssertEqual(SoraVideoSize.allCases.map(\.displayName).count, 4)
     }
 
     // MARK: - Grok video

@@ -98,7 +98,7 @@ final class ImageEncryptionHelperTests: XCTestCase {
             data: videoData,
             isPrivate: false,
             userPrompt: "Generate a video",
-            modelName: "sora-2"
+            modelName: "grok-imagine-video"
         )
 
         XCTAssertFalse(filename.isEmpty)

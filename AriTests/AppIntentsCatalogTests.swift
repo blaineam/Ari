@@ -46,7 +46,7 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
         case .gemini: return "gemini-2.5-flash"
         case .ollama: return configuredOllamaModel
         case .openAICompatible: return configuredCustomEndpointModel
-        case .bedrock: return "anthropic.claude-sonnet-4-6-v1:0"
+        case .bedrock: return "anthropic.claude-sonnet-5-5"
         case .drawThings: return selectedDrawThingsModel
         case .claudeAgent: return "sonnet"
         }
@@ -168,10 +168,10 @@ final class ModelCatalogTests: XCTestCase {
     }
 
     func testEntityIDRoundTrip() {
-        let id = ModelCatalog.entityID(provider: .bedrock, modelID: "anthropic.claude-sonnet-4-6-v1:0")
+        let id = ModelCatalog.entityID(provider: .bedrock, modelID: "anthropic.claude-sonnet-5-5")
         let parsed = ModelCatalog.parseEntityID(id)
         XCTAssertEqual(parsed?.provider, .bedrock)
-        XCTAssertEqual(parsed?.modelID, "anthropic.claude-sonnet-4-6-v1:0")
+        XCTAssertEqual(parsed?.modelID, "anthropic.claude-sonnet-5-5")
         XCTAssertNil(ModelCatalog.parseEntityID("garbage"))
         XCTAssertNil(ModelCatalog.parseEntityID("NotAProvider::model"))
         XCTAssertNil(ModelCatalog.parseEntityID("OpenAI::"))

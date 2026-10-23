@@ -56,8 +56,6 @@ struct DevicePickerSheet: View {
     }
 
     // Video generation settings
-    @State private var soraVideoSize = "1280x720"
-    @State private var soraVideoDuration = 8
     @State private var grokVideoAspectRatio = "16:9"
     @State private var grokVideoResolution = "720p"
     @State private var grokVideoDuration = 5
@@ -184,7 +182,6 @@ struct DevicePickerSheet: View {
     private var videoModelType: String? {
         let provider = ModelProvider(rawValue: effectiveProvider)
         let model = effectiveModelID
-        if provider == .openai && ["sora-2", "sora-2-pro"].contains(model) { return "sora" }
         if provider == .grok && model.hasPrefix("grok-imagine-video") { return "grok" }
         if provider == .gemini && ModelSelectionHelper.isGeminiVideoModel(model) { return "veo" }
         return nil
@@ -497,20 +494,6 @@ struct DevicePickerSheet: View {
                                 }
 
                                 switch vType {
-                                case "sora":
-                                    Picker("Video Size", selection: $soraVideoSize) {
-                                        Text("720p (1280x720)").tag("1280x720")
-                                        Text("1080p (1920x1080)").tag("1920x1080")
-                                        Text("Square (1080x1080)").tag("1080x1080")
-                                        Text("Portrait (720x1280)").tag("720x1280")
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    Picker("Duration", selection: $soraVideoDuration) {
-                                        Text("4 seconds").tag(4)
-                                        Text("8 seconds").tag(8)
-                                        Text("12 seconds").tag(12)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 case "grok":
                                     Picker("Aspect Ratio", selection: $grokVideoAspectRatio) {
                                         Text("16:9 (Landscape)").tag("16:9")
@@ -900,8 +883,6 @@ struct DevicePickerSheet: View {
     private func buildVideoSettings() -> QueuedPrompt.VideoSettings? {
         guard let vType = videoModelType else { return nil }
         switch vType {
-        case "sora":
-            return QueuedPrompt.VideoSettings(soraVideoSize: soraVideoSize, soraVideoDuration: soraVideoDuration)
         case "grok":
             return QueuedPrompt.VideoSettings(grokVideoAspectRatio: grokVideoAspectRatio, grokVideoResolution: grokVideoResolution, grokVideoDuration: grokVideoDuration)
         case "veo":

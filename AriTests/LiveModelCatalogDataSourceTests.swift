@@ -43,7 +43,7 @@ final class LiveModelCatalogDataSourceTests: XCTestCase {
         XCTAssertEqual(source.selectedModelID(for: .grok), "grok-4.5")
         XCTAssertEqual(source.selectedModelID(for: .gemini), ModelSelectionHelper.geminiDefaultChatModel)
         XCTAssertEqual(source.selectedModelID(for: .ollama), "llama3.2")
-        XCTAssertEqual(source.selectedModelID(for: .bedrock), "anthropic.claude-sonnet-4-6-v1:0")
+        XCTAssertEqual(source.selectedModelID(for: .bedrock), "anthropic.claude-sonnet-5-5")
         XCTAssertEqual(source.selectedModelID(for: .drawThings), "draw-things")
         XCTAssertEqual(source.selectedModelID(for: .claudeAgent), "sonnet")
         XCTAssertEqual(source.selectedModelID(for: .appleIntelligence), ModelCatalog.appleIntelligenceModelID)

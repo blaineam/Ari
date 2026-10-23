@@ -323,7 +323,7 @@ class CloudModelClient: ObservableObject {
     /// a live step count, ETA and preview instead of an indefinite spinner.
     var drawThingsProgressHandler: ((DrawThingsProgress) -> Void)?
 
-    /// Delay between status polls of a Sora, Grok or Veo video job. Ten
+    /// Delay between status polls of a Grok or Gemini video job. Ten
     /// seconds in the app; tests set it to zero so the polling paths run
     /// against sequenced stub responses without sleeping.
     nonisolated(unsafe) static var videoPollIntervalNanoseconds: UInt64 = 10_000_000_000
@@ -1149,6 +1149,13 @@ extension CloudModelClient {
             throw ModelError.httpError(httpResponse.statusCode)
         }
 
+        return try await consumeAnthropicEventStream(bytes)
+    }
+
+    /// Reads an Anthropic Messages SSE stream — api.anthropic.com's, or
+    /// Bedrock's Messages endpoint, which speaks the same events — into the
+    /// live output, and returns the finished text.
+    func consumeAnthropicEventStream(_ bytes: URLSession.AsyncBytes) async throws -> String {
         var fullContent = ""
         var byteBuffer = Data()
 
@@ -2329,6 +2336,11 @@ extension CloudModelClient {
         useFIPS: Bool = false,
         bearerToken: String? = nil
     ) async throws -> String {
+        if Self.bedrockUsesMessagesEndpoint(model) {
+            return try await makeBedrockMessagesRequest(
+                prompt: prompt, model: model, credentials: credentials, region: region,
+                history: history, systemPrompt: systemPrompt, bearerToken: bearerToken, stream: false)
+        }
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
         // Use cross-region inference profile ID for on-demand models
         let inferenceModelId = Self.bedrockInferenceProfileId(for: model, region: region)
@@ -2391,6 +2403,11 @@ extension CloudModelClient {
         useFIPS: Bool = false,
         bearerToken: String? = nil
     ) async throws -> String {
+        if Self.bedrockUsesMessagesEndpoint(model) {
+            return try await makeBedrockMessagesRequest(
+                prompt: prompt, model: model, credentials: credentials, region: region,
+                history: history, systemPrompt: systemPrompt, bearerToken: bearerToken, stream: true)
+        }
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
         // Use cross-region inference profile ID for on-demand models
         let inferenceModelId = Self.bedrockInferenceProfileId(for: model, region: region)
@@ -2587,7 +2604,103 @@ extension CloudModelClient {
     }
 
     /// Cross-region inference-profile prefixes ("us.anthropic.claude-…").
-    private static let bedrockGeoPrefixes = ["us.", "eu.", "ap."]
+    private static let bedrockGeoPrefixes = ["global.", "us-gov.", "us.", "eu.", "apac.", "jp.", "au."]
+
+    // MARK: - Bedrock Messages endpoint
+
+    /// Whether `model` is served by Bedrock's Messages-API endpoint
+    /// (bedrock-mantle.<region>.api.aws/anthropic/v1/messages) rather than
+    /// InvokeModel. platform.claude.com's "Claude in Amazon Bedrock" page puts
+    /// Opus 4.7 and everything after it, plus Haiku 4.5, there under bare ids
+    /// like "anthropic.claude-opus-5-5"; the ARN-versioned ids on its legacy
+    /// page ("anthropic.claude-opus-4-6-v1", "anthropic.claude-sonnet-4-6",
+    /// "…-20251001-v1:0") stay on InvokeModel. That family split is the one
+    /// the temperature gate already draws, so a new model needs no edit here.
+    static func bedrockUsesMessagesEndpoint(_ model: String) -> Bool {
+        let vendorModel = bedrockVendorModelId(model)
+        guard vendorModel.hasPrefix("anthropic.") else { return false }
+        let bare = String(vendorModel.dropFirst("anthropic.".count))
+        if bare.range(of: #"-v\d+(:\d+)?$"#, options: .regularExpression) != nil { return false }
+        return anthropicModelRejectsTemperature(bare) || bare.lowercased() == "claude-haiku-4-5"
+    }
+
+    /// One Messages-API call to Bedrock. Same body as api.anthropic.com (the
+    /// model goes in the body, there is no `anthropic_version` field), SigV4
+    /// service "bedrock-mantle" or the bearer token in `x-api-key`, and the
+    /// ordinary Anthropic SSE stream when streaming.
+    private func makeBedrockMessagesRequest(
+        prompt: String,
+        model: String,
+        credentials: AWSCredentials?,
+        region: AWSBedrockRegion,
+        history: [Chat],
+        systemPrompt: String,
+        bearerToken: String?,
+        stream: Bool
+    ) async throws -> String {
+        guard !region.isGovCloud else {
+            throw ModelError.apiError("Bedrock API Error: \(model) is served through Bedrock's Messages endpoint, which AWS does not offer in GovCloud regions. Choose a commercial region, or an InvokeModel model such as Claude Sonnet 4.6.")
+        }
+        guard let url = URL(string: "\(region.bedrockMessagesEndpoint)/anthropic/v1/messages") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(stream ? "text/event-stream" : "application/json", forHTTPHeaderField: "Accept")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.timeoutInterval = 600
+
+        var body = buildAnthropicBedrockBody(
+            prompt: prompt, model: Self.bedrockVendorModelId(model), history: history, systemPrompt: systemPrompt)
+        body["model"] = model
+        if stream { body["stream"] = true }
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+
+        if let token = bearerToken {
+            request.setValue(token, forHTTPHeaderField: "x-api-key")
+        } else if let creds = credentials {
+            let signer = AWSSigV4Signer(credentials: creds, region: region, service: "bedrock-mantle")
+            signer.sign(request: &request, body: bodyData)
+        } else {
+            throw ModelError.missingAPIKey
+        }
+        request.httpBody = bodyData
+
+        if !stream {
+            let (data, response) = try await PinnedSession.shared.data(for: request)
+            if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+                throw Self.bedrockMessagesError(data, status: httpResponse.statusCode)
+            }
+            return try parseBedrockResponse(data: data, model: model)
+        }
+
+        await setOutput(to: "")
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+            throw Self.bedrockMessagesError(errorData, status: httpResponse.statusCode)
+        }
+        return try await consumeAnthropicEventStream(bytes)
+    }
+
+    /// The Messages endpoint answers with Anthropic's `{"error":{"message"}}`
+    /// shape; AWS's own gateway errors are a flat `{"message"}`.
+    private static func bedrockMessagesError(_ data: Data, status: Int) -> ModelError {
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let error = json["error"] as? [String: Any], let message = error["message"] as? String {
+                return .apiError("Bedrock API Error: \(message)")
+            }
+            if let message = json["message"] as? String {
+                return .apiError("Bedrock API Error: \(message)")
+            }
+        }
+        return .httpError(status)
+    }
 
     /// The vendor model id behind an inference-profile id, which is what the
     /// request body and the temperature gate depend on:
@@ -2611,7 +2724,7 @@ extension CloudModelClient {
         // "us.meta.llama…" profile must get the Llama body, not Anthropic's.
         let model = Self.bedrockVendorModelId(profileOrModel)
         if model.hasPrefix("anthropic.") {
-            return buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
+            return invokeModelAnthropicBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
         } else if model.hasPrefix("meta.") {
             return buildLlamaBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
         } else if model.hasPrefix("amazon.") {
@@ -2619,12 +2732,16 @@ extension CloudModelClient {
         } else if model.hasPrefix("mistral.") {
             return buildMistralBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
         } else {
-            return buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
+            return invokeModelAnthropicBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
         }
     }
 
-    private func buildAnthropicBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
-        return buildAnthropicBedrockBody(prompt: prompt, model: "", history: history, systemPrompt: systemPrompt)
+    /// InvokeModel wants the Messages body plus `anthropic_version`; the
+    /// Messages endpoint rejects that field and takes `model` instead.
+    private func invokeModelAnthropicBody(prompt: String, model: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        var body = buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
+        body["anthropic_version"] = "bedrock-2023-05-31"
+        return body
     }
 
     private func buildAnthropicBedrockBody(prompt: String, model: String, history: [Chat], systemPrompt: String) -> [String: Any] {
@@ -2638,7 +2755,6 @@ extension CloudModelClient {
         let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
 
         var body: [String: Any] = [
-            "anthropic_version": "bedrock-2023-05-31",
             "messages": messages,
             "max_tokens": 4096,
             "system": system
@@ -2740,330 +2856,6 @@ extension CloudModelClient {
         }
 
         throw ModelError.invalidResponse
-    }
-}
-
-// MARK: - Sora 2 Video Generation
-
-/// Video generation model options
-enum SoraModel: String, CaseIterable {
-    case sora2 = "sora-2"
-    case sora2Pro = "sora-2-pro"
-
-    var displayName: String {
-        switch self {
-        case .sora2: return "Sora 2 (Fast)"
-        case .sora2Pro: return "Sora 2 Pro (High Quality)"
-        }
-    }
-}
-
-/// Video size options
-enum SoraVideoSize: String, CaseIterable {
-    case hd720 = "1280x720"
-    case hd1080 = "1920x1080"
-    case square = "1080x1080"
-    case portrait = "720x1280"
-
-    var displayName: String {
-        switch self {
-        case .hd720: return "720p (1280x720)"
-        case .hd1080: return "1080p (1920x1080)"
-        case .square: return "Square (1080x1080)"
-        case .portrait: return "Portrait (720x1280)"
-        }
-    }
-}
-
-/// Response from Sora video creation
-struct SoraVideoResponse: Codable {
-    let id: String
-    let object: String
-    let createdAt: Int
-    let status: String
-    let model: String
-    let progress: Int?
-    let seconds: String?
-    let size: String?
-    let error: SoraError?
-
-    enum CodingKeys: String, CodingKey {
-        case id, object, status, model, progress, seconds, size, error
-        case createdAt = "created_at"
-    }
-}
-
-struct SoraError: Codable {
-    let message: String?
-    let type: String?
-    let code: String?
-}
-
-extension CloudModelClient {
-
-    // MARK: - Sora 2 Video Generation
-
-    /// Creates a new video generation job with Sora 2
-    /// Returns the job ID for polling
-    func createSoraVideo(
-        prompt: String,
-        apiKey: String,
-        model: SoraModel = .sora2,
-        size: SoraVideoSize = .hd720,
-        seconds: Int = 8,
-        inputImageData: Data? = nil
-    ) async throws -> SoraVideoResponse {
-        guard let url = URL(string: "https://api.openai.com/v1/videos") else {
-            throw ModelError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 120
-
-        // Use multipart/form-data for image uploads, JSON otherwise
-        if let imageData = inputImageData {
-            // Create multipart form data
-            let boundary = UUID().uuidString
-            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-
-            var body = Data()
-
-            // Add prompt
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(prompt)\r\n".data(using: .utf8)!)
-
-            // Add model
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"model\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(model.rawValue)\r\n".data(using: .utf8)!)
-
-            // Add size
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"size\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(size.rawValue)\r\n".data(using: .utf8)!)
-
-            // Add seconds
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"seconds\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(seconds)\r\n".data(using: .utf8)!)
-
-            // Add input reference image
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"input_reference\"; filename=\"reference.jpg\"\r\n".data(using: .utf8)!)
-            body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
-            body.append(imageData)
-            body.append("\r\n".data(using: .utf8)!)
-
-            // End boundary
-            body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-
-            request.httpBody = body
-        } else {
-            // Use JSON for text-only requests
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-            let requestBody: [String: Any] = [
-                "model": model.rawValue,
-                "prompt": prompt,
-                "size": size.rawValue,
-                "seconds": "\(seconds)"
-            ]
-
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        }
-
-        let (data, response) = try await PinnedSession.shared.data(for: request)
-
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
-            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let error = errorJson["error"] as? [String: Any] {
-                let errorMessage = error["message"] as? String ?? "Unknown error"
-                print("Sora API Error \(httpResponse.statusCode): \(errorMessage)")
-                throw ModelError.apiError("Sora API Error: \(errorMessage)")
-            }
-            throw ModelError.httpError(httpResponse.statusCode)
-        }
-
-        let decoder = JSONDecoder()
-        return try decoder.decode(SoraVideoResponse.self, from: data)
-    }
-
-    /// Gets the current status of a video generation job
-    func getSoraVideoStatus(videoId: String, apiKey: String) async throws -> SoraVideoResponse {
-        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)") else {
-            throw ModelError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 30
-
-        let (data, response) = try await PinnedSession.shared.data(for: request)
-
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
-            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let error = errorJson["error"] as? [String: Any] {
-                let errorMessage = error["message"] as? String ?? "Unknown error"
-                throw ModelError.apiError("Sora API Error: \(errorMessage)")
-            }
-            throw ModelError.httpError(httpResponse.statusCode)
-        }
-
-        let decoder = JSONDecoder()
-        return try decoder.decode(SoraVideoResponse.self, from: data)
-    }
-
-    /// Downloads the video content once generation is complete
-    func downloadSoraVideo(videoId: String, apiKey: String, variant: String = "video") async throws -> Data {
-        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)/content?variant=\(variant)") else {
-            throw ModelError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 300  // 5 minutes for large video downloads
-
-        let (data, response) = try await PinnedSession.shared.data(for: request)
-
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
-            throw ModelError.httpError(httpResponse.statusCode)
-        }
-
-        return data
-    }
-
-    /// Downloads the video thumbnail
-    func downloadSoraVideoThumbnail(videoId: String, apiKey: String) async throws -> Data {
-        return try await downloadSoraVideo(videoId: videoId, apiKey: apiKey, variant: "thumbnail")
-    }
-
-    /// Polls for video completion and returns the final video data
-    func generateSoraVideoAndWait(
-        prompt: String,
-        apiKey: String,
-        model: SoraModel = .sora2,
-        size: SoraVideoSize = .hd720,
-        seconds: Int = 5,
-        inputImageData: Data? = nil,
-        onProgress: ((Int, String) -> Void)? = nil
-    ) async throws -> (videoData: Data, thumbnailData: Data?) {
-        // Create the video job
-        let createResponse = try await createSoraVideo(
-            prompt: prompt,
-            apiKey: apiKey,
-            model: model,
-            size: size,
-            seconds: seconds,
-            inputImageData: inputImageData
-        )
-
-        let videoId = createResponse.id
-        print("🎬 Sora video job created: \(videoId)")
-        onProgress?(0, "queued")
-
-        // Poll for completion
-        var attempts = 0
-        let maxAttempts = 180  // 30 minutes max (10s intervals)
-
-        while attempts < maxAttempts {
-            try await Task.sleep(nanoseconds: Self.videoPollIntervalNanoseconds)  // 10 seconds between polls
-            attempts += 1
-
-            let status = try await getSoraVideoStatus(videoId: videoId, apiKey: apiKey)
-            let progress = status.progress ?? 0
-
-            print("🎬 Sora video status: \(status.status), progress: \(progress)%")
-            onProgress?(progress, status.status)
-
-            switch status.status {
-            case "completed":
-                print("🎬 Sora video completed! Downloading...")
-                let videoData = try await downloadSoraVideo(videoId: videoId, apiKey: apiKey)
-
-                // Try to download thumbnail
-                var thumbnailData: Data? = nil
-                do {
-                    thumbnailData = try await downloadSoraVideoThumbnail(videoId: videoId, apiKey: apiKey)
-                } catch {
-                    print("⚠️ Failed to download thumbnail: \(error)")
-                }
-
-                return (videoData, thumbnailData)
-
-            case "failed":
-                let errorMessage = status.error?.message ?? "Video generation failed"
-                throw ModelError.apiError(errorMessage)
-
-            case "queued", "in_progress":
-                continue
-
-            default:
-                print("⚠️ Unknown status: \(status.status)")
-                continue
-            }
-        }
-
-        throw ModelError.apiError("Video generation timed out after 30 minutes")
-    }
-
-    /// Remixes an existing video with a new prompt
-    func remixSoraVideo(
-        videoId: String,
-        prompt: String,
-        apiKey: String
-    ) async throws -> SoraVideoResponse {
-        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)/remix") else {
-            throw ModelError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 120
-
-        let requestBody: [String: Any] = [
-            "prompt": prompt
-        ]
-
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-
-        let (data, response) = try await PinnedSession.shared.data(for: request)
-
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
-            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let error = errorJson["error"] as? [String: Any] {
-                let errorMessage = error["message"] as? String ?? "Unknown error"
-                throw ModelError.apiError("Sora Remix Error: \(errorMessage)")
-            }
-            throw ModelError.httpError(httpResponse.statusCode)
-        }
-
-        let decoder = JSONDecoder()
-        return try decoder.decode(SoraVideoResponse.self, from: data)
-    }
-
-    /// Deletes a video from OpenAI's storage
-    func deleteSoraVideo(videoId: String, apiKey: String) async throws {
-        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)") else {
-            throw ModelError.invalidURL
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "DELETE"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 30
-
-        let (_, response) = try await PinnedSession.shared.data(for: request)
-
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 204 {
-            throw ModelError.httpError(httpResponse.statusCode)
-        }
     }
 }
 
@@ -4409,36 +4201,107 @@ extension CloudModelClient {
         } catch { return false }
     }
 
-    /// Fetch available Bedrock models dynamically via ListFoundationModels API
+    /// Asks Bedrock what this account can run in `region`: ListFoundationModels
+    /// for the models, ListInferenceProfiles for the cross-region ids the newer
+    /// ones have to be called by. The answer is cached in BedrockModelCatalog
+    /// so every picker reads the same list. Returns [] — and leaves the cache
+    /// alone — when the listing fails.
     func fetchBedrockModels(credentials: AWSCredentials? = nil, bearerToken: String? = nil, region: AWSBedrockRegion) async -> [BedrockModelInfo] {
-        let endpoint = "https://bedrock.\(region.rawValue).amazonaws.com"
-        guard let url = URL(string: "\(endpoint)/foundation-models?byOutputModality=TEXT") else { return [] }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 15
+        guard let summaries = await bedrockControlPlaneList(
+            path: "/foundation-models?byOutputModality=TEXT", key: "modelSummaries",
+            credentials: credentials, bearerToken: bearerToken, region: region) else { return [] }
+        // Best effort: an IAM policy that allows ListFoundationModels but not
+        // ListInferenceProfiles still gets the models, prefixed at request time.
+        let profiles = await bedrockControlPlaneList(
+            path: "/inference-profiles?typeEquals=SYSTEM_DEFINED&maxResults=1000", key: "inferenceProfileSummaries",
+            credentials: credentials, bearerToken: bearerToken, region: region) ?? []
+        let models = Self.bedrockCatalog(from: summaries, profiles: profiles, region: region)
+        BedrockModelCatalog.store(models, region: region)
+        return models
+    }
 
-        if let credentials = credentials {
-            let emptyBody = Data()
-            let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
-            signer.sign(request: &request, body: emptyBody)
-        } else if let bearerToken = bearerToken {
-            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
-        } else {
-            return []
-        }
-
-        do {
-            let (data, response) = try await PinnedSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let summaries = json["modelSummaries"] as? [[String: Any]] else { return [] }
-            return summaries.compactMap { summary -> BedrockModelInfo? in
-                guard let modelId = summary["modelId"] as? String,
-                      let modelName = summary["modelName"] as? String,
-                      let providerName = summary["providerName"] as? String else { return nil }
-                return BedrockModelInfo(modelID: modelId, displayName: modelName, provider: providerName)
+    /// Turns Bedrock's two listings into one picker list: text models that are
+    /// ACTIVE or LEGACY, each under the id it must be invoked by — the bare id
+    /// when on-demand is supported, otherwise the region's cross-region
+    /// profile (then the global one, then any). Anthropic first, then by vendor.
+    static func bedrockCatalog(from summaries: [[String: Any]], profiles: [[String: Any]], region: AWSBedrockRegion) -> [BedrockModelInfo] {
+        let preferredPrefixes = ["\(region.inferenceProfilePrefix).", "global."]
+        var seen = Set<String>()
+        var models: [BedrockModelInfo] = []
+        for summary in summaries {
+            guard let modelId = summary["modelId"] as? String,
+                  let modelName = summary["modelName"] as? String,
+                  let providerName = summary["providerName"] as? String else { continue }
+            if let inputs = summary["inputModalities"] as? [String], !inputs.contains("TEXT") { continue }
+            if let outputs = summary["outputModalities"] as? [String], !outputs.contains("TEXT") { continue }
+            if let lifecycle = summary["modelLifecycle"] as? [String: Any],
+               let status = lifecycle["status"] as? String, status != "ACTIVE", status != "LEGACY" { continue }
+            let inferenceTypes = summary["inferenceTypesSupported"] as? [String] ?? ["ON_DEMAND"]
+            var id = modelId
+            if !inferenceTypes.contains("ON_DEMAND"), inferenceTypes.contains("INFERENCE_PROFILE") {
+                let matching = profiles.compactMap { profile -> String? in
+                    guard let profileId = profile["inferenceProfileId"] as? String,
+                          let profileModels = profile["models"] as? [[String: Any]],
+                          profileModels.contains(where: { ($0["modelArn"] as? String)?.hasSuffix("/\(modelId)") == true })
+                    else { return nil }
+                    return profileId
+                }
+                let preferred = preferredPrefixes.compactMap { prefix in matching.first { $0.hasPrefix(prefix) } }.first
+                if let chosen = preferred ?? matching.first {
+                    id = chosen
+                }
             }
-        } catch { return [] }
+            guard seen.insert(id).inserted else { continue }
+            models.append(BedrockModelInfo(modelID: id, displayName: modelName, provider: providerName))
+        }
+        return models.sorted { a, b in
+            if (a.provider == "Anthropic") != (b.provider == "Anthropic") { return a.provider == "Anthropic" }
+            if a.provider != b.provider { return a.provider < b.provider }
+            return a.displayName < b.displayName
+        }
+    }
+
+    /// One control-plane listing (service "bedrock", not "bedrock-runtime"),
+    /// following `nextToken`. Nil when the first page fails; a later page that
+    /// fails keeps what was already read.
+    private func bedrockControlPlaneList(
+        path: String, key: String, credentials: AWSCredentials?, bearerToken: String?, region: AWSBedrockRegion
+    ) async -> [[String: Any]]? {
+        var items: [[String: Any]] = []
+        var nextToken: String?
+        repeat {
+            var urlString = "\(region.bedrockControlEndpoint)\(path)"
+            if let token = nextToken {
+                // Unreserved characters only, so the signed query string is
+                // the one AWS canonicalises.
+                let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
+                let encoded = token.addingPercentEncoding(withAllowedCharacters: unreserved) ?? token
+                urlString += (path.contains("?") ? "&" : "?") + "nextToken=\(encoded)"
+            }
+            guard let url = URL(string: urlString) else { return items.isEmpty ? nil : items }
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.timeoutInterval = 15
+            if let credentials {
+                let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
+                signer.sign(request: &request, body: Data())
+            } else if let bearerToken {
+                request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+            } else {
+                return nil
+            }
+            do {
+                let (data, response) = try await PinnedSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let page = json[key] as? [[String: Any]] else { return items.isEmpty ? nil : items }
+                items += page
+                nextToken = (json["nextToken"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            } catch {
+                return items.isEmpty ? nil : items
+            }
+        } while nextToken != nil
+        return items
     }
 }

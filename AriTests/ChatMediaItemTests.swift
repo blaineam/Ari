@@ -217,11 +217,11 @@ final class ChatMediaItemTests: XCTestCase {
     // MARK: Video
 
     func testVideoItemCaptionAndFolder() async {
-        let item = ChatViewVideoMediaItem(filename: unique("mp4"), isPrivate: false, userPrompt: "a wave", modelName: "Sora 2")
+        let item = ChatViewVideoMediaItem(filename: unique("mp4"), isPrivate: false, userPrompt: "a wave", modelName: "Grok Imagine Video")
         XCTAssertEqual(item.type, .video)
         XCTAssertTrue(item.sensitiveShieldKey.contains("/GeneratedVideos/"))
         let caption = await item.getCaption()
-        XCTAssertEqual(caption, "a wave\n\nModel: Sora 2")
+        XCTAssertEqual(caption, "a wave\n\nModel: Grok Imagine Video")
         let noModel = await ChatViewVideoMediaItem(filename: "x.mp4", isPrivate: true, userPrompt: "p").getCaption()
         XCTAssertEqual(noModel, "p")
         let none = await ChatViewVideoMediaItem(filename: "x.mp4", isPrivate: true).getCaption()

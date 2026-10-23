@@ -25,9 +25,18 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     case drawThings
     case veo
     case grokImagine
-    case sora
 
     var id: String { rawValue }
+
+    /// A film saved with an engine Ari no longer has — "sora", retired when
+    /// OpenAI shut the Videos API down on September 24, 2026 — follows the
+    /// chat selection instead of failing to decode. `StoryboardStore.load()`
+    /// swallows a decode failure with `try?`, so an unknown value here would
+    /// not just lose the engine choice; it would make the whole film vanish.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = FilmEngine(rawValue: raw) ?? .followsChat
+    }
 
     var label: String {
         switch self {
@@ -35,7 +44,6 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         case .drawThings: return "Draw Things"
         case .veo: return "Gemini Omni"
         case .grokImagine: return "Grok Imagine"
-        case .sora: return "OpenAI Sora"
         }
     }
 
@@ -56,7 +64,7 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     /// returns frames, and frames have no sound.
     var speaksFromPrompt: Bool {
         switch self {
-        case .veo, .sora, .grokImagine: return true
+        case .veo, .grokImagine: return true
         case .drawThings, .followsChat: return false
         }
     }
@@ -103,9 +111,6 @@ enum FilmEngineResolver {
         case .grok:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? .grokImagine : .drawThings
-        case .openai:
-            let model = defaults.string(forKey: "SelectedOpenAIModel") ?? ""
-            return model.hasPrefix("sora") ? .sora : .drawThings
         default:
             return .drawThings
         }
@@ -129,9 +134,6 @@ enum FilmEngineResolver {
         case .grokImagine:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? model : "grok-imagine-video"
-        case .sora:
-            let model = defaults.string(forKey: "SelectedOpenAIModel") ?? ""
-            return model.hasPrefix("sora") ? model : "sora-2"
         default:
             return ""
         }
@@ -168,11 +170,6 @@ enum FilmModelCatalog {
             return ModelSelectionHelper.grokModels
                 .filter { $0.hasPrefix("grok-imagine-video") }
                 .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .grok)) }
-        case .sora:
-            return ModelSelectionHelper.openAIModels
-                .filter { $0.hasPrefix("sora") }
-                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .openai)) }
-                + [Choice(id: "sora-2", name: "Sora 2"), Choice(id: "sora-2-pro", name: "Sora 2 Pro")]
         case .followsChat:
             return []
         }
