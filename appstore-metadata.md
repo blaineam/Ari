@@ -50,14 +50,20 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
+New:
+• The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
+• Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
 Fixed:
-• Conversations kept in iCloud no longer go missing on iPhone while their files are still downloading; Ari now waits for each one.
-• Photos you attach are no longer sent to AI services larger than the original on high-resolution screens, and small pictures are no longer enlarged.
-• Shortcuts now read Latin-1 text files correctly instead of showing unrelated characters.
-• Images Ari generates keep the name of the model that made them, so the gallery can show it.
+• GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
+• GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
 
 ## whats_new_macos
-Reliability improvements and bug fixes.
+New:
+• The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
+• Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
+Fixed:
+• GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
+• GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
