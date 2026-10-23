@@ -53,6 +53,8 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 New:
 • The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
 • Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
+• AWS Bedrock lists the models your account can actually use, straight from Bedrock, and reaches the current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5 and more) through Bedrock's Messages endpoint.
+• OpenAI Sora is no longer offered; OpenAI shut the Sora video service down in September. Films saved with Sora keep their place and follow your current model choice.
 Fixed:
 • GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
 • GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
@@ -61,6 +63,8 @@ Fixed:
 New:
 • The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
 • Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
+• AWS Bedrock lists the models your account can actually use, straight from Bedrock, and reaches the current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5 and more) through Bedrock's Messages endpoint.
+• OpenAI Sora is no longer offered; OpenAI shut the Sora video service down in September. Films saved with Sora keep their place and follow your current model choice.
 Fixed:
 • GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
 • GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
