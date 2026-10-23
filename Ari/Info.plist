@@ -60,5 +60,9 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>mispeaks</string>
+	</array>
 </dict>
 </plist>

@@ -1,6 +1,16 @@
 Ari Changelog
 =============
 
+7.1.5
+--------------------
+* Mi Speaks voices work on iPhone and iPad again. Ari checks whether Mi Speaks
+  is installed by asking the system to open its URL scheme, and iOS refuses
+  that question for any scheme the app has not declared, so on iPhone and
+  iPad the answer was always "not installed" and chat replies and film
+  narration fell back to the system voice even with Mi Speaks and its Studio
+  voices right there. The scheme is now declared (LSApplicationQueriesSchemes);
+  the Mac asked differently and was never affected.
+
 7.1.4
 --------------------
 * Cloud model catalog refreshed against each provider's current lineup.
