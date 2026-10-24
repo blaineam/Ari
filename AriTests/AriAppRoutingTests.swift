@@ -37,6 +37,38 @@ final class AriURLRouteTests: XCTestCase {
         XCTAssertEqual(route("ari:///photo-studio"), .photoStudioHandoff)
     }
 
+    func testCodeSessionFolderRoute() {
+        XCTAssertEqual(route("ari://code-session?folder=/Volumes/Enter%20Space/NAS/site"), .codeSessionFolder)
+        XCTAssertEqual(route("ari:///code-session"), .codeSessionFolder)
+    }
+
+    func testFolderURLAcceptsFileURLsAndAbsolutePaths() {
+        // What Enter Space sends: a percent-encoded file URL.
+        let encoded = "file:///Volumes/Enter%20Space/NAS/my%20site/"
+        XCTAssertEqual(AriURLRoute.folderURL(in: URL(string: "ari://code-session?folder=\(encoded)")!)?.path,
+                       "/Volumes/Enter Space/NAS/my site")
+        // A bare absolute path, as typed into a shell.
+        XCTAssertEqual(AriURLRoute.folderURL(in: URL(string: "ari://code-session?folder=/Users/me/project")!)?.path,
+                       "/Users/me/project")
+        // Percent-encoded path.
+        XCTAssertEqual(AriURLRoute.folderURL(in: URL(string: "ari://code-session?folder=/Users/me/a%20b")!)?.path,
+                       "/Users/me/a b")
+        // The result is always a directory file URL.
+        let url = AriURLRoute.folderURL(in: URL(string: "ari://code-session?folder=/Users/me/project")!)
+        XCTAssertEqual(url?.isFileURL, true)
+        XCTAssertEqual(url?.hasDirectoryPath, true)
+    }
+
+    func testFolderURLRejectsEverythingThatIsNotALocalFolder() {
+        func folder(_ s: String) -> URL? { AriURLRoute.folderURL(in: URL(string: s)!) }
+        XCTAssertNil(folder("ari://code-session"), "no folder item")
+        XCTAssertNil(folder("ari://code-session?folder="), "empty")
+        XCTAssertNil(folder("ari://code-session?folder=relative/path"), "relative")
+        XCTAssertNil(folder("ari://code-session?folder=https://example.com/x"), "not a file URL")
+        XCTAssertNil(folder("ari://code-session?folder=ftp://host/x"), "not a file URL")
+        XCTAssertNil(folder("ari://code-session?other=/x"), "wrong item name")
+    }
+
     func testHandoffIDIsReadFromTheQuery() {
         XCTAssertEqual(AriURLRoute.handoffID(in: URL(string: "ari://photo-studio?handoff=ID-123&x=1")!), "ID-123")
         XCTAssertNil(AriURLRoute.handoffID(in: URL(string: "ari://photo-studio")!))

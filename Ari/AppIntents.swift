@@ -1941,6 +1941,43 @@ struct AnalyzeDocuments: AppIntent {
     }
 }
 
+// MARK: - Open Folder in Code Session
+
+/// Opens a folder as the workspace of a new Code Session — the intent form
+/// of `ari://code-session?folder=…`, for Shortcuts, Finder Quick Actions and
+/// other apps (Enter Space's file browser uses the URL). Opens the app
+/// because the session lives in the chat UI. The folder must be readable from
+/// this process: a File Provider or iCloud placeholder that is not downloaded
+/// is refused with the reason, never silently.
+struct OpenFolderInCodeSession: AppIntent {
+    static var title: LocalizedStringResource = "Open Folder in Code Session"
+    static var description = IntentDescription(
+        "Starts a new Ari Code Session with the given folder as its workspace."
+    )
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "Folder", supportedContentTypes: [.folder])
+    var folder: IntentFile
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Open \(\.$folder) in a Code Session")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard let url = folder.fileURL else {
+            throw AriIntentError.message("The folder has no location on disk that Ari can open.")
+        }
+        switch CodeSessionManager.shared.openFolder(url, chatModel: ChatModel.shared) {
+        case .success:
+            let message = "Code Session opened in “\(url.lastPathComponent)”."
+            return .result(value: message, dialog: IntentDialog(stringLiteral: message))
+        case .failure(let error):
+            throw AriIntentError.message(error.errorDescription ?? "Could not open the folder.")
+        }
+    }
+}
+
 // MARK: - Code Session (macOS) / Remote Dispatch to Mac (iOS)
 
 #if os(macOS)

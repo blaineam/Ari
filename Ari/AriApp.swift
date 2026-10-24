@@ -241,6 +241,10 @@ enum AriURLRoute: Equatable {
     case lookAtSomething
     /// `ari://photo-studio?handoff=<id>`: a picture handed over from Luma Editor.
     case photoStudioHandoff
+    /// `ari://code-session?folder=<file URL or path>`: a folder handed over by
+    /// another app (Enter Space's file browser) to become the workspace of a
+    /// new Code Session.
+    case codeSessionFolder
     /// `ari://luma-look?look=<words>`: write the described look as Luma
     /// sliders with the current model and open Luma with it. Optional
     /// `name`, `intensity` (0…100) and `preset=1` (keep it in Luma's
@@ -255,6 +259,7 @@ enum AriURLRoute: Equatable {
         case "look", "camera": self = .lookAtSomething
         case "photo-studio": self = .photoStudioHandoff
         case "luma-look": self = .lumaLook
+        case "code-session": self = .codeSessionFolder
         default: return nil
         }
     }
@@ -263,6 +268,25 @@ enum AriURLRoute: Equatable {
     static func handoffID(in url: URL) -> String? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "handoff" })?.value
+    }
+
+    /// The folder named by a code-session handoff URL, as a file URL.
+    ///
+    /// The `folder` query item holds either a `file://` URL or an absolute
+    /// path; both are accepted so a shell one-liner works as well as the
+    /// URL Enter Space builds. Nil when the item is missing, empty, relative,
+    /// or a URL of some other scheme — nothing outside the local file system
+    /// can be a workspace.
+    static func folderURL(in url: URL) -> URL? {
+        guard let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "folder" })?.value,
+              !raw.isEmpty else { return nil }
+        if let parsed = URL(string: raw), let scheme = parsed.scheme {
+            guard scheme.lowercased() == "file", !parsed.path.isEmpty else { return nil }
+            return URL(fileURLWithPath: parsed.path, isDirectory: true).standardizedFileURL
+        }
+        guard raw.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
     }
     /// The words, name and intensity in a luma-look URL.
     static func lumaLook(in url: URL) -> (look: String, name: String?, intensity: Double?, keepAsPreset: Bool)? {
@@ -601,6 +625,21 @@ struct AriApp: App {
         }
     }
 
+    /// Opens a folder another app handed over as the workspace of a new Code
+    /// Session. The manager reports an unreadable folder through its feedback
+    /// banner; this only parses the URL and brings the app forward.
+    private func openHandedOverFolder(_ url: URL) {
+        guard let folder = AriURLRoute.folderURL(in: url) else {
+            CodeSessionManager.shared.workspaceFeedback = CodeSessionManager.WorkspaceFeedback(
+                message: "The link did not name a folder to open.", isError: true)
+            return
+        }
+        _ = CodeSessionManager.shared.openFolder(folder, chatModel: ChatModel.shared)
+        #if os(macOS)
+        NSApp.activate(ignoringOtherApps: true)
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -632,6 +671,11 @@ struct AriApp: App {
                         // Ari writes the recipe, Luma renders it and keeps
                         // every slider live. See LumaRecipeBridge.
                         writeLookForLuma(url)
+                    case .codeSessionFolder:
+                        // Handed over from Enter Space's file browser (or any
+                        // app that builds the URL): the folder becomes the
+                        // workspace of a fresh Code Session.
+                        openHandedOverFolder(url)
                     case nil:
                         break
                     }

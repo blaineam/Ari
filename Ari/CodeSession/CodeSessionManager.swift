@@ -888,6 +888,99 @@ class CodeSessionManager: ObservableObject {
         print("📂 Code session switched to conversation \(conv.id): active=\(isActive), workspaces=\(workspaceURLs.map(\.lastPathComponent))")
     }
 
+    // MARK: - Folder Handoff
+
+    /// Why a folder another app handed over cannot become a workspace. Each
+    /// case carries the text shown to the user, so the URL route, the App
+    /// Intent and the tests all say the same thing.
+    enum FolderHandoffError: Error, LocalizedError, Equatable {
+        case notAFileURL
+        case notFound(String)
+        case notADirectory(String)
+        /// The path and the system's reason (errno text), which is what tells a
+        /// permission denial from a volume that answers I/O errors.
+        case notReadable(String, String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notAFileURL:
+                return "Only a folder on this Mac or device can be a Code Session workspace."
+            case .notFound(let path):
+                return "There is no folder at \(path). If it is on the Enter Space volume, make sure the volume is mounted."
+            case .notADirectory(let path):
+                return "\(path) is a file, not a folder."
+            case .notReadable(let path, let reason):
+                return "Ari cannot read \(path) (\(reason)). If it is on an external or Enter Space volume, allow Ari under System Settings › Privacy & Security › Files and Folders, then try again."
+            }
+        }
+    }
+
+    /// Checks that a handed-over URL names a folder Ari can read. Pure: no
+    /// conversation is touched, so it can be exercised on temp directories.
+    nonisolated static func validateHandoffFolder(_ url: URL) -> Result<URL, FolderHandoffError> {
+        guard url.isFileURL, !url.path.isEmpty else { return .failure(.notAFileURL) }
+        let folder = url.standardizedFileURL
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory) else {
+            return .failure(.notFound(folder.path))
+        }
+        guard isDirectory.boolValue else { return .failure(.notADirectory(folder.path)) }
+        // An actual listing is what the session will do first, so a mount that
+        // answers EIO, or a privacy policy that denies this app the volume,
+        // fails here with the system's reason rather than on the first tool
+        // call. `isReadableFile` alone answers from permission bits, which say
+        // yes to both.
+        do {
+            _ = try fm.contentsOfDirectory(atPath: folder.path)
+        } catch {
+            let reason = (error as NSError).userInfo[NSUnderlyingErrorKey].flatMap { ($0 as? NSError)?.localizedDescription }
+                ?? error.localizedDescription
+            return .failure(.notReadable(folder.path, reason))
+        }
+        guard fm.isReadableFile(atPath: folder.path) else {
+            return .failure(.notReadable(folder.path, "permission denied"))
+        }
+        return .success(folder)
+    }
+
+    /// Opens `url` as the workspace of a NEW Code Session: a fresh conversation
+    /// (a new one, or the current one while it is still empty — `ChatModel.add`
+    /// decides) named after the folder, selected, with the folder added the same
+    /// way the picker adds one (bookmark stored, access started, state saved). An
+    /// unreadable folder is reported through `workspaceFeedback` and no
+    /// conversation is created.
+    ///
+    /// The entry point for `ari://code-session?folder=…` and the "Open Folder
+    /// in Code Session" intent — the way Enter Space hands a folder over.
+    @discardableResult
+    func openFolder(_ url: URL, chatModel: ChatModel) -> Result<UUID, FolderHandoffError> {
+        let folder: URL
+        switch Self.validateHandoffFolder(url) {
+        case .success(let checked):
+            folder = checked
+        case .failure(let error):
+            print("📂 Folder handoff refused: \(error.errorDescription ?? "\(error)")")
+            workspaceFeedback = WorkspaceFeedback(message: error.errorDescription ?? "Could not open the folder.", isError: true)
+            return .failure(error)
+        }
+
+        var conversation = Conversation()
+        conversation.title = folder.lastPathComponent
+        chatModel.add(conversation)
+        // `add` may select an existing empty conversation instead of inserting
+        // this one; whichever it chose is the session's home now.
+        var created = chatModel.current ?? conversation
+        if created.title != folder.lastPathComponent {
+            created.title = folder.lastPathComponent
+            chatModel.update(created)
+        }
+
+        addWorkspace(folder, for: created.id, chatModel: chatModel)
+        workspaceFeedback = WorkspaceFeedback(message: "Code Session opened in \(folder.lastPathComponent)", isError: false)
+        return .success(created.id)
+    }
+
     // MARK: - Workspace Management
 
     /// Select a workspace folder to ADD to the current conversation.

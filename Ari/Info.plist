@@ -65,5 +65,7 @@
 		<string>mispeaks</string>
 		<string>luma</string>
 	</array>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Ari reads and edits files in a Code Session workspace you choose, including folders on external or Enter Space volumes.</string>
 </dict>
 </plist>

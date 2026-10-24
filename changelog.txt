@@ -22,6 +22,15 @@ Ari Changelog
   voices right there. The scheme is now declared (LSApplicationQueriesSchemes);
   the Mac asked differently and was never affected.
 
+* Open a folder in a Code Session from another app. The link
+  ari://code-session?folder=<file URL> and the Shortcuts action "Open
+  Folder in Code Session" start a new Code Session with that folder as
+  its workspace, named after the folder, with the same bookmark the
+  folder picker stores. Enter Space's file browser uses it: right-click a
+  folder on the Enter Space volume and choose "Open in Ari Code Session".
+  A folder Ari cannot read is refused with the reason instead of a
+  session that fails on its first file.
+
 7.1.4
 --------------------
 * Cloud model catalog refreshed against each provider's current lineup.
