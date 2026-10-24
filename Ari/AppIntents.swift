@@ -2629,3 +2629,13 @@ final class AppShortcuts: AppShortcutsProvider {
         )
     }
 }
+        AppShortcut(
+            intent: DescribeLookForLuma(),
+            phrases: [
+                "Describe a look for Luma with \(.applicationName)",
+                "Grade a photo in Luma with \(.applicationName)",
+                "\(.applicationName) write a Luma recipe"
+            ],
+            shortTitle: "Describe a Look for Luma",
+            systemImageName: "camera.filters"
+        )

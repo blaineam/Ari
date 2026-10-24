@@ -241,6 +241,11 @@ enum AriURLRoute: Equatable {
     case lookAtSomething
     /// `ari://photo-studio?handoff=<id>`: a picture handed over from Luma Editor.
     case photoStudioHandoff
+    /// `ari://luma-look?look=<words>`: write the described look as Luma
+    /// sliders with the current model and open Luma with it. Optional
+    /// `name`, `intensity` (0…100) and `preset=1` (keep it in Luma's
+    /// Presets) ride through to Luma.
+    case lumaLook
 
     /// Nil for another scheme or an unknown destination, which are ignored.
     init?(_ url: URL) {
@@ -253,11 +258,23 @@ enum AriURLRoute: Equatable {
         }
     }
 
+        case "luma-look": self = .lumaLook
     /// The delivery id carried by a photo-studio handoff URL.
     static func handoffID(in url: URL) -> String? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "handoff" })?.value
     }
+    /// The words, name and intensity in a luma-look URL.
+    static func lumaLook(in url: URL) -> (look: String, name: String?, intensity: Double?, keepAsPreset: Bool)? {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first(where: { $0.name == name })?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        guard let look = value("look")?.trimmingCharacters(in: .whitespacesAndNewlines), !look.isEmpty else { return nil }
+        let preset = ["1", "true", "yes"].contains(value("preset")?.lowercased() ?? "")
+        return (look, value("name"), value("intensity").flatMap(Double.init), preset)
+    }
+
 }
 
 // MARK: - Launch-time defaults fixes
@@ -589,6 +606,25 @@ struct AriApp: App {
                         // Handed over from Luma Editor. Luma does the work
                         // that adjusts a photograph; anything that invents
                         // content in one belongs here, and the split is what
+    /// `ari://luma-look`: the described look becomes Luma sliders, written
+    /// by the current model, and Luma opens with them. Failures are logged
+    /// and reported through Luma's own door — a refused recipe shows Luma's
+    /// alert naming the field — so an automation gets a visible outcome.
+    private func writeLookForLuma(_ url: URL) {
+        guard let request = AriURLRoute.lumaLook(in: url) else { return }
+        Task { @MainActor in
+            do {
+                let model = IntentModelRouter.resolve(nil)
+                let recipe = try await LumaRecipeBridge.write(look: request.look, model: model)
+                guard let lumaURL = LumaRecipeBridge.url(for: recipe, name: request.name, intensity: request.intensity,
+                                                         keepAsPreset: request.keepAsPreset) else { return }
+                LumaRecipeBridge.open(lumaURL)
+            } catch {
+                LumaRecipeBridge.report(error, for: request.look)
+            }
+        }
+    }
+
                         // keeps the difference visible.
                         openHandedOverPicture(url)
                     case nil:
@@ -630,6 +666,11 @@ struct AriApp: App {
                 // bypass the private-conversation biometric gate.
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                    case .lumaLook:
+                        // The other direction: words in, Luma's sliders out.
+                        // Ari writes the recipe, Luma renders it and keeps
+                        // every slider live. See LumaRecipeBridge.
+                        writeLookForLuma(url)
                           let conversationID = ConversationSpotlightIndexer.conversationID(fromUniqueIdentifier: identifier) else {
                         return
                     }

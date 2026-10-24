@@ -63,6 +63,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>mispeaks</string>
+		<string>luma</string>
 	</array>
 </dict>
 </plist>

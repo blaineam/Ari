@@ -3,6 +3,17 @@ Ari Changelog
 
 7.1.5
 --------------------
+* Describe a look, and Luma applies it. A new Shortcuts action, "Describe a
+  Look for Luma" (also "Write a Luma Recipe", which returns the JSON, and
+  the URL ari://luma-look?look=…), asks the current model to write a look —
+  "moody film, cool shadows, a little grain" — as Luma's own sliders, checks
+  every value against Luma's ranges, and opens Luma's editor with the recipe
+  live: every slider the model set is there to finish by hand, and it can be
+  kept as a Luma preset. Ari writes sliders from your words; it does not look
+  at the photo, and nothing here pretends it did. Luma 2.0.4 or later.
+  Ari now declares the luma URL scheme so iOS can see whether Luma is
+  installed.
+
 * Mi Speaks voices work on iPhone and iPad again. Ari checks whether Mi Speaks
   is installed by asking the system to open its URL scheme, and iOS refuses
   that question for any scheme the app has not declared, so on iPhone and
