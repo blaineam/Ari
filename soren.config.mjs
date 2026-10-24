@@ -59,10 +59,15 @@ export default {
         '-parallel-testing-enabled', 'NO',
       ],
       tags: ['migration'],
-      // Line-coverage floor (Soren headline, Ari.app + extensions + MLXDiffusionKit).
-      // Measured 74.4% on 2026-10-13 (2763 tests; own code in Ari.app alone, unique
-      // files, tests/generated excluded: 75.1%; was 40.9% on 2026-10-11). Raise it as tests land.
-      coverageFloor: 73,
+      // Ari's own targets only, as the ui suite does: the local Swift packages have suites of their own and only
+      // sometimes appear in this report (whichever products the incremental build touched). On 2026-10-24 they did,
+      // StableDiffusionKit (3,274 lines, 5%) and MLXDiffusionKit (1,680 lines, 0%), and pulled 75.1% down to 72.7%
+      // with no change in Ari's own coverage.
+      coverageExclude: [/^(StableDiffusionKit|MLXDiffusionKit|CheckpointKit)$/],
+      // Line-coverage floor (Soren headline, Ari.app + extensions). Own code measured 75.1% on 2026-10-24
+      // (109301/145618, 2796 tests; was 74.4% with MLXDiffusionKit counted on 2026-10-13, 40.9% on
+      // 2026-10-11). Raise it as tests land.
+      coverageFloor: 74,
       description: 'AriTests on the iOS simulator (unsigned, hermetic) + compiles watch/widget/extensions',
     },
 
