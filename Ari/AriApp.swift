@@ -254,11 +254,11 @@ enum AriURLRoute: Equatable {
         switch destination {
         case "look", "camera": self = .lookAtSomething
         case "photo-studio": self = .photoStudioHandoff
+        case "luma-look": self = .lumaLook
         default: return nil
         }
     }
 
-        case "luma-look": self = .lumaLook
     /// The delivery id carried by a photo-studio handoff URL.
     static func handoffID(in url: URL) -> String? {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?
