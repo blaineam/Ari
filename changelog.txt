@@ -1,6 +1,22 @@
 Ari Changelog
 =============
 
+Unreleased (CarPlay branch — not part of 7.1.5)
+--------------------
+* Talk to Ari in the car. A hands-free voice conversation on the CarPlay
+  display, built on Apple's Voice Control template: open Ari, speak, hear a
+  short answer, and Ari listens again. Answers are one to three spoken
+  sentences with no lists, links or code, and the CarPlay assistant only
+  answers — it never runs tools, edits files, runs commands or dispatches to
+  other devices. It uses whatever model Ari already supports, preferring a
+  self-hosted OpenAI-compatible endpoint or Ollama (including over a tailnet).
+  On-device models need Ari open on an unlocked iPhone, because iOS does not
+  allow GPU work from a locked or backgrounded app; with the phone locked Ari
+  says so and asks you to set up an online model. Exchanges are saved to a
+  "CarPlay" conversation. Requires Apple's CarPlay voice-based conversational
+  entitlement, which is not enabled in shipping builds yet. See
+  docs/CARPLAY.md.
+
 7.1.5
 --------------------
 * Describe a look, and Luma applies it. A new Shortcuts action, "Describe a

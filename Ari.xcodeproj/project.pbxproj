@@ -458,6 +458,11 @@
 		CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
 		CV00000100000011WCHAT0T1 /* WatchChatView.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000200000001WCHAT001 /* WatchChatView.swift */; };
 		CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
+		CPA00000000000000000001B /* CarPlayVoiceSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = CPA00000000000000000001F /* CarPlayVoiceSession.swift */; };
+		CPA00000000000000000002B /* CarPlayVoicePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = CPA00000000000000000002F /* CarPlayVoicePolicy.swift */; };
+		CPA00000000000000000003B /* CarPlayInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = CPA00000000000000000003F /* CarPlayInference.swift */; };
+		CPA00000000000000000004B /* CarPlayAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CPA00000000000000000004F /* CarPlayAudio.swift */; };
+		CPA00000000000000000005B /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CPA00000000000000000005F /* CarPlaySceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -769,6 +774,11 @@
 		WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelayProtocol.swift; sourceTree = "<group>"; };
 		WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchRelay.swift; sourceTree = "<group>"; };
 		WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenReplyEngine.swift; sourceTree = "<group>"; };
+		CPA00000000000000000001F /* CarPlayVoiceSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayVoiceSession.swift; sourceTree = "<group>"; };
+		CPA00000000000000000002F /* CarPlayVoicePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayVoicePolicy.swift; sourceTree = "<group>"; };
+		CPA00000000000000000003F /* CarPlayInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayInference.swift; sourceTree = "<group>"; };
+		CPA00000000000000000004F /* CarPlayAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayAudio.swift; sourceTree = "<group>"; };
+		CPA00000000000000000005F /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -933,6 +943,7 @@
 				0DLOCALAPI0000000000GRP1 /* LocalAPI */,
 				0D79B6AB2F57A4A80025051D /* RemoteDispatch */,
 				WRGROUP00000000000000001 /* WatchRelay */,
+				CPAGROUP000000000000001 /* CarPlay */,
 				0DMCP000000000000000001 /* MCP */,
 				0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */,
 				0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */,
@@ -1267,6 +1278,18 @@
 				WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */,
 			);
 			path = WatchRelay;
+			sourceTree = "<group>";
+		};
+		CPAGROUP000000000000001 /* CarPlay */ = {
+			isa = PBXGroup;
+			children = (
+				CPA00000000000000000001F /* CarPlayVoiceSession.swift */,
+				CPA00000000000000000002F /* CarPlayVoicePolicy.swift */,
+				CPA00000000000000000003F /* CarPlayInference.swift */,
+				CPA00000000000000000004F /* CarPlayAudio.swift */,
+				CPA00000000000000000005F /* CarPlaySceneDelegate.swift */,
+			);
+			path = CarPlay;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1644,6 +1667,11 @@
 				CT00000000000000000023 /* LookControlIntent.swift in Sources */,
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */,
+				CPA00000000000000000001B /* CarPlayVoiceSession.swift in Sources */,
+				CPA00000000000000000002B /* CarPlayVoicePolicy.swift in Sources */,
+				CPA00000000000000000003B /* CarPlayInference.swift in Sources */,
+				CPA00000000000000000004B /* CarPlayAudio.swift in Sources */,
+				CPA00000000000000000005B /* CarPlaySceneDelegate.swift in Sources */,
 				WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */,
@@ -2233,6 +2261,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "Ari/Ari-CarPlay-Simulator.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 742;
