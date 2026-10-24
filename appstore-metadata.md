@@ -50,24 +50,15 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-New:
-• The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
-• Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
-• AWS Bedrock lists the models your account can actually use, straight from Bedrock, and reaches the current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5 and more) through Bedrock's Messages endpoint.
-• OpenAI Sora is no longer offered; OpenAI shut the Sora video service down in September. Films saved with Sora keep their place and follow your current model choice.
-Fixed:
-• GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
-• GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
+• Mi Speaks voices are back. With Mi Speaks installed, Ari's voice picker lists its Studio voices again and reads chat replies and film narration with them. Studio voices are part of Mi Speaks Premium, an in-app purchase inside the Mi Speaks app.
+• Describe a look, and Luma applies it. The new Shortcuts action "Describe a Look for Luma" asks your current model to turn words like "moody film, cool shadows, a little grain" into Luma's own sliders, then opens Luma's editor with every slider live, ready to finish by hand or keep as a preset. Ari writes the sliders from your words; it does not look at the photo. Needs Luma 2.0.4 or later.
+• "Write a Luma Recipe" returns the same recipe as text for your own Shortcuts, and the link ari://luma-look?look=… does it from any app that can open a link.
+• Open a folder in a Code Session from another app. The Shortcuts action "Open Folder in Code Session" (or the link ari://code-session?folder=…) starts a new Code Session with that folder as its workspace, named after the folder. Enter Space's file browser offers it as "Open in Ari Code Session". A folder on an external drive or the Enter Space volume is allowed once when asked, and a folder Ari cannot read is refused with the reason instead of a session that fails on its first file.
 
 ## whats_new_macos
-New:
-• The cloud model lists match each provider's current lineup: GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5; Grok 4.7; Gemini 4 Argon and Nano Banana 2.1. Auto-select picks the current flagships; your own choice is left alone.
-• Gemini video is made by Gemini Omni Flash, which replaces the retired Veo 3.1 previews. A saved Veo choice moves over on its own.
-• AWS Bedrock lists the models your account can actually use, straight from Bedrock, and reaches the current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5 and more) through Bedrock's Messages endpoint.
-• OpenAI Sora is no longer offered; OpenAI shut the Sora video service down in September. Films saved with Sora keep their place and follow your current model choice.
-Fixed:
-• GPT-6 models no longer reject requests over a temperature setting, and photos attached to a GPT-6 conversation are sent again.
-• GPT-5.5 Pro uses the right endpoint, and Code Session cost estimates match current prices.
+• Describe a look, and Luma applies it. The new Shortcuts action "Describe a Look for Luma" asks your current model to turn words like "moody film, cool shadows, a little grain" into Luma's own sliders, then opens Luma's editor with every slider live, ready to finish by hand or keep as a preset. Ari writes the sliders from your words; it does not look at the photo. Needs Luma 2.0.4 or later.
+• "Write a Luma Recipe" returns the same recipe as text for your own Shortcuts, and the link ari://luma-look?look=… does it from any app that can open a link.
+• Open a folder in a Code Session from another app. The Shortcuts action "Open Folder in Code Session" (or the link ari://code-session?folder=…) starts a new Code Session with that folder as its workspace, named after the folder. Enter Space's file browser offers it as "Open in Ari Code Session". A folder on an external drive or the Enter Space volume is allowed once when asked, and a folder Ari cannot read is refused with the reason instead of a session that fails on its first file.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

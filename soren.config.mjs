@@ -26,7 +26,10 @@
 import { fileURLToPath } from 'node:url';
 
 const PROJECT = 'Ari.xcodeproj';
-const IOS_SIM = 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest';
+// ARI_SOREN_SIM overrides the iOS destination for one run — e.g.
+// 'platform=iOS Simulator,id=<udid>' of a dedicated device — so a release gate
+// never shares the named iPhone 17 Pro with another session's UI tests.
+const IOS_SIM = process.env.ARI_SOREN_SIM || 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest';
 
 export default {
   name: 'Ari',

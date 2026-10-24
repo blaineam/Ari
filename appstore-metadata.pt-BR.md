@@ -52,24 +52,15 @@ GPT 5,chat,IA,inteligência artificial,gerar texto,assistente,ia offline,ia loca
 Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com estúdio de cinema, editor de fotos e uma câmera que responde.
 
 ## whats_new
-Novidades:
-• As listas de modelos na nuvem refletem a linha atual de cada provedor: GPT-6.1 Sol, GPT-6 Sol e GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 e Haiku 5.5; Grok 4.7; Gemini 4 Argon e Nano Banana 2.1. A seleção automática escolhe os modelos principais atuais; a sua própria escolha permanece.
-• Os vídeos do Gemini são criados pelo Gemini Omni Flash, que substitui as prévias do Veo 3.1 descontinuadas. Uma escolha do Veo salva migra sozinha.
-• O AWS Bedrock mostra os modelos que a sua conta pode realmente usar, direto do Bedrock, e alcança os modelos Claude atuais (Opus 5.5, Sonnet 5.5, Haiku 5.5 e mais) pelo endpoint Messages do Bedrock.
-• O OpenAI Sora não é mais oferecido; a OpenAI encerrou o serviço de vídeo Sora em setembro. Filmes salvos com o Sora são mantidos e seguem a sua escolha de modelo atual.
-Correções:
-• Os modelos GPT-6 não rejeitam mais solicitações por causa de um ajuste de temperatura, e as fotos anexadas a uma conversa com GPT-6 voltam a ser enviadas.
-• O GPT-5.5 Pro usa o endpoint correto, e as estimativas de custo do Code Session correspondem aos preços atuais.
+• As vozes do Mi Speaks voltaram. Com o Mi Speaks instalado, o seletor de voz do Ari volta a listar as vozes de estúdio e usa-as para ler as respostas do chat e a narração dos filmes. As vozes de estúdio fazem parte do Mi Speaks Premium, uma compra dentro do app Mi Speaks.
+• Descreva um look e o Luma o aplica. A nova ação de Atalhos "Describe a Look for Luma" pede ao seu modelo atual que transforme palavras como "filme melancólico, sombras frias, um pouco de granulação" nos próprios controles do Luma e abre o editor do Luma com todos os controles ativos, prontos para terminar à mão ou guardar como predefinição. O Ari escreve os controles a partir das suas palavras; ele não olha a foto. Requer o Luma 2.0.4 ou posterior.
+• "Write a Luma Recipe" devolve a mesma receita como texto para os seus próprios Atalhos, e o link ari://luma-look?look=… faz o mesmo a partir de qualquer app que abra links.
+• Abra uma pasta em uma Code Session a partir de outro app. A ação de Atalhos "Open Folder in Code Session" (ou o link ari://code-session?folder=…) inicia uma nova Code Session com essa pasta como espaço de trabalho, com o nome da pasta. O navegador de arquivos do Enter Space oferece isso como "Open in Ari Code Session". Uma pasta em um disco externo ou no volume do Enter Space é autorizada uma vez quando solicitado, e uma pasta que o Ari não consegue ler é recusada com o motivo, em vez de uma sessão que falha no primeiro arquivo.
 
 ## whats_new_macos
-Novidades:
-• As listas de modelos na nuvem refletem a linha atual de cada provedor: GPT-6.1 Sol, GPT-6 Sol e GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 e Haiku 5.5; Grok 4.7; Gemini 4 Argon e Nano Banana 2.1. A seleção automática escolhe os modelos principais atuais; a sua própria escolha permanece.
-• Os vídeos do Gemini são criados pelo Gemini Omni Flash, que substitui as prévias do Veo 3.1 descontinuadas. Uma escolha do Veo salva migra sozinha.
-• O AWS Bedrock mostra os modelos que a sua conta pode realmente usar, direto do Bedrock, e alcança os modelos Claude atuais (Opus 5.5, Sonnet 5.5, Haiku 5.5 e mais) pelo endpoint Messages do Bedrock.
-• O OpenAI Sora não é mais oferecido; a OpenAI encerrou o serviço de vídeo Sora em setembro. Filmes salvos com o Sora são mantidos e seguem a sua escolha de modelo atual.
-Correções:
-• Os modelos GPT-6 não rejeitam mais solicitações por causa de um ajuste de temperatura, e as fotos anexadas a uma conversa com GPT-6 voltam a ser enviadas.
-• O GPT-5.5 Pro usa o endpoint correto, e as estimativas de custo do Code Session correspondem aos preços atuais.
+• Descreva um look e o Luma o aplica. A nova ação de Atalhos "Describe a Look for Luma" pede ao seu modelo atual que transforme palavras como "filme melancólico, sombras frias, um pouco de granulação" nos próprios controles do Luma e abre o editor do Luma com todos os controles ativos, prontos para terminar à mão ou guardar como predefinição. O Ari escreve os controles a partir das suas palavras; ele não olha a foto. Requer o Luma 2.0.4 ou posterior.
+• "Write a Luma Recipe" devolve a mesma receita como texto para os seus próprios Atalhos, e o link ari://luma-look?look=… faz o mesmo a partir de qualquer app que abra links.
+• Abra uma pasta em uma Code Session a partir de outro app. A ação de Atalhos "Open Folder in Code Session" (ou o link ari://code-session?folder=…) inicia uma nova Code Session com essa pasta como espaço de trabalho, com o nome da pasta. O navegador de arquivos do Enter Space oferece isso como "Open in Ari Code Session". Uma pasta em um disco externo ou no volume do Enter Space é autorizada uma vez quando solicitado, e uma pasta que o Ari não consegue ler é recusada com o motivo, em vez de uma sessão que falha no primeiro arquivo.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

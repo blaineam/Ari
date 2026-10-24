@@ -52,24 +52,15 @@ AI,GPT,大模型,聊天机器人,人工智能,本地大模型,离线AI,端侧AI,
 对话、生成与修复——本地运行、自建部署，或借助云端。现已加入电影工作室、照片编辑器，以及会回答问题的相机。
 
 ## whats_new
-新功能：
-• 云端模型列表与各服务商的最新阵容保持一致：GPT-6.1 Sol、GPT-6 Sol 和 GPT-6 Luna；Claude Opus 5.5、Sonnet 5.5 和 Haiku 5.5；Grok 4.7；Gemini 4 Argon 和 Nano Banana 2.1。自动选择会使用当前的旗舰模型，你自己的选择保持不变。
-• Gemini 视频现由 Gemini Omni Flash 生成，取代已停用的 Veo 3.1 预览版。已保存的 Veo 选择会自动迁移。
-• AWS Bedrock 直接从 Bedrock 获取并显示你的账户实际可用的模型，并通过 Bedrock 的 Messages 接口使用最新的 Claude 模型（Opus 5.5、Sonnet 5.5、Haiku 5.5 等）。
-• 不再提供 OpenAI Sora；OpenAI 已于 9 月关闭 Sora 视频服务。使用 Sora 保存的影片会保留，并跟随你当前的模型选择。
-修复：
-• GPT-6 模型不再因温度设置而拒绝请求，附加到 GPT-6 对话中的照片可以再次发送。
-• GPT-5.5 Pro 使用正确的接口，Code Session 的费用估算与当前价格一致。
+• Mi Speaks 的声音回来了。安装了 Mi Speaks 后，Ari 的声音选择器会重新列出它的录音室人声，并用这些声音朗读聊天回复和影片旁白。录音室人声属于 Mi Speaks Premium，这是 Mi Speaks 应用内的一项内购。
+• 描述一种风格，Luma 就会应用它。新的快捷指令操作“Describe a Look for Luma”让当前模型把“忧郁胶片、冷调阴影、一点颗粒”这样的描述写成 Luma 自己的滑块，然后打开 Luma 的编辑器，每个滑块都可继续手动调整，也可以存为预设。Ari 只根据你的文字写滑块，不会查看照片。需要 Luma 2.0.4 或更高版本。
+• “Write a Luma Recipe”以文本形式返回同一份配方，可用于你自己的快捷指令；链接 ari://luma-look?look=… 则可以在任何能打开链接的应用中完成同样的事。
+• 从其他应用在 Code Session 中打开文件夹。快捷指令操作“Open Folder in Code Session”（或链接 ari://code-session?folder=…）会以该文件夹为工作区、以文件夹名命名，开始一个新的 Code Session。Enter Space 的文件浏览器提供“Open in Ari Code Session”选项。位于外置硬盘或 Enter Space 宗卷上的文件夹只需在询问时允许一次；Ari 无法读取的文件夹会连同原因一起被拒绝，而不是开始一个在第一个文件上就失败的会话。
 
 ## whats_new_macos
-新功能：
-• 云端模型列表与各服务商的最新阵容保持一致：GPT-6.1 Sol、GPT-6 Sol 和 GPT-6 Luna；Claude Opus 5.5、Sonnet 5.5 和 Haiku 5.5；Grok 4.7；Gemini 4 Argon 和 Nano Banana 2.1。自动选择会使用当前的旗舰模型，你自己的选择保持不变。
-• Gemini 视频现由 Gemini Omni Flash 生成，取代已停用的 Veo 3.1 预览版。已保存的 Veo 选择会自动迁移。
-• AWS Bedrock 直接从 Bedrock 获取并显示你的账户实际可用的模型，并通过 Bedrock 的 Messages 接口使用最新的 Claude 模型（Opus 5.5、Sonnet 5.5、Haiku 5.5 等）。
-• 不再提供 OpenAI Sora；OpenAI 已于 9 月关闭 Sora 视频服务。使用 Sora 保存的影片会保留，并跟随你当前的模型选择。
-修复：
-• GPT-6 模型不再因温度设置而拒绝请求，附加到 GPT-6 对话中的照片可以再次发送。
-• GPT-5.5 Pro 使用正确的接口，Code Session 的费用估算与当前价格一致。
+• 描述一种风格，Luma 就会应用它。新的快捷指令操作“Describe a Look for Luma”让当前模型把“忧郁胶片、冷调阴影、一点颗粒”这样的描述写成 Luma 自己的滑块，然后打开 Luma 的编辑器，每个滑块都可继续手动调整，也可以存为预设。Ari 只根据你的文字写滑块，不会查看照片。需要 Luma 2.0.4 或更高版本。
+• “Write a Luma Recipe”以文本形式返回同一份配方，可用于你自己的快捷指令；链接 ari://luma-look?look=… 则可以在任何能打开链接的应用中完成同样的事。
+• 从其他应用在 Code Session 中打开文件夹。快捷指令操作“Open Folder in Code Session”（或链接 ari://code-session?folder=…）会以该文件夹为工作区、以文件夹名命名，开始一个新的 Code Session。Enter Space 的文件浏览器提供“Open in Ari Code Session”选项。位于外置硬盘或 Enter Space 宗卷上的文件夹只需在询问时允许一次；Ari 无法读取的文件夹会连同原因一起被拒绝，而不是开始一个在第一个文件上就失败的会话。
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

@@ -52,24 +52,15 @@ GPT,챗봇,AI,인공지능,온디바이스,LLM,머신러닝,글쓰기,비서,오
 대화, 생성, 복원까지 — 온디바이스, 자체 호스팅, 클라우드에서. 이제 영상 스튜디오와 사진 편집기, 그리고 답하는 카메라까지.
 
 ## whats_new
-새로운 기능:
-• 클라우드 모델 목록이 각 제공업체의 최신 라인업에 맞춰졌습니다: GPT-6.1 Sol, GPT-6 Sol, GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5, Haiku 5.5; Grok 4.7; Gemini 4 Argon, Nano Banana 2.1. 자동 선택은 최신 플래그십 모델을 고르며, 직접 선택한 모델은 그대로 유지됩니다.
-• Gemini 동영상은 단종된 Veo 3.1 프리뷰를 대체하는 Gemini Omni Flash로 생성됩니다. 저장된 Veo 선택은 자동으로 옮겨집니다.
-• AWS Bedrock은 계정에서 실제로 사용할 수 있는 모델을 Bedrock에서 직접 가져와 표시하고, Bedrock의 Messages 엔드포인트를 통해 최신 Claude 모델(Opus 5.5, Sonnet 5.5, Haiku 5.5 등)을 사용합니다.
-• OpenAI Sora는 더 이상 제공되지 않습니다. OpenAI가 9월에 Sora 동영상 서비스를 종료했기 때문입니다. Sora로 저장한 필름은 그대로 유지되며 현재 모델 선택을 따릅니다.
-수정:
-• GPT-6 모델이 온도 설정 때문에 요청을 거부하던 문제와 GPT-6 대화에 첨부한 사진이 전송되지 않던 문제를 수정했습니다.
-• GPT-5.5 Pro가 올바른 엔드포인트를 사용하고, Code Session 비용 추정이 현재 가격과 일치합니다.
+• Mi Speaks 음성이 돌아왔습니다. Mi Speaks가 설치되어 있으면 Ari의 음성 선택기에 스튜디오 음성이 다시 표시되고, 채팅 답변과 필름 내레이션을 그 음성으로 읽어 줍니다. 스튜디오 음성은 Mi Speaks 앱 내 구입 항목인 Mi Speaks Premium에 포함됩니다.
+• 룩을 말로 설명하면 Luma가 적용합니다. 새 단축어 동작 "Describe a Look for Luma"는 "분위기 있는 필름, 차가운 그림자, 약간의 그레인" 같은 말을 현재 모델이 Luma의 슬라이더로 옮기게 한 뒤, 모든 슬라이더가 살아 있는 상태로 Luma 편집기를 엽니다. 손으로 마무리하거나 프리셋으로 저장할 수 있습니다. Ari는 사용자의 말로 슬라이더를 쓰는 것이며 사진을 보지는 않습니다. Luma 2.0.4 이상이 필요합니다.
+• "Write a Luma Recipe"는 같은 레시피를 텍스트로 돌려주어 직접 만든 단축어에 쓸 수 있고, 링크 ari://luma-look?look=… 을 사용하면 링크를 열 수 있는 어떤 앱에서든 같은 일을 할 수 있습니다.
+• 다른 앱에서 폴더를 Code Session으로 열 수 있습니다. 단축어 동작 "Open Folder in Code Session"(또는 링크 ari://code-session?folder=…)은 그 폴더를 작업 공간으로 하는 새 Code Session을 폴더 이름으로 시작합니다. Enter Space의 파일 브라우저에서는 "Open in Ari Code Session"으로 제공됩니다. 외장 드라이브나 Enter Space 볼륨의 폴더는 요청 시 한 번만 허용하면 되고, Ari가 읽을 수 없는 폴더는 첫 파일에서 실패하는 세션을 만드는 대신 이유를 알려 주며 거절합니다.
 
 ## whats_new_macos
-새로운 기능:
-• 클라우드 모델 목록이 각 제공업체의 최신 라인업에 맞춰졌습니다: GPT-6.1 Sol, GPT-6 Sol, GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5, Haiku 5.5; Grok 4.7; Gemini 4 Argon, Nano Banana 2.1. 자동 선택은 최신 플래그십 모델을 고르며, 직접 선택한 모델은 그대로 유지됩니다.
-• Gemini 동영상은 단종된 Veo 3.1 프리뷰를 대체하는 Gemini Omni Flash로 생성됩니다. 저장된 Veo 선택은 자동으로 옮겨집니다.
-• AWS Bedrock은 계정에서 실제로 사용할 수 있는 모델을 Bedrock에서 직접 가져와 표시하고, Bedrock의 Messages 엔드포인트를 통해 최신 Claude 모델(Opus 5.5, Sonnet 5.5, Haiku 5.5 등)을 사용합니다.
-• OpenAI Sora는 더 이상 제공되지 않습니다. OpenAI가 9월에 Sora 동영상 서비스를 종료했기 때문입니다. Sora로 저장한 필름은 그대로 유지되며 현재 모델 선택을 따릅니다.
-수정:
-• GPT-6 모델이 온도 설정 때문에 요청을 거부하던 문제와 GPT-6 대화에 첨부한 사진이 전송되지 않던 문제를 수정했습니다.
-• GPT-5.5 Pro가 올바른 엔드포인트를 사용하고, Code Session 비용 추정이 현재 가격과 일치합니다.
+• 룩을 말로 설명하면 Luma가 적용합니다. 새 단축어 동작 "Describe a Look for Luma"는 "분위기 있는 필름, 차가운 그림자, 약간의 그레인" 같은 말을 현재 모델이 Luma의 슬라이더로 옮기게 한 뒤, 모든 슬라이더가 살아 있는 상태로 Luma 편집기를 엽니다. 손으로 마무리하거나 프리셋으로 저장할 수 있습니다. Ari는 사용자의 말로 슬라이더를 쓰는 것이며 사진을 보지는 않습니다. Luma 2.0.4 이상이 필요합니다.
+• "Write a Luma Recipe"는 같은 레시피를 텍스트로 돌려주어 직접 만든 단축어에 쓸 수 있고, 링크 ari://luma-look?look=… 을 사용하면 링크를 열 수 있는 어떤 앱에서든 같은 일을 할 수 있습니다.
+• 다른 앱에서 폴더를 Code Session으로 열 수 있습니다. 단축어 동작 "Open Folder in Code Session"(또는 링크 ari://code-session?folder=…)은 그 폴더를 작업 공간으로 하는 새 Code Session을 폴더 이름으로 시작합니다. Enter Space의 파일 브라우저에서는 "Open in Ari Code Session"으로 제공됩니다. 외장 드라이브나 Enter Space 볼륨의 폴더는 요청 시 한 번만 허용하면 되고, Ari가 읽을 수 없는 폴더는 첫 파일에서 실패하는 세션을 만드는 대신 이유를 알려 주며 거절합니다.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

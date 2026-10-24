@@ -52,24 +52,15 @@ GPT 5,chat,IA,intelligenza artificiale,assistente,llm locale,llm privato,api,off
 Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno studio cinematografico, un editor fotografico e una fotocamera che risponde.
 
 ## whats_new
-Novità:
-• Gli elenchi dei modelli cloud rispecchiano l'offerta attuale di ogni provider: GPT-6.1 Sol, GPT-6 Sol e GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 e Haiku 5.5; Grok 4.7; Gemini 4 Argon e Nano Banana 2.1. La selezione automatica sceglie i modelli di punta attuali; la tua scelta resta invariata.
-• I video Gemini sono creati da Gemini Omni Flash, che sostituisce le anteprime Veo 3.1 ritirate. Una scelta Veo salvata passa da sola al nuovo modello.
-• AWS Bedrock mostra i modelli che il tuo account può davvero usare, direttamente da Bedrock, e raggiunge i modelli Claude attuali (Opus 5.5, Sonnet 5.5, Haiku 5.5 e altri) tramite l'endpoint Messages di Bedrock.
-• OpenAI Sora non è più disponibile; OpenAI ha chiuso il servizio video Sora a settembre. I film salvati con Sora restano e seguono la tua scelta di modello attuale.
-Correzioni:
-• I modelli GPT-6 non rifiutano più le richieste per un'impostazione di temperatura, e le foto allegate a una conversazione GPT-6 vengono di nuovo inviate.
-• GPT-5.5 Pro usa l'endpoint corretto, e le stime dei costi di Code Session corrispondono ai prezzi attuali.
+• Le voci di Mi Speaks sono tornate. Con Mi Speaks installato, il selettore delle voci di Ari mostra di nuovo le sue voci Studio e le usa per leggere le risposte della chat e la narrazione dei film. Le voci Studio fanno parte di Mi Speaks Premium, un acquisto in-app nell'app Mi Speaks.
+• Descrivi un look e Luma lo applica. La nuova azione di Comandi Rapidi "Describe a Look for Luma" chiede al tuo modello attuale di tradurre parole come "pellicola malinconica, ombre fredde, un po' di grana" nei cursori di Luma, poi apre l'editor di Luma con tutti i cursori attivi, da rifinire a mano o da salvare come preset. Ari scrive i cursori dalle tue parole; non guarda la foto. Richiede Luma 2.0.4 o successivo.
+• "Write a Luma Recipe" restituisce la stessa ricetta come testo per i tuoi Comandi Rapidi, e il link ari://luma-look?look=… lo fa da qualsiasi app in grado di aprire un link.
+• Apri una cartella in una Code Session da un'altra app. L'azione di Comandi Rapidi "Open Folder in Code Session" (o il link ari://code-session?folder=…) avvia una nuova Code Session con quella cartella come spazio di lavoro, con il nome della cartella. Il browser dei file di Enter Space la offre come "Open in Ari Code Session". Una cartella su un disco esterno o sul volume Enter Space viene autorizzata una volta quando richiesto, e una cartella che Ari non può leggere viene rifiutata spiegando il motivo, invece di una sessione che fallisce al primo file.
 
 ## whats_new_macos
-Novità:
-• Gli elenchi dei modelli cloud rispecchiano l'offerta attuale di ogni provider: GPT-6.1 Sol, GPT-6 Sol e GPT-6 Luna; Claude Opus 5.5, Sonnet 5.5 e Haiku 5.5; Grok 4.7; Gemini 4 Argon e Nano Banana 2.1. La selezione automatica sceglie i modelli di punta attuali; la tua scelta resta invariata.
-• I video Gemini sono creati da Gemini Omni Flash, che sostituisce le anteprime Veo 3.1 ritirate. Una scelta Veo salvata passa da sola al nuovo modello.
-• AWS Bedrock mostra i modelli che il tuo account può davvero usare, direttamente da Bedrock, e raggiunge i modelli Claude attuali (Opus 5.5, Sonnet 5.5, Haiku 5.5 e altri) tramite l'endpoint Messages di Bedrock.
-• OpenAI Sora non è più disponibile; OpenAI ha chiuso il servizio video Sora a settembre. I film salvati con Sora restano e seguono la tua scelta di modello attuale.
-Correzioni:
-• I modelli GPT-6 non rifiutano più le richieste per un'impostazione di temperatura, e le foto allegate a una conversazione GPT-6 vengono di nuovo inviate.
-• GPT-5.5 Pro usa l'endpoint corretto, e le stime dei costi di Code Session corrispondono ai prezzi attuali.
+• Descrivi un look e Luma lo applica. La nuova azione di Comandi Rapidi "Describe a Look for Luma" chiede al tuo modello attuale di tradurre parole come "pellicola malinconica, ombre fredde, un po' di grana" nei cursori di Luma, poi apre l'editor di Luma con tutti i cursori attivi, da rifinire a mano o da salvare come preset. Ari scrive i cursori dalle tue parole; non guarda la foto. Richiede Luma 2.0.4 o successivo.
+• "Write a Luma Recipe" restituisce la stessa ricetta come testo per i tuoi Comandi Rapidi, e il link ari://luma-look?look=… lo fa da qualsiasi app in grado di aprire un link.
+• Apri una cartella in una Code Session da un'altra app. L'azione di Comandi Rapidi "Open Folder in Code Session" (o il link ari://code-session?folder=…) avvia una nuova Code Session con quella cartella come spazio di lavoro, con il nome della cartella. Il browser dei file di Enter Space la offre come "Open in Ari Code Session". Una cartella su un disco esterno o sul volume Enter Space viene autorizzata una volta quando richiesto, e una cartella che Ari non può leggere viene rifiutata spiegando il motivo, invece di una sessione che fallisce al primo file.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
