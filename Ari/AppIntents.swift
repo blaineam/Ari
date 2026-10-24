@@ -2627,8 +2627,6 @@ final class AppShortcuts: AppShortcutsProvider {
             shortTitle: "Open Conversation",
             systemImageName: "text.magnifyingglass"
         )
-    }
-}
         AppShortcut(
             intent: DescribeLookForLuma(),
             phrases: [
@@ -2639,3 +2637,5 @@ final class AppShortcuts: AppShortcutsProvider {
             shortTitle: "Describe a Look for Luma",
             systemImageName: "camera.filters"
         )
+    }
+}

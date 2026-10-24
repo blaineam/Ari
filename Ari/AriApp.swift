@@ -582,6 +582,25 @@ struct AriApp: App {
         }
     }
 
+    /// `ari://luma-look`: the described look becomes Luma sliders, written
+    /// by the current model, and Luma opens with them. Failures are logged
+    /// and reported through Luma's own door — a refused recipe shows Luma's
+    /// alert naming the field — so an automation gets a visible outcome.
+    private func writeLookForLuma(_ url: URL) {
+        guard let request = AriURLRoute.lumaLook(in: url) else { return }
+        Task { @MainActor in
+            do {
+                let model = IntentModelRouter.resolve(nil)
+                let recipe = try await LumaRecipeBridge.write(look: request.look, model: model)
+                guard let lumaURL = LumaRecipeBridge.url(for: recipe, name: request.name, intensity: request.intensity,
+                                                         keepAsPreset: request.keepAsPreset) else { return }
+                LumaRecipeBridge.open(lumaURL)
+            } catch {
+                LumaRecipeBridge.report(error, for: request.look)
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -606,27 +625,13 @@ struct AriApp: App {
                         // Handed over from Luma Editor. Luma does the work
                         // that adjusts a photograph; anything that invents
                         // content in one belongs here, and the split is what
-    /// `ari://luma-look`: the described look becomes Luma sliders, written
-    /// by the current model, and Luma opens with them. Failures are logged
-    /// and reported through Luma's own door — a refused recipe shows Luma's
-    /// alert naming the field — so an automation gets a visible outcome.
-    private func writeLookForLuma(_ url: URL) {
-        guard let request = AriURLRoute.lumaLook(in: url) else { return }
-        Task { @MainActor in
-            do {
-                let model = IntentModelRouter.resolve(nil)
-                let recipe = try await LumaRecipeBridge.write(look: request.look, model: model)
-                guard let lumaURL = LumaRecipeBridge.url(for: recipe, name: request.name, intensity: request.intensity,
-                                                         keepAsPreset: request.keepAsPreset) else { return }
-                LumaRecipeBridge.open(lumaURL)
-            } catch {
-                LumaRecipeBridge.report(error, for: request.look)
-            }
-        }
-    }
-
                         // keeps the difference visible.
                         openHandedOverPicture(url)
+                    case .lumaLook:
+                        // The other direction: words in, Luma's sliders out.
+                        // Ari writes the recipe, Luma renders it and keeps
+                        // every slider live. See LumaRecipeBridge.
+                        writeLookForLuma(url)
                     case nil:
                         break
                     }
@@ -666,11 +671,6 @@ struct AriApp: App {
                 // bypass the private-conversation biometric gate.
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-                    case .lumaLook:
-                        // The other direction: words in, Luma's sliders out.
-                        // Ari writes the recipe, Luma renders it and keeps
-                        // every slider live. See LumaRecipeBridge.
-                        writeLookForLuma(url)
                           let conversationID = ConversationSpotlightIndexer.conversationID(fromUniqueIdentifier: identifier) else {
                         return
                     }
