@@ -31,6 +31,17 @@ const PROJECT = 'Ari.xcodeproj';
 // never shares the named iPhone 17 Pro with another session's UI tests.
 const IOS_SIM = process.env.ARI_SOREN_SIM || 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest';
 
+// Xcode 16+ refuses to build an SPM macro or build-tool plugin it has not been told
+// to trust, and no suite has anyone at a keyboard to click Trust: MLX brings
+// MLXHuggingFaceMacros and SwiftTerm brings SwiftTermBuildInfoPlugin. Every other
+// Ari lane already handles this — Xcode Cloud through ci_post_clone.sh's
+// IDESkipMacroFingerprintValidation / IDESkipPackagePluginFingerprintValidatation
+// defaults, local archives through local-ci-archive.sh, which passes these same two
+// flags. Soren was the only one without them, so all four suites started dying in
+// ~30s with "Plugin SwiftTermBuildInfoPlugin must be enabled before it can be used"
+// the moment SwiftTerm landed in 7.1.6, and the release gate went quietly useless.
+const TRUST_PLUGINS = ['-skipMacroValidation', '-skipPackagePluginValidation'];
+
 export default {
   name: 'Ari',
   root: fileURLToPath(new URL('.', import.meta.url)),
@@ -58,6 +69,7 @@ export default {
       scheme: 'Ari',
       destination: IOS_SIM,
       extraArgs: [
+        ...TRUST_PLUGINS,
         '-only-testing:AriTests',
         '-skip-testing:AriTests/CustomOpenAIEndpointLiveTests',
         '-parallel-testing-enabled', 'NO',
@@ -92,7 +104,8 @@ export default {
       // assertions) with runsForEachTargetApplicationUIConfiguration — it
       // re-launches once per language × appearance × orientation, hundreds of
       // runs, which took the suite past an hour. testExample keeps a launch smoke.
-      extraArgs: ['-only-testing:AriUITests', '-skip-testing:AriUITests/AriUITestsLaunchTests',
+      extraArgs: [...TRUST_PLUGINS, '-only-testing:AriUITests',
+                  '-skip-testing:AriUITests/AriUITestsLaunchTests',
                   '-parallel-testing-enabled', 'NO'],
       tags: ['ui'],
       // The local Swift packages (StableDiffusionKit, MLXDiffusionKit, CheckpointKit) have suites of their own and
@@ -118,7 +131,7 @@ export default {
       destination: 'platform=macOS',
       // The scheme's Run action is Debug, which is NOT the Developer ID
       // variant: without this, `build` never compiles DIRECT_DISTRIBUTION code.
-      extraArgs: ['-configuration', 'Release-Direct', 'ARCHS=arm64'],
+      extraArgs: [...TRUST_PLUGINS, '-configuration', 'Release-Direct', 'ARCHS=arm64'],
       description: 'Ari-Direct (Developer ID) macOS build, unsigned',
     },
 
@@ -134,6 +147,7 @@ export default {
       project: PROJECT,
       scheme: 'Ari',
       destination: 'platform=macOS',
+      extraArgs: [...TRUST_PLUGINS],
       description: 'Ari (Mac App Store variant) macOS build, unsigned',
     },
   },
