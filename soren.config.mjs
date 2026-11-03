@@ -13,9 +13,15 @@
 // the resolved config path the OUTER directory, `root` is pinned explicitly to
 // this file's own directory rather than left to default.
 //
-// SIMULATOR NOTE: `OS=latest` is not decoration. This machine carries several
-// iOS runtimes exposing identically-named devices; an unpinned `name=…`
-// destination is ambiguous and can die with "Mach error -308" before a test runs.
+// SIMULATOR NOTE: the destination is resolved to a concrete device UDID, because
+// neither half of `name=iPhone 17 Pro,OS=latest` survives this machine on its own.
+// Several iOS runtimes expose identically-named devices, so an unpinned `name=…`
+// is ambiguous and can die with "Mach error -308" before a test runs — but pinning
+// `OS=latest` is just as fragile: installing iOS 27.1 and 27.2 moved "latest" to a
+// runtime with no "iPhone 17 Pro" on it at all, and all four suites began failing
+// in ~80s with "Unable to find a device matching the provided destination
+// specifier". A UDID is ambiguous to nobody and cannot be moved by the next
+// runtime install. See simDestination() below.
 //
 // HERMETICITY: AriTests never reaches the real keychain (KeychainManager,
 // GitCredentialStore and LocalAPITokenStore switch to in-memory stores inside an
@@ -23,13 +29,40 @@
 // iCloud container either. Never point these suites at a physical device: the
 // AriTests host replaces the installed app.
 
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PROJECT = 'Ari.xcodeproj';
 // ARI_SOREN_SIM overrides the iOS destination for one run — e.g.
 // 'platform=iOS Simulator,id=<udid>' of a dedicated device — so a release gate
 // never shares the named iPhone 17 Pro with another session's UI tests.
-const IOS_SIM = process.env.ARI_SOREN_SIM || 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest';
+const SIM_DEVICE_NAME = 'iPhone 17 Pro';
+
+/// The UDID of `SIM_DEVICE_NAME` on the NEWEST iOS runtime that actually has one.
+///
+/// "Newest runtime" and "newest runtime carrying this device" are not the same
+/// thing, and only the second one is a destination. Falls back to the old
+/// name+OS=latest string if simctl cannot be read, so a machine this cannot
+/// resolve on behaves exactly as it did before rather than failing to load.
+function simDestination() {
+  try {
+    const out = execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json'],
+                             { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const byRuntime = JSON.parse(out).devices ?? {};
+    const rank = (id) => (id.match(/iOS-(\d+)-(\d+)/) || []).slice(1, 3)
+      .reduce((acc, n) => acc * 1000 + Number(n), 0);
+    const hits = Object.entries(byRuntime)
+      .filter(([id]) => id.includes('SimRuntime.iOS-'))
+      .flatMap(([id, devices]) => devices
+        .filter((d) => d.name === SIM_DEVICE_NAME && d.isAvailable !== false)
+        .map((d) => ({ udid: d.udid, rank: rank(id) })))
+      .sort((a, b) => b.rank - a.rank);
+    if (hits.length) return `platform=iOS Simulator,id=${hits[0].udid}`;
+  } catch { /* fall through */ }
+  return `platform=iOS Simulator,name=${SIM_DEVICE_NAME},OS=latest`;
+}
+
+const IOS_SIM = process.env.ARI_SOREN_SIM || simDestination();
 
 // Xcode 16+ refuses to build an SPM macro or build-tool plugin it has not been told
 // to trust, and no suite has anyone at a keyboard to click Trust: MLX brings
