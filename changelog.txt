@@ -12,6 +12,28 @@ Ari Changelog
   listed thirteen. The whole set now races against one shared window, which
   is how iCloud delivers files anyway.
 
+7.1.6
+--------------------
+* A real terminal. The Terminal panel's "+" tabs (and the play button on
+  the Agent tab) now open your actual login shell inside a pseudo-terminal:
+  prompt, colors, job control, vim/htop/claude and other full-screen programs
+  all work, rendered by a full xterm-256color emulator (SwiftTerm).
+* Homebrew and other host tools are found on every Mac. Shell Helper v3
+  resolves PATH from your real login shell (zsh, bash or fish, .zshrc
+  included), so `brew`, `nvm`, `cargo` and friends work for run_command and
+  the Agent console. Existing helper installs upgrade in place.
+* The model can drive the terminal: terminal_open, terminal_send,
+  terminal_key, terminal_read and terminal_list — for dev servers, REPLs,
+  watchers and anything interactive. run_command stays for one-shot commands.
+* Remote terminals. With "Mirror terminals to my other devices" on (off by
+  default), the Mac's terminals appear on your iPhone or iPad over Remote
+  Dispatch — LAN first, iCloud/CloudKit snapshots elsewhere — and you can
+  type into them from there.
+* Browser tools grew up: browser_read_page (accessibility tree with ref ids),
+  browser_find, browser_form_input, browser_hover, browser_key,
+  browser_network_log / browser_network_body, browser_tabs, browser_batch
+  and browser_zoom_region, and click/type/select/scroll accept refs.
+
 7.1.5
 --------------------
 * Describe a look, and Luma applies it. A new Shortcuts action, "Describe a

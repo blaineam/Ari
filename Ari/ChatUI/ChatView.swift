@@ -2089,8 +2089,12 @@ struct ChatView: View {
                    current.remoteDispatchWorkspacePath != nil,
                    current.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID {
                     remoteCodeSessionMonitor.startMonitoring(conversationID: current.id)
+                    if let tid = current.remoteDispatchTargetDeviceID {
+                        RemoteTerminalDirectory.shared.startMonitoring(executorDeviceID: tid)
+                    }
                 } else {
                     remoteCodeSessionMonitor.stopMonitoring()
+                    RemoteTerminalDirectory.shared.stopMonitoring()
                 }
 
                 scrollID = UUID()
@@ -4605,13 +4609,17 @@ struct ChatView: View {
             .background(Color.black.opacity(0.08))
 
             if let selected = terminalSessions.selected {
-                TerminalSidebarView(
-                    console: selected.console,
-                    liveShell: selected.shell,
-                    session: codeSessionManager,
-                    isAgentPrimary: selected.console === TerminalConsole.shared
-                )
-                .id(selected.id)
+                if selected.isPrimary {
+                    TerminalSidebarView(
+                        console: selected.console,
+                        session: codeSessionManager,
+                        isAgentPrimary: true
+                    )
+                    .id(selected.id)
+                } else {
+                    PTYTerminalPane(item: selected, pty: selected.pty, session: codeSessionManager)
+                        .id(selected.id)
+                }
             } else {
                 Text("No terminal sessions")
                     .font(.system(size: 11))
@@ -4623,27 +4631,15 @@ struct ChatView: View {
 
     private func terminalSessionChip(_ item: TerminalSessionItem) -> some View {
         let on = terminalSessions.selectedID == item.id
-        let isPrimary = item.console === TerminalConsole.shared
+        let isPrimary = item.isPrimary
         return HStack(spacing: 4) {
             Button {
                 terminalSessions.select(item.id)
             } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: isPrimary ? "terminal.fill" : "terminal")
-                        .font(.system(size: 9, weight: .semibold))
-                    Text(item.title)
-                        .font(.system(size: 10, weight: on ? .semibold : .regular))
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .foregroundColor(on ? .white : .primary)
-                .background(
-                    Capsule().fill(on ? Color.green.opacity(0.85) : Color.gray.opacity(0.12))
-                )
+                TerminalSessionChipLabel(item: item, pty: item.pty, isOn: on)
             }
             .buttonStyle(.plain)
-            .help(isPrimary ? "Agent shell (run_command)" : item.title)
+            .help(isPrimary ? "Agent console (run_command output + one-shot commands)" : "Interactive terminal — your login shell in a real PTY")
 
             if !isPrimary && terminalSessions.sessions.count > 1 {
                 Button {
@@ -4659,15 +4655,162 @@ struct ChatView: View {
         }
     }
 
-    /// Live shell panel: stream agent `run_command` output, run user commands, cancel.
+    /// Tab chip that follows the shell-reported title of a PTY session.
+    private struct TerminalSessionChipLabel: View {
+        @ObservedObject var item: TerminalSessionItem
+        @ObservedObject var pty: PTYShellSession
+        let isOn: Bool
+
+        var body: some View {
+            HStack(spacing: 3) {
+                Image(systemName: item.isPrimary ? "terminal.fill" : "terminal")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(item.displayTitle)
+                    .font(.system(size: 10, weight: isOn ? .semibold : .regular))
+                    .lineLimit(1)
+                if !item.isPrimary {
+                    Circle()
+                        .fill(pty.isAlive ? Color.cyan : Color.gray.opacity(0.5))
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .foregroundColor(isOn ? .white : .primary)
+            .background(
+                Capsule().fill(isOn ? Color.green.opacity(0.85) : Color.gray.opacity(0.12))
+            )
+        }
+    }
+
+    /// Real terminal tab: the user's login shell inside a PTY, rendered by SwiftTerm.
+    private struct PTYTerminalPane: View {
+        @ObservedObject var item: TerminalSessionItem
+        @ObservedObject var pty: PTYShellSession
+        @ObservedObject var session: CodeSessionManager
+        @State private var startAttempted = false
+
+        private var launchDirectory: URL {
+            session.workspaceURLs.first ?? FileManager.default.homeDirectoryForCurrentUser
+        }
+
+        var body: some View {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.cyan)
+                    Text(pty.title.isEmpty ? item.title : pty.title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                    Text(backendBadge)
+                        .font(.system(size: 8, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill((pty.backend == .helper ? Color.green : Color.orange).opacity(0.15)))
+                        .foregroundColor(pty.backend == .helper ? .green : .orange)
+                        .help(pty.backend?.rawValue ?? "Not running")
+                    if pty.isStarting {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Spacer(minLength: 4)
+                    Text("\(pty.cols)×\(pty.rows)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    if !pty.cwdDisplay.isEmpty {
+                        Text(URL(fileURLWithPath: pty.cwdDisplay).lastPathComponent)
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .help(pty.cwdDisplay)
+                    }
+                    if pty.isAlive {
+                        Button {
+                            pty.sendKey("ctrl-c")
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.red)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Send ⌃C")
+                        Button {
+                            pty.stop()
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Hang up this shell")
+                    } else {
+                        Button {
+                            launch(cols: pty.cols, rows: pty.rows)
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.green)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Start a new shell in this tab")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.15))
+
+                TerminalEmulatorView(stream: pty, onReady: { cols, rows in
+                    if !startAttempted { launch(cols: cols, rows: rows) }
+                })
+                .background(Color(white: 0.07))
+
+                if let err = pty.lastError {
+                    Text(err)
+                        .font(.system(size: 8))
+                        .foregroundColor(.orange)
+                        .lineLimit(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(NSColor.controlBackgroundColor))
+                } else if pty.backend == .sandboxedProcess {
+                    Text("Running inside the App Sandbox — Homebrew and other host tools may fail. Install the Shell Helper (Code Session gear → Setup Shell Helper) for a real host shell.")
+                        .font(.system(size: 8))
+                        .foregroundColor(.orange)
+                        .lineLimit(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(NSColor.controlBackgroundColor))
+                }
+            }
+        }
+
+        private var backendBadge: String {
+            switch pty.backend {
+            case .helper: return "Host shell"
+            case .sandboxedProcess: return "Sandboxed"
+            case nil: return pty.exitStatus == nil ? "Idle" : "Exited"
+            }
+        }
+
+        private func launch(cols: Int, rows: Int) {
+            startAttempted = true
+            do {
+                try pty.start(workspace: launchDirectory, cols: cols, rows: rows)
+            } catch {
+                // lastError surfaces in the pane footer.
+            }
+        }
+    }
+
+    /// Agent console: streams `run_command` output, accepts one-shot user commands.
     private struct TerminalSidebarView: View {
         @ObservedObject var console: TerminalConsole
-        @ObservedObject var liveShell: InteractiveShellSession
         @ObservedObject var session: CodeSessionManager
         /// True when this is the shared agent console (run_command streams here).
         var isAgentPrimary: Bool = true
         @State private var autoScroll = true
-        @State private var preferInteractive = true
 
         var body: some View {
             VStack(spacing: 0) {
@@ -4685,16 +4828,7 @@ struct ChatView: View {
                         .background(Capsule().fill(Color.green.opacity(0.15)))
                         .foregroundColor(.green)
                         .help(sandboxModeHelp)
-                    if liveShell.isAlive {
-                        Text("live")
-                            .font(.system(size: 8, weight: .bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.cyan.opacity(0.2)))
-                            .foregroundColor(.cyan)
-                            .help("Persistent shell: cd/env survive between commands")
-                    }
-                    if console.isRunning || liveShell.isBusy {
+                    if console.isRunning {
                         ProgressView()
                             .controlSize(.mini)
                         Text(console.currentCommand.map { String($0.prefix(40)) } ?? "running…")
@@ -4703,7 +4837,7 @@ struct ChatView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    let cwdShow = liveShell.isAlive ? liveShell.cwdDisplay : console.workingDirectoryDisplay
+                    let cwdShow = console.workingDirectoryDisplay
                     if !cwdShow.isEmpty {
                         Text(URL(fileURLWithPath: cwdShow).lastPathComponent)
                             .font(.system(size: 9))
@@ -4711,28 +4845,15 @@ struct ChatView: View {
                             .lineLimit(1)
                             .help(cwdShow)
                     }
-                    if liveShell.isAlive {
-                        Button {
-                            liveShell.stop()
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Stop interactive shell session")
-                    } else {
-                        Button {
-                            startInteractiveShell()
-                        } label: {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(.green)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Start persistent interactive shell (cd/env persist)")
-                        .disabled(!session.isActive)
+                    Button {
+                        _ = TerminalSessionStore.shared.addSession()
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.green)
                     }
+                    .buttonStyle(.plain)
+                    .help("Open an interactive terminal (your login shell in a real PTY)")
                     if console.isRunning && isAgentPrimary {
                         Button {
                             session.cancelRunningShellCommand()
@@ -4793,23 +4914,21 @@ struct ChatView: View {
                     }
                 }
 
-                // Input bar — one-shot zsh -c (not a full interactive PTY)
+                // Input bar — one-shot commands through the same path as the agent's run_command
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(promptPrefix)
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundColor(.green)
                         TextField(
-                            (console.isRunning || liveShell.isBusy)
+                            console.isRunning
                                 ? "Command running… (Stop to cancel)"
-                                : (liveShell.isAlive
-                                   ? "live shell · cd persists · ↑/↓ history"
-                                   : "▶ Start live shell, or one-shot zsh -c · 2>/dev/null OK"),
+                                : "one-shot command · ↑/↓ history · ▶ for a real terminal",
                             text: $console.draftInput
                         )
                         .textFieldStyle(.plain)
                         .font(.system(size: 11, design: .monospaced))
-                        .disabled(console.isRunning || liveShell.isBusy || !session.isActive)
+                        .disabled(console.isRunning || !session.isActive)
                         .onSubmit { submitUserCommand() }
                         .onExitCommand { /* swallow */ }
 
@@ -4820,7 +4939,7 @@ struct ChatView: View {
                                 .font(.system(size: 9, weight: .semibold))
                         }
                         .buttonStyle(.plain)
-                        .disabled(console.commandHistory.isEmpty || console.isRunning || liveShell.isBusy)
+                        .disabled(console.commandHistory.isEmpty || console.isRunning)
                         .help("Previous command")
 
                         Button {
@@ -4830,7 +4949,7 @@ struct ChatView: View {
                                 .font(.system(size: 9, weight: .semibold))
                         }
                         .buttonStyle(.plain)
-                        .disabled(console.commandHistory.isEmpty || console.isRunning || liveShell.isBusy)
+                        .disabled(console.commandHistory.isEmpty || console.isRunning)
                         .help("Next command")
 
                         Button {
@@ -4840,19 +4959,17 @@ struct ChatView: View {
                                 .font(.system(size: 10, weight: .semibold))
                         }
                         .buttonStyle(.plain)
-                        .disabled(console.isRunning || liveShell.isBusy || console.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(console.isRunning || console.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .help("Run command")
                     }
 
                     if !ShellExecutor.isHelperInstalled {
-                        Text("Shell Helper not installed → Code Session gear → Local Sandbox → “Setup Shell Helper now” (grant Application Scripts once). Without it, App Sandbox breaks most CLIs.")
+                        Text("Shell Helper not installed → Code Session gear → “Setup Shell Helper now” (grant Application Scripts once). Without it the App Sandbox hides Homebrew and breaks most CLIs.")
                             .font(.system(size: 8))
                             .foregroundColor(.orange)
                             .lineLimit(3)
                     } else {
-                        Text(liveShell.isAlive
-                             ? "Live shell + Helper ready. cd/exports persist; host CLIs via helper."
-                             : "Helper ready. ▶ live shell for multi-command, or type a one-shot (echo hello).")
+                        Text("Helper ready: commands run with your login shell's PATH (Homebrew, nvm, cargo…). ▶ opens a full interactive terminal.")
                             .font(.system(size: 8))
                             .foregroundColor(.secondary)
                             .lineLimit(2)
@@ -4865,26 +4982,8 @@ struct ChatView: View {
         }
 
         private var promptPrefix: String {
-            if liveShell.isAlive {
-                return (URL(fileURLWithPath: liveShell.cwdDisplay).lastPathComponent) + " $"
-            }
             let base = session.workspaceURLs.first?.lastPathComponent ?? "ari"
             return "\(base) $"
-        }
-
-        private func startInteractiveShell() {
-            guard let root = session.workspaceURLs.first else {
-                console.appendSystem("Activate a Code Session workspace first.")
-                return
-            }
-            // Prefer seatbelt when Local Sandbox; Extended helper mode still uses seatbelt
-            // unless we later route interactive through the helper.
-            let useSeatbelt = CodeSessionSandboxPolicy.prefersSeatbeltShell || !ShellExecutor.isHelperInstalled
-            do {
-                try liveShell.start(workspace: root, useSeatbelt: useSeatbelt)
-            } catch {
-                console.appendSystem("Failed to start interactive shell: \(error.localizedDescription)")
-            }
         }
 
         private var sandboxModeBadge: String {
@@ -4912,26 +5011,11 @@ struct ChatView: View {
 
         private func submitUserCommand() {
             let cmd = console.draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cmd.isEmpty, !console.isRunning, !liveShell.isBusy else { return }
+            guard !cmd.isEmpty, !console.isRunning else { return }
             console.draftInput = ""
             console.rememberUserCommand(cmd)
             Task {
-                if preferInteractive {
-                    if !liveShell.isAlive {
-                        startInteractiveShell()
-                    }
-                    if liveShell.isAlive {
-                        _ = await liveShell.run(cmd)
-                        return
-                    }
-                }
-                // One-shot agent path only for the primary shared console
-                // (CodeSessionManager streams there). Extra sessions stay interactive-only.
-                if isAgentPrimary {
-                    await session.runUserTerminalCommand(cmd)
-                } else {
-                    console.appendSystem("Start live shell (▶) to run commands in this session.")
-                }
+                await session.runUserTerminalCommand(cmd)
             }
         }
     }
@@ -5605,6 +5689,10 @@ struct ChatView: View {
     @State private var remoteSessionMode: String = "code"
     @State private var remoteSessionBarExpanded: Bool = false
     @State private var showRemoteWorkspacePicker = false
+    @State private var showRemoteTerminals = false
+    #if os(iOS)
+    @ObservedObject private var remoteTerminals = RemoteTerminalDirectory.shared
+    #endif
 
     @ViewBuilder
     private var remoteCodeSessionStatusBar: some View {
@@ -5689,6 +5777,30 @@ struct ChatView: View {
                 .buttonStyle(PlainButtonStyle())
                 .frame(minWidth: 36, minHeight: 36) // iOS touch target
 
+                #if os(iOS)
+                // The Mac's mirrored terminals (TerminalMirrorSync)
+                let terminalCount = remoteTerminals.sessions(on: chatModel.current?.remoteDispatchTargetDeviceID).count
+                let liveTerminalCount = remoteTerminals.sessions(on: chatModel.current?.remoteDispatchTargetDeviceID).filter(\.isAlive).count
+                Button(action: { showRemoteTerminals = true }) {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 16))
+                            .foregroundColor(liveTerminalCount > 0 ? .cyan : .secondary)
+                        if terminalCount > 0 {
+                            Text("\(terminalCount)")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(liveTerminalCount > 0 ? Color.cyan : Color.gray))
+                                .offset(x: 8, y: -6)
+                        }
+                    }
+                }
+                .buttonStyle(PlainButtonStyle())
+                .frame(minWidth: 36, minHeight: 36)
+                #endif
+
                 // Stop button — matches local send button style (blue circle with stop icon)
                 if monitor.isSessionActive {
                     Button(action: {
@@ -5728,6 +5840,16 @@ struct ChatView: View {
         .sheet(isPresented: $showRemoteWorkspacePicker) {
             remoteWorkspacePickerSheet
         }
+        #if os(iOS)
+        .sheet(isPresented: $showRemoteTerminals) {
+            if let tid = chatModel.current?.remoteDispatchTargetDeviceID {
+                RemoteTerminalsSheet(
+                    executorDeviceID: tid,
+                    deviceName: AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == tid })?.name ?? "Mac"
+                )
+            }
+        }
+        #endif
     }
 
     // MARK: - Remote Workspace Picker Sheet

@@ -174,6 +174,8 @@ class CloudKitSignalService: ObservableObject {
     /// Payload-free by design — a whole conversation exceeds the record budget
     /// as soon as it has any history.
     var onConversationSyncSignal: ((String?) -> Void)?
+    /// Terminal mirror snapshot from an executing device (see TerminalMirrorSync).
+    var onTerminalSnapshotSignal: ((Data?) -> Void)?
 
     // MARK: - Change Token Persistence
 
@@ -632,6 +634,8 @@ class CloudKitSignalService: ObservableObject {
                 onAssistantDeltaSignal?(signal.payload)
             case "conversationSync":
                 onConversationSyncSignal?(signal.contextID)
+            case "terminalSnapshot":
+                onTerminalSnapshotSignal?(signal.payload)
             case "setup-test":
                 break // liveness probe from setup(); nothing to route
             default:

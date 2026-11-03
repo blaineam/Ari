@@ -1583,7 +1583,7 @@ class CodeSessionManager: ObservableObject {
         ### list_files
         List files in a directory.
         {"tool": "list_files", "path": "relative/path", "recursive": "false"}
-        \(runCommandToolCatalogSection())
+        \(runCommandToolCatalogSection())\(terminalToolCatalogSection())
         ### web_search
         Search the web for information. Returns top results with titles, URLs, and snippets.
         {"tool": "web_search", "query": "swift async await best practices"}
@@ -1819,7 +1819,116 @@ class CodeSessionManager: ObservableObject {
         ### browser_select
         Choose a `<select>` option by value or visible label. REQUIRES APPROVAL.
         {"tool": "browser_select", "selector": "select#country", "value": "us"}
-        {"tool": "browser_select", "selector": "select#country", "label": "United States"}
+        {"tool": "browser_select", "ref": "ref_7", "label": "United States"}
+
+        ### browser_read_page
+        YAML-style accessibility tree of the current page. Interactive elements
+        carry a stable `[ref_N]` tag you can pass as `ref` to browser_click,
+        browser_type, browser_select, browser_form_input, browser_hover and
+        browser_scroll_to — no CSS selector needed. Refs stay valid until the
+        page is replaced (navigation/reload). Prefer this over
+        browser_get_page_text when you need to ACT on the page; it is the
+        cheapest way to find buttons, links and fields. Auto-approved.
+        {"tool": "browser_read_page"}
+        {"tool": "browser_read_page", "filter": "interactive"}
+        {"tool": "browser_read_page", "filter": "all", "max_chars": "20000"}
+        - `filter` (optional): "all" (default — headings, text, landmarks, controls, indented by nesting) or "interactive" (flat list of clickable/typable elements only)
+        - `max_chars` (optional): output cap, default 50000
+        Example output line: `- button "Sign in" [ref_12]` / `- textbox "Email" [ref_4] value="" required`
+
+        ### browser_find
+        Case-insensitive search over the accessibility tree (role, name, text,
+        href, value). Returns up to 20 matching elements with refs (refs are
+        assigned to matches even when they are not interactive, so you can
+        browser_scroll_to / browser_hover them). Auto-approved.
+        {"tool": "browser_find", "query": "sign in"}
+        {"tool": "browser_find", "query": "add to cart"}
+        - `query` (required): substring to look for
+
+        ### browser_hover
+        Move the pointer over an element (fires pointer/mouse over, enter, move)
+        to reveal hover menus, tooltips, and :hover-driven UI. Auto-approved.
+        {"tool": "browser_hover", "ref": "ref_5"}
+        {"tool": "browser_hover", "selector": "nav .menu-item"}
+        - `ref` or `selector` (one required)
+
+        ### browser_form_input
+        Set a form control's value directly and fire input/change — works for
+        `<input>`, `<textarea>`, `<select>` (by option value or label; JSON array
+        or comma list for multi-select), checkbox/radio (`"true"`/`"false"`) and
+        contenteditable. Use this to fill fields in one shot; use browser_type
+        when the page needs real keystroke events. REQUIRES APPROVAL.
+        {"tool": "browser_form_input", "ref": "ref_4", "value": "jane@example.com"}
+        {"tool": "browser_form_input", "ref": "ref_9", "value": "true"}            // checkbox on
+        {"tool": "browser_form_input", "selector": "select#plan", "value": "pro"}
+        - `ref` or `selector` (one required)
+        - `value` (required): the value to set (string; "true"/"false" for checkboxes)
+
+        ### browser_key
+        Press keys or chords on the focused element: `Enter`, `Tab`, `Escape`,
+        `Backspace`, `ArrowDown`, `cmd+a`, `ctrl+Enter`, `shift+Tab`, single
+        characters. Space-separate several to press them in sequence. Browser
+        default actions are emulated when the page does not handle the key
+        (Enter submits a form / activates a button, Tab moves focus, Backspace
+        deletes, printable keys insert text, cmd/ctrl+a selects all). Click or
+        browser_type into a field first so it has focus. REQUIRES APPROVAL.
+        {"tool": "browser_key", "keys": "Enter"}
+        {"tool": "browser_key", "keys": "cmd+a Backspace"}
+        {"tool": "browser_key", "keys": "ArrowDown", "repeat": "3"}
+        - `keys` (required): space-separated key names / chords
+        - `repeat` (optional): press the whole sequence N times (1–100)
+
+        ### browser_scroll_to
+        Scroll an element into the middle of the viewport by ref or selector. Auto-approved.
+        {"tool": "browser_scroll_to", "ref": "ref_31"}
+        {"tool": "browser_scroll_to", "selector": "#pricing"}
+
+        ### browser_network_log
+        List the page's recent network activity: fetch/XHR calls (captured by an
+        injected wrapper, with response bodies for textual content types) plus
+        document/frame loads. Use it to see what API calls a page made, their
+        status codes and timings. Auto-approved.
+        {"tool": "browser_network_log"}
+        {"tool": "browser_network_log", "urlPattern": "/api/", "limit": "20"}
+        {"tool": "browser_network_log", "clear": "true"}
+        - `urlPattern` (optional): substring filter on the URL
+        - `limit` (optional): max entries, newest last (default 50, max 200)
+        - `clear` (optional): "true" to wipe the buffer after listing
+
+        ### browser_network_body
+        Fetch the captured response body of one entry from browser_network_log by id
+        (text/JSON/XML/JS only; capped at 64 KB). Auto-approved.
+        {"tool": "browser_network_body", "id": "n3_lx8k2a"}
+        - `id` (required): entry id from browser_network_log
+
+        ### browser_tabs
+        Manage browser tabs so you can keep, say, a dev server and a docs page
+        open at once. `create` and `select` make that tab the target of every
+        other browser_* tool. Auto-approved (a `url` on create follows browser_open's rules).
+        {"tool": "browser_tabs", "action": "list"}
+        {"tool": "browser_tabs", "action": "create", "url": "http://localhost:3000"}
+        {"tool": "browser_tabs", "action": "select", "tab": "2"}
+        {"tool": "browser_tabs", "action": "close", "tab": "tab_3f9a1c2e"}
+        - `action` (required): list | create | select | close
+        - `tab` (select/close): 1-based index or tab id from list
+        - `url` (create, optional): open this URL in the new tab
+
+        ### browser_batch
+        Run several browser_* actions in one call, in order, stopping at the
+        first failure. Returns each step's result interleaved. Nested batches are
+        not allowed. Auto-approved only when every step is auto-approved;
+        otherwise the whole batch is held for one approval.
+        {"tool": "browser_batch", "actions": [{"tool": "browser_click", "ref": "ref_4"}, {"tool": "browser_type", "ref": "ref_4", "text": "hello"}, {"tool": "browser_key", "keys": "Enter"}, {"tool": "browser_wait", "text": "Saved"}, {"tool": "browser_screenshot"}]}
+        - `actions` (required): JSON array of `{"tool": "browser_*", ...params}` objects (max 25)
+
+        ### browser_zoom_region
+        Screenshot a rectangle of the viewport (CSS px from the top-left),
+        upscaled, to inspect small UI such as icons or tiny text. Saved and
+        attached like browser_screenshot. Auto-approved.
+        {"tool": "browser_zoom_region", "x": "0", "y": "0", "width": "320", "height": "200"}
+        {"tool": "browser_zoom_region", "x": "600", "y": "40", "width": "200", "height": "60", "scale": "3"}
+        - `x`, `y`, `width`, `height` (required): region in viewport CSS px
+        - `scale` (optional): output magnification 1–4 (default 2)
 
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
@@ -2040,6 +2149,25 @@ class CodeSessionManager: ObservableObject {
         #endif
     }
 
+    private func terminalToolCatalogSection() -> String {
+        #if os(macOS)
+        return """
+        ### terminal_open / terminal_send / terminal_key / terminal_read / terminal_list
+        A real interactive terminal (the user's login shell in a PTY, visible in the Terminal sidebar).
+        Use it for anything long-running or interactive — dev servers, watchers, REPLs, TUIs, `claude`, `npm run dev`, `swift run`, prompts that need answers.
+        `run_command` stays the right choice for one-shot commands whose output you just need back.
+        {"tool": "terminal_open", "cwd": "."}                                  // → id
+        {"tool": "terminal_send", "text": "npm run dev", "wait": "3"}            // types + Enter, returns the screen
+        {"tool": "terminal_read", "lines": "40"}                                 // current screen / scrollback tail
+        {"tool": "terminal_key", "key": "ctrl-c"}                                // interrupt the foreground program
+        {"tool": "terminal_list"}
+
+        """
+        #else
+        return ""
+        #endif
+    }
+
     private func lspToolCatalogSection() -> String {
         #if os(macOS)
         return """
@@ -2082,8 +2210,8 @@ class CodeSessionManager: ObservableObject {
         ## In-app browser (all models)
         You control Ari's real embedded browser — not a headless server scrape. Prefer browser_* tools over web_fetch when you need to interact with a page (click, type, scroll, wait) or verify UI.
         \(openLine)
-        Typical flow: browser_open → browser_wait → browser_get_page_text / browser_screenshot → browser_scroll as needed → browser_click / browser_type / browser_select (approval) → screenshot again to verify.
-        Mutating tools (click, type, select, eval) require approval under Smart Auto. Reads, scroll, wait, info, back/forward, screenshot are auto-safe.
+        Typical flow: browser_open → browser_wait → browser_read_page (refs) or browser_find → browser_click / browser_type / browser_form_input / browser_key by ref (approval) → browser_screenshot / browser_read_page again to verify; browser_network_log + browser_console_logs when something misbehaves; browser_batch to chain several steps in one call.
+        Mutating tools (click, type, select, form_input, key, eval) require approval under Smart Auto. Reads (read_page, find, get_page_text, info, console/network logs, tabs), scroll, hover, wait, back/forward, screenshot/zoom_region are auto-safe. A browser_batch is auto-safe only when every step in it is.
         """
     }
 
@@ -2337,6 +2465,120 @@ class CodeSessionManager: ObservableObject {
         return "Adjusted \(path) → \(outRel) (brightness=\(brightness), contrast=\(contrast))"
     }
 
+    #if os(macOS)
+    // MARK: - Interactive terminal tools
+
+    /// Pick the terminal a tool call refers to: by id prefix, else the most
+    /// recently opened live terminal tab, else the selected non-agent tab.
+    @MainActor
+    private func resolveTerminal(idParam: String?) -> TerminalSessionItem? {
+        let store = TerminalSessionStore.shared
+        let candidates = store.sessions.filter { !$0.isPrimary }
+        if let idParam, !idParam.isEmpty {
+            let needle = idParam.lowercased()
+            return candidates.first { $0.id.uuidString.lowercased().hasPrefix(needle) }
+        }
+        if let selected = store.selected, !selected.isPrimary, selected.pty.isAlive { return selected }
+        return candidates.last(where: { $0.pty.isAlive }) ?? candidates.last
+    }
+
+    @MainActor
+    private func openTerminal(cwd: String?) throws -> TerminalSessionItem {
+        var directory = workspaceURLs.first ?? FileManager.default.homeDirectoryForCurrentUser
+        if let cwd, !cwd.isEmpty, cwd != "." {
+            if cwd.hasPrefix("/") {
+                directory = URL(fileURLWithPath: cwd)
+            } else if let root = workspaceURLs.first {
+                directory = root.appendingPathComponent(cwd).standardizedFileURL
+            }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDir), isDir.boolValue else {
+                throw ToolError.invalidParameter("cwd", "directory not found: \(cwd)")
+            }
+        }
+        let item = TerminalSessionStore.shared.addSession()
+        // Start now with a sane default size; the view resizes it once laid out.
+        try item.pty.start(workspace: directory, cols: 120, rows: 40)
+        NotificationCenter.default.post(name: TerminalConsole.activityNotification, object: nil)
+        return item
+    }
+
+    private func terminalSummary(_ item: TerminalSessionItem) async -> String {
+        await MainActor.run {
+            let p = item.pty
+            let state = p.isAlive ? "alive" : "exited(\(p.exitStatus.map(String.init) ?? "?"))"
+            let title = p.title.isEmpty ? item.title : p.title
+            return "\(item.id.uuidString.prefix(8))  \(title)  cwd=\(p.cwdDisplay)  \(state)  \(p.cols)x\(p.rows)  via=\(p.backend?.rawValue.components(separatedBy: " (").first ?? "-")"
+        }
+    }
+
+    private func executeTerminalTool(_ call: ToolCall) async throws -> String {
+        switch call.tool {
+        case "terminal_list":
+            let items = await MainActor.run { TerminalSessionStore.shared.sessions.filter { !$0.isPrimary } }
+            if items.isEmpty { return "No interactive terminals open. Use terminal_open." }
+            var lines: [String] = []
+            for item in items { lines.append(await terminalSummary(item)) }
+            return lines.joined(separator: "\n")
+
+        case "terminal_open":
+            let item = try await MainActor.run { try openTerminal(cwd: call.parameters["cwd"]) }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let screen = await MainActor.run { item.pty.screenText(maxLines: 20) }
+            return "Opened terminal \(item.id.uuidString.prefix(8)) (\(await terminalSummary(item)))\n\n\(screen)"
+
+        case "terminal_read":
+            guard let item = await MainActor.run(body: { resolveTerminal(idParam: call.parameters["id"]) }) else {
+                return "No interactive terminal open. Use terminal_open first."
+            }
+            let lines = Int(call.parameters["lines"] ?? "60") ?? 60
+            let text = await MainActor.run { item.pty.screenText(maxLines: max(1, min(lines, 500))) }
+            return "[terminal \(item.id.uuidString.prefix(8)) · \(await terminalSummary(item))]\n\(text)"
+
+        case "terminal_send", "terminal_key":
+            var item = await MainActor.run(body: { resolveTerminal(idParam: call.parameters["id"]) })
+            if item == nil || item?.pty.isAlive == false {
+                guard call.parameters["id"] == nil || item == nil else {
+                    return "Terminal \(call.parameters["id"] ?? "") has exited. Open a new one with terminal_open."
+                }
+                item = try await MainActor.run { try openTerminal(cwd: nil) }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            }
+            guard let item else { return "Could not open a terminal." }
+            let before = await MainActor.run { item.pty.outputSequence }
+            if call.tool == "terminal_send" {
+                guard let text = call.parameters["text"] else { throw ToolError.missingParameter("text") }
+                let enter = (call.parameters["enter"] ?? "true").lowercased() != "false"
+                await MainActor.run {
+                    item.pty.write(text)
+                    if enter { item.pty.sendKey("enter") }
+                }
+                sessionCommandsRun.append("[terminal] " + String(text.prefix(100)))
+            } else {
+                guard let key = call.parameters["key"] else { throw ToolError.missingParameter("key") }
+                let ok = await MainActor.run { item.pty.sendKey(key) }
+                if !ok { throw ToolError.invalidParameter("key", "unknown key '\(key)'") }
+            }
+            // Give the program time to react, but return early once output settles.
+            let maxWait = min(max(Double(call.parameters["wait"] ?? "1") ?? 1, 0.2), 30)
+            let deadline = Date().addingTimeInterval(maxWait)
+            var lastSeq = before
+            var quietTicks = 0
+            while Date() < deadline {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                let seq = await MainActor.run { item.pty.outputSequence }
+                if seq == lastSeq { quietTicks += 1 } else { quietTicks = 0; lastSeq = seq }
+                if seq != before && quietTicks >= 3 { break }
+            }
+            let text = await MainActor.run { item.pty.screenText(maxLines: 40) }
+            return "[terminal \(item.id.uuidString.prefix(8)) · \(await terminalSummary(item))]\n\(text)"
+
+        default:
+            throw ToolError.unknownTool(call.tool)
+        }
+    }
+    #endif
+
     private func executeAppOpen(path: String?, url: String?, app: String?) throws -> String {
         #if os(macOS)
         if let path, !path.isEmpty {
@@ -2530,7 +2772,7 @@ class CodeSessionManager: ObservableObject {
             // Shell/LSP don't exist on iPhone — auto-approve so executeTool can return
             // the native-tools redirect immediately instead of blocking the agent loop
             // on a useless approval card.
-            if call.tool == "run_command" || call.tool == "lsp" {
+            if call.tool == "run_command" || call.tool == "lsp" || call.tool.hasPrefix("terminal_") {
                 queued.status = .approved
                 queued.safetyNote = "iOS: unavailable tool — will redirect to native alternatives"
                 pendingToolCalls.append(queued)
@@ -3328,27 +3570,107 @@ class CodeSessionManager: ObservableObject {
             return try await executeBrowserZoom(scale: scale)
 
         case "browser_click":
-            guard let selector = call.parameters["selector"] else {
-                throw ToolError.missingParameter("selector")
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
             }
-            return try await executeBrowserClick(selector: selector)
+            return try await executeBrowserClick(target)
 
         case "browser_type":
-            guard let selector = call.parameters["selector"],
-                  let text = call.parameters["text"] else {
-                throw ToolError.missingParameter("selector, text")
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
+            }
+            guard let text = call.parameters["text"] else {
+                throw ToolError.missingParameter("text")
             }
             return try await executeBrowserType(
-                selector: selector,
+                target,
                 text: text,
                 submit: call.parameters["submit"] == "true"
+            )
+
+        case "browser_read_page":
+            return try await executeBrowserReadPage(
+                filter: call.parameters["filter"] ?? "all",
+                maxChars: call.parameters["max_chars"].flatMap(Int.init) ?? 50_000
+            )
+
+        case "browser_find":
+            guard let query = call.parameters["query"], !query.trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw ToolError.missingParameter("query")
+            }
+            return try await executeBrowserFind(query: query)
+
+        case "browser_hover":
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
+            }
+            return try await executeBrowserHover(target)
+
+        case "browser_form_input":
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
+            }
+            guard let value = call.parameters["value"] else {
+                throw ToolError.missingParameter("value")
+            }
+            return try await executeBrowserFormInput(target, value: value)
+
+        case "browser_key":
+            guard let keys = call.parameters["keys"] ?? call.parameters["key"] ?? call.parameters["text"],
+                  !keys.trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw ToolError.missingParameter("keys (e.g. \"Enter\", \"cmd+a Backspace\")")
+            }
+            return try await executeBrowserKey(keys: keys, repeatCount: call.parameters["repeat"].flatMap(Int.init) ?? 1)
+
+        case "browser_scroll_to":
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
+            }
+            return try await executeBrowserScrollTo(target)
+
+        case "browser_network_log":
+            return executeBrowserNetworkLog(
+                urlPattern: call.parameters["urlPattern"] ?? call.parameters["url_pattern"] ?? call.parameters["pattern"],
+                limit: call.parameters["limit"].flatMap(Int.init) ?? 50,
+                clear: call.parameters["clear"] == "true"
+            )
+
+        case "browser_network_body":
+            guard let id = call.parameters["id"] ?? call.parameters["requestId"] else {
+                throw ToolError.missingParameter("id")
+            }
+            return executeBrowserNetworkBody(id: id)
+
+        case "browser_tabs":
+            return try await executeBrowserTabs(
+                action: (call.parameters["action"] ?? "list").lowercased(),
+                tab: call.parameters["tab"] ?? call.parameters["tabId"] ?? call.parameters["id"],
+                url: call.parameters["url"]
+            )
+
+        case "browser_batch":
+            guard let actions = call.parameters["actions"] ?? call.parameters["calls"] else {
+                throw ToolError.missingParameter("actions (JSON array of browser_* calls)")
+            }
+            return try await executeBrowserBatch(actionsJSON: actions)
+
+        case "browser_zoom_region":
+            guard let x = call.parameters["x"].flatMap(Double.init),
+                  let y = call.parameters["y"].flatMap(Double.init),
+                  let w = call.parameters["width"].flatMap(Double.init),
+                  let h = call.parameters["height"].flatMap(Double.init) else {
+                throw ToolError.missingParameter("x, y, width, height (numbers in CSS px)")
+            }
+            return try await executeBrowserZoomRegion(
+                rect: CGRect(x: x, y: y, width: w, height: h),
+                scale: call.parameters["scale"].flatMap(Double.init) ?? 2
             )
 
         case "browser_info":
             return try await executeBrowserInfo()
 
         case "browser_scroll":
-            guard let direction = call.parameters["direction"] ?? call.parameters["selector"] else {
+            guard let direction = call.parameters["direction"] ?? call.parameters["selector"] ?? call.parameters["ref"] else {
                 throw ToolError.missingParameter("direction (up|down|top|bottom or CSS selector)")
             }
             let amount = call.parameters["amount"].flatMap(Double.init) ?? 600
@@ -3368,11 +3690,11 @@ class CodeSessionManager: ObservableObject {
             return try await executeBrowserForward()
 
         case "browser_select":
-            guard let selector = call.parameters["selector"] else {
-                throw ToolError.missingParameter("selector")
+            guard let target = browserTarget(call) else {
+                throw ToolError.missingParameter("selector or ref")
             }
             return try await executeBrowserSelect(
-                selector: selector,
+                target,
                 value: call.parameters["value"],
                 label: call.parameters["label"]
             )
@@ -3621,6 +3943,13 @@ class CodeSessionManager: ObservableObject {
                 contrast: Double(call.parameters["contrast"] ?? "0") ?? 0
             )
 
+        case "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key":
+            #if os(iOS)
+            return iosUnavailableToolRedirect(tool: call.tool, attempted: call.parameters["text"] ?? call.parameters["key"] ?? "")
+            #else
+            return try await executeTerminalTool(call)
+            #endif
+
         case "app_open":
             return try executeAppOpen(
                 path: call.parameters["path"],
@@ -3674,6 +4003,7 @@ class CodeSessionManager: ObservableObject {
             var allowedBatchTools: Set<String> = [
                 "read_file", "list_files", "search_files", "glob", "web_search", "web_fetch",
                 "browser_get_page_text", "browser_info", "browser_console_logs", "browser_screenshot",
+                "browser_read_page", "browser_find", "browser_network_log", "browser_network_body", "browser_tabs",
                 "git_status", "git_diff", "git_log", "git_show"
             ]
             // Inside a subagent, only tools that appear in BOTH the batch baseline and the
@@ -3995,7 +4325,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -5562,8 +5892,8 @@ class CodeSessionManager: ObservableObject {
         }
 
         let trimmed = requested
-        let openWeb = await MainActor.run { SandboxedBrowserManager.shared.openWebBrowsingEnabled }
-        let ok = await MainActor.run { SandboxedBrowserManager.shared.load(trimmed) }
+        let openWeb = await MainActor.run { agentBrowser.openWebBrowsingEnabled }
+        let ok = await MainActor.run { agentBrowser.load(trimmed) }
         if !ok {
             let reason = SandboxedBrowserManager.rejectionReason(for: trimmed, openWebEnabled: openWeb)
             return "[browser_open] rejected: \(trimmed). \(reason). Always allowed: loopback + trusted CDNs. Public HTTPS requires Open Web (Browser panel)."
@@ -5585,8 +5915,8 @@ class CodeSessionManager: ObservableObject {
         // model ends up describing visuals that aren't actually there.
         // `waitForPageLoad` is @MainActor + async; awaiting it directly
         // hops to the main actor for the property reads.
-        await SandboxedBrowserManager.shared.waitForPageLoad()
-        let title = await MainActor.run { SandboxedBrowserManager.shared.pageTitle }
+        await agentBrowser.waitForPageLoad()
+        let title = await MainActor.run { agentBrowser.pageTitle }
         return "Loaded \(trimmed)" + (title.isEmpty ? "" : " — title: \(title)")
     }
 
@@ -5596,7 +5926,7 @@ class CodeSessionManager: ObservableObject {
         // wait until WebKit finishes loading first. Otherwise the snapshot
         // captures a blank or half-rendered page and the model invents
         // content for it.
-        await SandboxedBrowserManager.shared.waitForPageLoad()
+        await agentBrowser.waitForPageLoad()
 
         // Bound takeSnapshot — WKWebView can silently never call its
         // completion handler if the webview isn't hosted in a window yet
@@ -5605,7 +5935,7 @@ class CodeSessionManager: ObservableObject {
         // surfaces a clear failure instead of hanging forever on
         // "Running code session...".
         let base64: String? = await withTaskGroup(of: String?.self) { group in
-            group.addTask { await SandboxedBrowserManager.shared.screenshotPNGBase64() }
+            group.addTask { await self.agentBrowser.screenshotPNGBase64() }
             group.addTask {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 return nil
@@ -5617,8 +5947,15 @@ class CodeSessionManager: ObservableObject {
         guard let base64 = base64 else {
             return "[browser_screenshot] failed: WebView could not produce a snapshot. Open the Code Session sidebar (which hosts the browser) before calling browser_screenshot, OR call browser_open first to load a page."
         }
+        return await attachBrowserPNG(base64: base64, toolName: "browser_screenshot", caption: "Screenshot")
+    }
+
+    /// Persist a browser PNG to GeneratedImages and attach it to the active
+    /// conversation as an assistant image message (vision models get the
+    /// bytes next turn). Falls back to an inline data URL if saving fails.
+    private func attachBrowserPNG(base64: String, toolName: String, caption: String) async -> String {
         guard let pngData = Data(base64Encoded: base64) else {
-            return "[browser_screenshot] failed: produced base64 was not valid PNG data"
+            return "[\(toolName)] failed: produced base64 was not valid PNG data"
         }
 
         // Save the PNG to GeneratedImages and inject it as an assistant
@@ -5626,7 +5963,7 @@ class CodeSessionManager: ObservableObject {
         // transcript instead of bloating the tool-result text with a
         // multi-megabyte data URL.
         let (filename, pageURL): (String?, String) = await MainActor.run {
-            let url = SandboxedBrowserManager.shared.currentURL
+            let url = agentBrowser.currentURL
             let isPrivate = self.activeConversationID.flatMap { convID in
                 ChatModel.shared.privateConversations.first(where: { $0.id == convID })
             } != nil
@@ -5634,7 +5971,7 @@ class CodeSessionManager: ObservableObject {
                 let name = try ImageEncryptionHelper.shared.saveGeneratedImage(
                     data: pngData,
                     isPrivate: isPrivate,
-                    userPrompt: "browser_screenshot of \(url.isEmpty ? "(no URL)" : url)",
+                    userPrompt: "\(toolName) of \(url.isEmpty ? "(no URL)" : url)",
                     modelName: "Ari Sandboxed Browser"
                 )
                 return (name, url)
@@ -5651,7 +5988,7 @@ class CodeSessionManager: ObservableObject {
                         ?? ChatModel.shared.privateConversations.first(where: { $0.id == convID })
                 else { return }
                 var msg = Message(
-                    content: "🖼 Screenshot of \(pageURL.isEmpty ? "the sandboxed browser" : pageURL)",
+                    content: "🖼 \(caption) of \(pageURL.isEmpty ? "the sandboxed browser" : pageURL)",
                     isCurrentUser: false
                 )
                 msg.imageFilename = filename
@@ -5668,11 +6005,11 @@ class CodeSessionManager: ObservableObject {
         // Save failed — fall back to inline data URL so the AI still has
         // SOMETHING visual to reason about. Downstream renderers (the
         // DataURLImageProvider) will display it.
-        return "![browser_screenshot](data:image/png;base64,\(base64))"
+        return "![\(toolName)](data:image/png;base64,\(base64))"
     }
 
     private func executeBrowserGetPageText() async throws -> String {
-        let text = await SandboxedBrowserManager.shared.pageText()
+        let text = await agentBrowser.pageText()
         if text.isEmpty {
             return "[browser_get_page_text] empty — no page loaded or document.body has no text yet"
         }
@@ -5684,58 +6021,63 @@ class CodeSessionManager: ObservableObject {
     }
 
     private func executeBrowserInfo() async throws -> String {
-        await SandboxedBrowserManager.shared.pageInfo()
+        await agentBrowser.pageInfo()
     }
 
     private func executeBrowserScroll(direction: String, amount: Double) async throws -> String {
-        await SandboxedBrowserManager.shared.scroll(direction: direction, amount: amount)
+        await agentBrowser.scroll(direction: direction, amount: amount)
     }
 
     private func executeBrowserWait(selector: String?, text: String?, timeout: Double) async throws -> String {
-        await SandboxedBrowserManager.shared.waitFor(selector: selector, text: text, timeoutSeconds: timeout)
+        await agentBrowser.waitFor(selector: selector, text: text, timeoutSeconds: timeout)
     }
 
     private func executeBrowserBack() async throws -> String {
         let ok = await MainActor.run { () -> Bool in
-            let m = SandboxedBrowserManager.shared
+            let m = agentBrowser
             guard m.webView.canGoBack else { return false }
             m.goBack()
             return true
         }
         if !ok { return "[browser_back] nothing to go back to" }
-        await SandboxedBrowserManager.shared.waitForPageLoad()
-        let url = await MainActor.run { SandboxedBrowserManager.shared.currentURL }
+        await agentBrowser.waitForPageLoad()
+        let url = await MainActor.run { agentBrowser.currentURL }
         return "Back → \(url.isEmpty ? "(unknown URL)" : url)"
     }
 
     private func executeBrowserForward() async throws -> String {
         let ok = await MainActor.run { () -> Bool in
-            let m = SandboxedBrowserManager.shared
+            let m = agentBrowser
             guard m.webView.canGoForward else { return false }
             m.goForward()
             return true
         }
         if !ok { return "[browser_forward] nothing to go forward to" }
-        await SandboxedBrowserManager.shared.waitForPageLoad()
-        let url = await MainActor.run { SandboxedBrowserManager.shared.currentURL }
+        await agentBrowser.waitForPageLoad()
+        let url = await MainActor.run { agentBrowser.currentURL }
         return "Forward → \(url.isEmpty ? "(unknown URL)" : url)"
     }
 
-    private func executeBrowserSelect(selector: String, value: String?, label: String?) async throws -> String {
+    private func executeBrowserSelect(_ target: SandboxedBrowserManager.ElementTarget, value: String?, label: String?) async throws -> String {
         if (value == nil || value?.isEmpty == true) && (label == nil || label?.isEmpty == true) {
             throw ToolError.missingParameter("value or label")
         }
-        let result = await SandboxedBrowserManager.shared.selectOption(selector: selector, value: value, label: label)
-        return result
+        let r = await agentBrowser.selectOption(target, value: value, label: label)
+        switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
+        case "NOT_FOUND": return "[browser_select] No element matched \(target.label)"
+        case "NOT_SELECT": return "[browser_select] \(target.label) is not a <select> — use browser_form_input or browser_click for custom dropdowns"
+        case "OPTION_NOT_FOUND": return "[browser_select] no option matched value/label in \(target.label)"
+        default: return r
+        }
     }
 
     private func executeBrowserEval(js: String) async throws -> String {
-        let result = await SandboxedBrowserManager.shared.eval(js)
+        let result = await agentBrowser.eval(js)
         return result.isEmpty ? "(no return value)" : result
     }
 
     private func executeBrowserConsoleLogs(level: String?, clear: Bool) -> String {
-        let mgr = SandboxedBrowserManager.shared
+        let mgr = agentBrowser
         let entries: [SandboxedBrowserManager.ConsoleEntry]
         if let lvl = level, !lvl.isEmpty {
             entries = mgr.consoleLog.filter { $0.level == lvl }
@@ -5749,36 +6091,298 @@ class CodeSessionManager: ObservableObject {
 
     private func executeBrowserResize(width: Double?, height: Double?, reset: Bool) -> String {
         if reset || (width == nil && height == nil) {
-            SandboxedBrowserManager.shared.setRequestedSize(width: nil, height: nil)
+            agentBrowser.setRequestedSize(width: nil, height: nil)
             return "Reset browser size to user-controlled (drag handle)."
         }
-        SandboxedBrowserManager.shared.setRequestedSize(width: width, height: height)
-        let s = SandboxedBrowserManager.shared.requestedSize ?? .zero
+        agentBrowser.setRequestedSize(width: width, height: height)
+        let s = agentBrowser.requestedSize ?? .zero
         return "Resized browser to \(Int(s.width)) × \(Int(s.height))."
     }
 
     private func executeBrowserZoom(scale: Double) async throws -> String {
-        let mgr = SandboxedBrowserManager.shared
+        let mgr = agentBrowser
         let result = await mgr.setZoom(scale)
         return "Zoom: \(String(format: "%.0f%%", mgr.zoom * 100)) (\(result))"
     }
 
-    private func executeBrowserClick(selector: String) async throws -> String {
-        let r = await SandboxedBrowserManager.shared.click(selector: selector)
+    /// The tab the agent is currently driving (`browser_tabs` can repoint it).
+    private var agentBrowser: SandboxedBrowserManager { SandboxedBrowserManager.agentTarget }
+
+    /// Element target from `ref` (preferred) or `selector` parameters.
+    private func browserTarget(_ call: ToolCall) -> SandboxedBrowserManager.ElementTarget? {
+        SandboxedBrowserManager.ElementTarget.from(selector: call.parameters["selector"], ref: call.parameters["ref"])
+    }
+
+    private static let refHint = " (refs come from browser_read_page / browser_find and reset when the page navigates)"
+
+    private func executeBrowserClick(_ target: SandboxedBrowserManager.ElementTarget) async throws -> String {
+        let r = await agentBrowser.click(target)
         switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
-        case "CLICKED": return "Clicked \(selector)"
-        case "NOT_FOUND": return "[browser_click] No element matched selector: \(selector)"
+        case "CLICKED": return "Clicked \(target.label)"
+        case "NOT_FOUND": return "[browser_click] No element matched \(target.label)\(Self.refHint)"
         default: return "[browser_click] \(r)"
         }
     }
 
-    private func executeBrowserType(selector: String, text: String, submit: Bool) async throws -> String {
-        let r = await SandboxedBrowserManager.shared.type(selector: selector, text: text, submit: submit)
+    private func executeBrowserType(_ target: SandboxedBrowserManager.ElementTarget, text: String, submit: Bool) async throws -> String {
+        let r = await agentBrowser.type(target, text: text, submit: submit)
         switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
-        case "TYPED": return submit ? "Typed into \(selector) and submitted form" : "Typed into \(selector)"
-        case "NOT_FOUND": return "[browser_type] No element matched selector: \(selector)"
+        case "TYPED": return submit ? "Typed into \(target.label) and submitted form" : "Typed into \(target.label)"
+        case "NOT_FOUND": return "[browser_type] No element matched \(target.label)\(Self.refHint)"
+        case "NOT_TYPABLE": return "[browser_type] \(target.label) is not an input, textarea or contenteditable — try browser_form_input or browser_click"
         default: return "[browser_type] \(r)"
         }
+    }
+
+    private func executeBrowserHover(_ target: SandboxedBrowserManager.ElementTarget) async throws -> String {
+        let r = await agentBrowser.hover(target)
+        switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
+        case "NOT_FOUND": return "[browser_hover] No element matched \(target.label)\(Self.refHint)"
+        default: return r.hasPrefix("HOVERED") ? "Hovered \(target.label) at \(r.dropFirst(8))" : "[browser_hover] \(r)"
+        }
+    }
+
+    private func executeBrowserScrollTo(_ target: SandboxedBrowserManager.ElementTarget) async throws -> String {
+        let r = await agentBrowser.scrollTo(target)
+        switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
+        case "NOT_FOUND": return "[browser_scroll_to] No element matched \(target.label)\(Self.refHint)"
+        default: return r.hasPrefix("SCROLLED") ? "Scrolled \(target.label) into view — viewport rect \(r.dropFirst(9))" : "[browser_scroll_to] \(r)"
+        }
+    }
+
+    private func executeBrowserFormInput(_ target: SandboxedBrowserManager.ElementTarget, value: String) async throws -> String {
+        let r = await agentBrowser.formInput(target, value: value)
+        let t = r.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        if t == "NOT_FOUND" { return "[browser_form_input] No element matched \(target.label)\(Self.refHint)" }
+        if t.hasPrefix("SET:") { return "Set \(target.label) → \(t.dropFirst(4))" }
+        return "[browser_form_input] \(r)"
+    }
+
+    private func executeBrowserKey(keys: String, repeatCount: Int) async throws -> String {
+        let chords = keys.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init).filter { !$0.isEmpty }
+        guard !chords.isEmpty else { throw ToolError.missingParameter("keys") }
+        let times = max(1, min(repeatCount, 100))
+        var sequence: [String] = []
+        for _ in 0..<times { sequence.append(contentsOf: chords) }
+        guard sequence.count <= 400 else { throw ToolError.invalidParameter("repeat", "too many key presses (\(sequence.count)); keep keys × repeat ≤ 400") }
+        let r = await agentBrowser.pressKeys(sequence)
+        return r.hasPrefix("KEYS:") ? "Pressed \(r.dropFirst(5))" : "[browser_key] \(r)"
+    }
+
+    private func executeBrowserReadPage(filter: String, maxChars: Int) async throws -> String {
+        await agentBrowser.waitForPageLoad()
+        let mode = filter.lowercased() == "interactive" ? "interactive" : "all"
+        let raw = await agentBrowser.readPage(filter: mode, maxChars: maxChars)
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tree = obj["tree"] as? String else {
+            return "[browser_read_page] failed: \(raw.isEmpty ? "no page loaded — call browser_open first" : raw)"
+        }
+        let title = obj["title"] as? String ?? ""
+        let url = obj["url"] as? String ?? ""
+        let nodes = (obj["nodes"] as? NSNumber)?.intValue ?? 0
+        let shown = (obj["shown"] as? NSNumber)?.intValue ?? 0
+        let refs = (obj["refs"] as? NSNumber)?.intValue ?? 0
+        var out = "# \(title.isEmpty ? "(untitled)" : title) — \(url)\n# mode=\(mode) nodes=\(nodes) shown=\(shown) interactive=\(refs)"
+        if tree.isEmpty {
+            return out + "\n(no \(mode == "interactive" ? "interactive " : "")elements found — page may be empty or still rendering; try browser_wait then retry)"
+        }
+        out += "\n" + tree
+        if (obj["truncated"] as? Bool) == true {
+            out += "\n[truncated at \(max(500, maxChars)) chars — raise max_chars, use filter=interactive, or browser_find]"
+        }
+        return out
+    }
+
+    private func executeBrowserFind(query: String) async throws -> String {
+        await agentBrowser.waitForPageLoad()
+        let raw = await agentBrowser.findElements(query: query, limit: 20)
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let matches = obj["matches"] as? [[String: Any]] else {
+            return "[browser_find] failed: \(raw.isEmpty ? "no page loaded — call browser_open first" : raw)"
+        }
+        let total = (obj["total"] as? NSNumber)?.intValue ?? 0
+        if matches.isEmpty {
+            return "[browser_find] no elements match \"\(query)\" (searched \(total) nodes). Try a shorter query or browser_read_page."
+        }
+        let lines = matches.compactMap { m -> String? in
+            guard let line = m["line"] as? String else { return nil }
+            return "- " + line
+        }
+        return "\(matches.count) match\(matches.count == 1 ? "" : "es") for \"\(query)\"\(matches.count >= 20 ? " (showing first 20)" : ""):\n" + lines.joined(separator: "\n")
+    }
+
+    private func executeBrowserNetworkLog(urlPattern: String?, limit: Int, clear: Bool) -> String {
+        let mgr = agentBrowser
+        var entries = mgr.networkLog
+        if let p = urlPattern?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
+            entries = entries.filter { $0.url.localizedCaseInsensitiveContains(p) }
+        }
+        let cap = max(1, min(limit, 200))
+        let shown = Array(entries.suffix(cap))
+        if clear { mgr.clearNetworkLog() }
+        if shown.isEmpty {
+            return "(no network entries\(urlPattern.map { " matching \"\($0)\"" } ?? "") — fetch/XHR calls are captured from page load onward; reload with browser_open to capture a page's initial requests)"
+        }
+        func fmtSize(_ n: Int) -> String {
+            if n < 0 { return "?" }
+            if n < 1024 { return "\(n)B" }
+            return "\(n / 1024)KB"
+        }
+        let rows = shown.map { e -> String in
+            let status = e.status == 0 ? (e.error != nil ? "ERR" : "—") : String(e.status)
+            let body = e.body != nil ? " body✓" : ""
+            let err = e.error.map { " error=\($0.prefix(80))" } ?? ""
+            return "\(e.id)  \(status)  \(e.method)  \(e.type)  \(fmtSize(e.size))  \(e.durationMs)ms  \(e.url)\(body)\(err)"
+        }
+        return "id  status  method  type  size  time  url   (\(shown.count) of \(entries.count)\(clear ? ", buffer cleared" : ""); body✓ = browser_network_body available)\n" + rows.joined(separator: "\n")
+    }
+
+    private func executeBrowserNetworkBody(id: String) -> String {
+        let key = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let entry = agentBrowser.networkLog.first(where: { $0.id == key }) else {
+            return "[browser_network_body] no captured entry with id \(key) — call browser_network_log for current ids (the buffer keeps the last \(SandboxedBrowserManager.networkLogCap) entries)"
+        }
+        guard let body = entry.body, !body.isEmpty else {
+            return "[browser_network_body] no body captured for \(key) (\(entry.type) \(entry.method) \(entry.url), status \(entry.status), content-type \"\(entry.contentType)\") — only textual fetch/XHR responses are captured"
+        }
+        var out = "\(entry.method) \(entry.url) → \(entry.status) \(entry.contentType) (\(body.count) chars\(entry.bodyTruncated ? ", truncated at \(SandboxedBrowserManager.networkBodyCap)" : ""))\n"
+        out += body
+        return out
+    }
+
+    private func executeBrowserTabs(action: String, tab: String?, url: String?) async throws -> String {
+        let store = BrowserTabStore.shared
+        func describe() -> String {
+            store.tabs.enumerated().map { i, t in
+                let m = t.manager
+                var marks: [String] = []
+                if m === SandboxedBrowserManager.agentTarget { marks.append("agent") }
+                if t.id == store.selectedID { marks.append("visible") }
+                let url = m.currentURL.isEmpty ? "(blank)" : m.currentURL
+                return "\(i + 1). [\(store.shortID(t))] \(t.title) — \(url)" + (marks.isEmpty ? "" : "  (\(marks.joined(separator: ", ")))")
+            }.joined(separator: "\n")
+        }
+        switch action {
+        case "list", "":
+            return describe()
+        case "create", "new", "open":
+            let t = store.addTab()
+            SandboxedBrowserManager.agentTarget = t.manager
+            var out = "Created \(store.shortID(t)); it is now the agent's target tab."
+            if let url = url?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+                out += "\n" + (try await executeBrowserOpen(url: url))
+            }
+            return out + "\n\n" + describe()
+        case "select", "switch", "focus":
+            guard let t = store.tab(matching: tab) else {
+                throw ToolError.invalidParameter("tab", "no tab matches \"\(tab ?? "")\". Tabs:\n\(describe())")
+            }
+            store.select(t.id)
+            SandboxedBrowserManager.agentTarget = t.manager
+            return "Selected \(store.shortID(t)) — \(t.manager.currentURL.isEmpty ? "(blank)" : t.manager.currentURL)\n\n\(describe())"
+        case "close":
+            guard let t = store.tab(matching: tab) else {
+                throw ToolError.invalidParameter("tab", "no tab matches \"\(tab ?? "")\". Tabs:\n\(describe())")
+            }
+            if t.manager.isPrimary {
+                return "[browser_tabs] the primary tab cannot be closed — select another tab or navigate it instead.\n\n\(describe())"
+            }
+            store.closeTab(t.id)
+            return "Closed \(store.shortID(t)).\n\n\(describe())"
+        default:
+            throw ToolError.invalidParameter("action", "expected list | create | select | close")
+        }
+    }
+
+    /// Result strings our browser tools use to signal failure (they never throw
+    /// for page-level problems so the model can read the reason).
+    nonisolated static func isBrowserFailureResult(_ r: String) -> Bool {
+        let t = r.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("[browser_") || t.hasPrefix("timeout after") || t.hasPrefix("[JS error]")
+    }
+
+    /// Parse a browser_batch `actions` array into ToolCalls. Shared with the
+    /// safety verifier so approval is decided on the same steps that run.
+    nonisolated static func parseBrowserBatch(_ json: String) -> [ToolCall]? {
+        guard let data = json.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        func flatten(_ v: Any) -> String {
+            if let s = v as? String { return s }
+            if let b = v as? Bool { return b ? "true" : "false" }
+            if let n = v as? NSNumber { return n.stringValue }
+            if JSONSerialization.isValidJSONObject(v),
+               let d = try? JSONSerialization.data(withJSONObject: v),
+               let s = String(data: d, encoding: .utf8) { return s }
+            return String(describing: v)
+        }
+        return arr.map { dict in
+            var name = (dict["tool"] as? String) ?? (dict["name"] as? String) ?? ""
+            if !name.hasPrefix("browser_") && !name.isEmpty { name = "browser_" + name }
+            let source = (dict["input"] as? [String: Any]) ?? (dict["params"] as? [String: Any]) ?? (dict["parameters"] as? [String: Any]) ?? dict
+            var params: [String: String] = [:]
+            for (k, v) in source where !["tool", "name", "input", "params", "parameters"].contains(k) {
+                params[k] = flatten(v)
+            }
+            return ToolCall(tool: name, parameters: params)
+        }
+    }
+
+    private func executeBrowserBatch(actionsJSON: String) async throws -> String {
+        guard let steps = Self.parseBrowserBatch(actionsJSON) else {
+            throw ToolError.invalidParameter("actions", "must be a JSON array of {\"tool\": \"browser_*\", ...} objects")
+        }
+        guard !steps.isEmpty else { return "browser_batch: no actions provided." }
+        guard steps.count <= 25 else { throw ToolError.invalidParameter("actions", "max 25 steps per batch (got \(steps.count))") }
+        var results: [String] = []
+        for (i, step) in steps.enumerated() {
+            let label = "[\(i + 1)/\(steps.count)] \(step.tool) \(step.description)"
+            if step.tool == "browser_batch" {
+                results.append("\(label)\n[browser_batch] nested batches are not allowed — stopped; \(steps.count - i - 1) remaining step(s) skipped.")
+                break
+            }
+            guard step.tool.hasPrefix("browser_"), Self.builtInTools.contains(step.tool) else {
+                results.append("\(label)\n[browser_batch] '\(step.tool)' is not a browser tool — stopped; \(steps.count - i - 1) remaining step(s) skipped.")
+                break
+            }
+            do {
+                let r = try await executeTool(step)
+                results.append("\(label)\n\(r)")
+                if Self.isBrowserFailureResult(r) {
+                    results.append("Stopped at step \(i + 1); \(steps.count - i - 1) remaining step(s) skipped.")
+                    break
+                }
+            } catch {
+                results.append("\(label)\n[error] \(error.localizedDescription)\nStopped at step \(i + 1); \(steps.count - i - 1) remaining step(s) skipped.")
+                break
+            }
+        }
+        return results.joined(separator: "\n---\n")
+    }
+
+    private func executeBrowserZoomRegion(rect: CGRect, scale: Double) async throws -> String {
+        guard rect.width >= 4, rect.height >= 4 else {
+            throw ToolError.invalidParameter("width/height", "region must be at least 4×4 CSS px")
+        }
+        await agentBrowser.waitForPageLoad()
+        let base64: String? = await withTaskGroup(of: String?.self) { group in
+            group.addTask { await self.agentBrowser.screenshotPNGBase64(rect: rect, scale: scale) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard let base64 else {
+            let bounds = agentBrowser.webView.bounds
+            return "[browser_zoom_region] failed: could not snapshot \(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))×\(Int(rect.height)) — the viewport is \(Int(bounds.width))×\(Int(bounds.height)) CSS px; keep the region inside it (browser_info reports innerHeight)."
+        }
+        let r = await attachBrowserPNG(base64: base64, toolName: "browser_zoom_region",
+                                       caption: "Zoomed region \(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))×\(Int(rect.height)) ×\(String(format: "%.1f", max(0.5, min(scale, 4))))")
+        return r
     }
 
     /// Generate a unified diff output between two arrays of lines
@@ -5893,6 +6497,7 @@ class CodeSessionManager: ObservableObject {
 
 enum ToolError: LocalizedError {
     case missingParameter(String)
+    case invalidParameter(String, String)
     case unknownTool(String, suggestion: String? = nil)
     case noShellExecutor
     case noWorkspace
@@ -5912,11 +6517,13 @@ enum ToolError: LocalizedError {
         switch self {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
+        case .invalidParameter(let name, let why):
+            return "Invalid parameter '\(name)': \(why)"
         case .unknownTool(let tool, let suggestion):
             #if os(macOS)
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, app_open, reveal_in_finder, lsp, batch, skill, task"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, app_open, reveal_in_finder, lsp, batch, skill, task"
             #else
-            let availableTools = "read_file, write_file, edit_file, list_files, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, batch, skill, task — no shell (run_command) or lsp on iOS"
+            let availableTools = "read_file, write_file, edit_file, list_files, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, batch, skill, task — no shell (run_command) or lsp on iOS"
             #endif
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"

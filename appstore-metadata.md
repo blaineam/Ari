@@ -50,15 +50,17 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• Mi Speaks voices are back. With Mi Speaks installed, Ari's voice picker lists its Studio voices again and reads chat replies and film narration with them. Studio voices are part of Mi Speaks Premium, an in-app purchase inside the Mi Speaks app.
-• Describe a look, and Luma applies it. The new Shortcuts action "Describe a Look for Luma" asks your current model to turn words like "moody film, cool shadows, a little grain" into Luma's own sliders, then opens Luma's editor with every slider live, ready to finish by hand or keep as a preset. Ari writes the sliders from your words; it does not look at the photo. Needs Luma 2.0.4 or later.
-• "Write a Luma Recipe" returns the same recipe as text for your own Shortcuts, and the link ari://luma-look?look=… does it from any app that can open a link.
-• Open a folder in a Code Session from another app. The Shortcuts action "Open Folder in Code Session" (or the link ari://code-session?folder=…) starts a new Code Session with that folder as its workspace, named after the folder. Enter Space's file browser offers it as "Open in Ari Code Session". A folder on an external drive or the Enter Space volume is allowed once when asked, and a folder Ari cannot read is refused with the reason instead of a session that fails on its first file.
+• Remote terminals. Turn on "Mirror terminals to my other devices" on your Mac and its Code Session terminals appear here over Remote Dispatch, on your LAN first and through iCloud elsewhere. Watch a build, a dev server or an agent run from your iPhone or iPad, and type into it from there.
+• A real terminal on the Mac. Code Session terminal tabs now run your actual login shell in a pseudo-terminal with a full xterm-256color emulator, so vim, htop, REPLs and other full-screen programs work, and Homebrew and other host tools are found the way your Terminal app finds them.
+• The model can drive that terminal with terminal_open, terminal_send, terminal_key, terminal_read and terminal_list, for dev servers, REPLs and anything interactive.
+• Browser tools grew up: the model can read a page as an accessibility tree with reference ids, find elements, fill forms, hover, press keys, inspect network requests and responses, manage tabs, batch actions and zoom into a region.
 
 ## whats_new_macos
-• Describe a look, and Luma applies it. The new Shortcuts action "Describe a Look for Luma" asks your current model to turn words like "moody film, cool shadows, a little grain" into Luma's own sliders, then opens Luma's editor with every slider live, ready to finish by hand or keep as a preset. Ari writes the sliders from your words; it does not look at the photo. Needs Luma 2.0.4 or later.
-• "Write a Luma Recipe" returns the same recipe as text for your own Shortcuts, and the link ari://luma-look?look=… does it from any app that can open a link.
-• Open a folder in a Code Session from another app. The Shortcuts action "Open Folder in Code Session" (or the link ari://code-session?folder=…) starts a new Code Session with that folder as its workspace, named after the folder. Enter Space's file browser offers it as "Open in Ari Code Session". A folder on an external drive or the Enter Space volume is allowed once when asked, and a folder Ari cannot read is refused with the reason instead of a session that fails on its first file.
+• A real terminal. Code Session terminal tabs now open your actual login shell inside a pseudo-terminal, rendered by a full xterm-256color emulator: prompt, colors, job control, vim, htop, REPLs and other full-screen programs all work.
+• Homebrew and other host tools are found on every Mac. Shell Helper v3 resolves PATH from your real login shell (zsh, bash or fish, .zshrc included), so brew, nvm, cargo and friends work for run_command and the Agent console. Existing helper installs upgrade in place.
+• The model can drive the terminal with terminal_open, terminal_send, terminal_key, terminal_read and terminal_list, for dev servers, REPLs, watchers and anything interactive.
+• Remote terminals. With "Mirror terminals to my other devices" on (off by default), your Mac's terminals appear on your iPhone or iPad over Remote Dispatch, and you can type into them from there.
+• Browser tools grew up: the model can read a page as an accessibility tree with reference ids, find elements, fill forms, hover, press keys, inspect network requests and responses, manage tabs, batch actions and zoom into a region.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

@@ -55,6 +55,16 @@ struct ToolCall: Identifiable, Codable {
             return "List \(parameters["path"] ?? ".")\(recursive ? " (recursive)" : "")"
         case "run_command":
             return "Run: \(parameters["command"] ?? "command")"
+        case "terminal_list":
+            return "List terminals"
+        case "terminal_open":
+            return "Open terminal\(parameters["cwd"].map { " in \($0)" } ?? "")"
+        case "terminal_read":
+            return "Read terminal screen"
+        case "terminal_send":
+            return "Terminal ▸ \(parameters["text"] ?? "")"
+        case "terminal_key":
+            return "Terminal key: \(parameters["key"] ?? "")"
         case "web_search":
             return "Search: \(parameters["query"] ?? "query")"
         case "web_fetch":
@@ -139,11 +149,40 @@ struct ToolCall: Identifiable, Codable {
         case "browser_zoom":
             return "Browser zoom: \(parameters["scale"] ?? "?")"
         case "browser_click":
-            return "Browser click: \(parameters["selector"] ?? "?")"
+            return "Browser click: \(parameters["ref"] ?? parameters["selector"] ?? "?")"
         case "browser_type":
-            let sel = parameters["selector"] ?? "?"
+            let sel = parameters["ref"] ?? parameters["selector"] ?? "?"
             let txt = parameters["text"].map { String($0.prefix(20)) } ?? ""
             return "Browser type into \(sel)\(txt.isEmpty ? "" : " — \"\(txt)\"")"
+        case "browser_read_page":
+            return "Browser read page\(parameters["filter"] == "interactive" ? " (interactive)" : "")"
+        case "browser_find":
+            return "Browser find: \(String((parameters["query"] ?? "?").prefix(40)))"
+        case "browser_hover":
+            return "Browser hover: \(parameters["ref"] ?? parameters["selector"] ?? "?")"
+        case "browser_form_input":
+            let val = parameters["value"].map { String($0.prefix(20)) } ?? ""
+            return "Browser set \(parameters["ref"] ?? parameters["selector"] ?? "?") = \"\(val)\""
+        case "browser_key":
+            return "Browser key: \(String((parameters["keys"] ?? parameters["key"] ?? "?").prefix(30)))"
+        case "browser_scroll_to":
+            return "Browser scroll to: \(parameters["ref"] ?? parameters["selector"] ?? "?")"
+        case "browser_network_log":
+            if let p = parameters["urlPattern"] ?? parameters["url_pattern"] { return "Browser network log: \(p)" }
+            return "Browser network log"
+        case "browser_network_body":
+            return "Browser network body: \(parameters["id"] ?? "?")"
+        case "browser_tabs":
+            let action = parameters["action"] ?? "list"
+            let tab = parameters["tab"].map { " \($0)" } ?? ""
+            return "Browser tabs: \(action)\(tab)"
+        case "browser_batch":
+            let count = (parameters["actions"] ?? parameters["calls"]).flatMap {
+                (try? JSONSerialization.jsonObject(with: $0.data(using: .utf8) ?? Data())) as? [[String: Any]]
+            }?.count ?? 0
+            return "Browser batch\(count > 0 ? " (\(count) steps)" : "")"
+        case "browser_zoom_region":
+            return "Browser zoom region \(parameters["x"] ?? "?"),\(parameters["y"] ?? "?") \(parameters["width"] ?? "?")×\(parameters["height"] ?? "?")"
         case "undo_edit":
             let path = parameters["path"] ?? "last modified file"
             return "Undo: \(path)"
@@ -221,7 +260,10 @@ struct ToolCall: Identifiable, Codable {
          "browser_screenshot", "browser_get_page_text", "browser_console_logs",
          "browser_resize", "browser_zoom", "browser_info", "browser_scroll",
          "browser_wait", "browser_back", "browser_forward",
+         "browser_read_page", "browser_find", "browser_scroll_to", "browser_network_log",
+         "browser_network_body", "browser_tabs", "browser_zoom_region",
          "glob", "todoread", "batch", "skill", "lsp",
+         "terminal_list", "terminal_read",
          "memory_list", "memory_search", "document_read", "image_info"].contains(tool)
     }
 
@@ -263,6 +305,7 @@ extension ToolCallResult {
         case "edit_file": return "pencil"
         case "list_files": return "folder"
         case "run_command": return "terminal"
+        case "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key": return "rectangle.and.text.magnifyingglass"
         case "web_search": return "magnifyingglass"
         case "web_fetch": return "globe"
         case "search_files": return "doc.text.magnifyingglass"
@@ -291,6 +334,17 @@ extension ToolCallResult {
         case "browser_zoom": return "plus.magnifyingglass"
         case "browser_click": return "hand.tap"
         case "browser_type": return "keyboard"
+        case "browser_read_page": return "list.bullet.indent"
+        case "browser_find": return "magnifyingglass"
+        case "browser_hover": return "cursorarrow"
+        case "browser_form_input": return "rectangle.and.pencil.and.ellipsis"
+        case "browser_key": return "command"
+        case "browser_scroll_to": return "scope"
+        case "browser_network_log": return "network"
+        case "browser_network_body": return "doc.plaintext"
+        case "browser_tabs": return "rectangle.on.rectangle"
+        case "browser_batch": return "square.stack.3d.up"
+        case "browser_zoom_region": return "viewfinder"
         case "undo_edit": return "arrow.uturn.backward"
         case "patch": return "arrow.triangle.merge"
         case "multiedit": return "pencil.and.list.clipboard"
@@ -310,7 +364,7 @@ extension ToolCallResult {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -2127,7 +2181,7 @@ enum CodeSessionNativeTools {
                  props: [:], required: []),
             tool("browser_scroll", "Scroll the page: direction up|down|top|bottom, or a CSS selector to scroll into view.",
                  props: [
-                    "direction": prop("string", "up|down|top|bottom or CSS selector", required: true),
+                    "direction": prop("string", "up|down|top|bottom, a CSS selector, or a ref_N to scroll into view", required: true),
                     "amount": prop("string", "Pixel delta for up/down (default 600)")
                  ],
                  required: ["direction"]),
@@ -2140,13 +2194,14 @@ enum CodeSessionNativeTools {
                  required: []),
             tool("browser_back", "Navigate back in the browser history.", props: [:], required: []),
             tool("browser_forward", "Navigate forward in the browser history.", props: [:], required: []),
-            tool("browser_select", "Choose an option in a <select> by value or visible label. Requires approval.",
+            tool("browser_select", "Choose an option in a <select> by value or visible label (target by ref or selector). Requires approval.",
                  props: [
-                    "selector": prop("string", "CSS selector for the <select>", required: true),
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector for the <select> (alternative to ref)"),
                     "value": prop("string", "option value"),
                     "label": prop("string", "visible option text")
                  ],
-                 required: ["selector"]),
+                 required: []),
             tool("browser_eval", "Run JavaScript on the current page. Requires approval.",
                  props: ["js": prop("string", "JavaScript expression or block", required: true)],
                  required: ["js"]),
@@ -2166,16 +2221,83 @@ enum CodeSessionNativeTools {
             tool("browser_zoom", "Set page zoom via CSS zoom.",
                  props: ["scale": prop("string", "Zoom scale 0.25–5.0", required: true)],
                  required: ["scale"]),
-            tool("browser_click", "Click an element by CSS selector. Requires approval.",
-                 props: ["selector": prop("string", "CSS selector", required: true)],
-                 required: ["selector"]),
-            tool("browser_type", "Type into an input/textarea by CSS selector. Requires approval.",
+            tool("browser_click", "Click an element by ref (from browser_read_page/browser_find) or CSS selector. Requires approval.",
                  props: [
-                    "selector": prop("string", "CSS selector", required: true),
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector (alternative to ref)")
+                 ],
+                 required: []),
+            tool("browser_type", "Type into an input/textarea/contenteditable by ref or CSS selector (keystroke-style events). Requires approval.",
+                 props: [
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector (alternative to ref)"),
                     "text": prop("string", "Text to type", required: true),
                     "submit": prop("string", "\"true\" to submit form after typing")
                  ],
-                 required: ["selector", "text"]),
+                 required: ["text"]),
+            tool("browser_read_page", "YAML-style accessibility tree of the page; interactive elements get stable [ref_N] ids usable with click/type/select/form_input/hover/scroll_to.",
+                 props: [
+                    "filter": prop("string", "all (default) | interactive"),
+                    "max_chars": prop("string", "Output cap (default 50000)")
+                 ],
+                 required: []),
+            tool("browser_find", "Case-insensitive search over the accessibility tree; returns up to 20 elements with refs.",
+                 props: ["query": prop("string", "Substring to look for in role/name/text/href", required: true)],
+                 required: ["query"]),
+            tool("browser_hover", "Hover an element by ref or selector (pointer/mouse over+enter+move).",
+                 props: [
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector (alternative to ref)")
+                 ],
+                 required: []),
+            tool("browser_form_input", "Set a form control's value by ref or selector (input/textarea/select/checkbox/radio/contenteditable), firing input+change. Requires approval.",
+                 props: [
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector (alternative to ref)"),
+                    "value": prop("string", "Value to set; \"true\"/\"false\" for checkboxes; option value or label for selects", required: true)
+                 ],
+                 required: ["value"]),
+            tool("browser_key", "Press keys/chords on the focused element: Enter, Tab, Escape, ArrowDown, cmd+a, shift+Tab, ... (space-separated sequence). Requires approval.",
+                 props: [
+                    "keys": prop("string", "Space-separated keys or chords", required: true),
+                    "repeat": prop("string", "Repeat the sequence N times (1–100)")
+                 ],
+                 required: ["keys"]),
+            tool("browser_scroll_to", "Scroll an element into view by ref or selector.",
+                 props: [
+                    "ref": prop("string", "ref_N from browser_read_page / browser_find"),
+                    "selector": prop("string", "CSS selector (alternative to ref)")
+                 ],
+                 required: []),
+            tool("browser_network_log", "List recent network requests (fetch/XHR + document loads): id, status, method, type, size, time, URL.",
+                 props: [
+                    "urlPattern": prop("string", "Substring filter on URL"),
+                    "limit": prop("string", "Max entries (default 50, max 200)"),
+                    "clear": prop("string", "\"true\" to clear after listing")
+                 ],
+                 required: []),
+            tool("browser_network_body", "Return the captured response body for a browser_network_log entry id (text/JSON only, 64 KB cap).",
+                 props: ["id": prop("string", "Entry id from browser_network_log", required: true)],
+                 required: ["id"]),
+            tool("browser_tabs", "List/create/select/close browser tabs; create and select make that tab the target of other browser_* tools.",
+                 props: [
+                    "action": prop("string", "list | create | select | close", required: true),
+                    "tab": prop("string", "1-based index or tab id (select/close)"),
+                    "url": prop("string", "URL to open in the new tab (create)")
+                 ],
+                 required: ["action"]),
+            tool("browser_batch", "Run several browser_* actions sequentially in one call, stopping at the first failure. Auto-safe only if every step is.",
+                 props: ["actions": prop("string", "JSON array of {\"tool\": \"browser_*\", ...params} objects (max 25)", required: true)],
+                 required: ["actions"]),
+            tool("browser_zoom_region", "Screenshot a rectangle of the viewport (CSS px), upscaled, to inspect small UI.",
+                 props: [
+                    "x": prop("string", "Left edge (CSS px)", required: true),
+                    "y": prop("string", "Top edge (CSS px)", required: true),
+                    "width": prop("string", "Width (CSS px)", required: true),
+                    "height": prop("string", "Height (CSS px)", required: true),
+                    "scale": prop("string", "Magnification 1–4 (default 2)")
+                 ],
+                 required: ["x", "y", "width", "height"]),
             tool("undo_edit", "Revert the last edit/write for a file (session stack).",
                  props: ["path": prop("string", "File to undo; omit for most recent")],
                  required: []),
@@ -2276,6 +2398,31 @@ enum CodeSessionNativeTools {
             tool("reveal_in_finder", "Reveal a workspace file in Finder (macOS).",
                  props: ["path": prop("string", "Workspace path", required: true)],
                  required: ["path"]),
+            tool("terminal_list", "List interactive terminal sessions (id, title, cwd, alive, size). macOS.",
+                 props: [:], required: []),
+            tool("terminal_open", "Open a new interactive terminal tab (the user's login shell in a real PTY). Returns its id. Use for long-running or interactive programs (dev servers, REPLs, TUIs, watch tasks) — run_command is for one-shot commands.",
+                 props: ["cwd": prop("string", "Workspace-relative directory to start in (default: workspace root)")],
+                 required: []),
+            tool("terminal_read", "Read the current terminal screen (and recent scrollback) as plain text.",
+                 props: [
+                    "id": prop("string", "Terminal id from terminal_open/terminal_list (default: most recent)"),
+                    "lines": prop("integer", "Max lines from the bottom (default 60)")
+                 ],
+                 required: []),
+            tool("terminal_send", "Type text into a terminal, followed by Enter unless enter=false. Returns the screen after a short wait. Opens a terminal if none exists.",
+                 props: [
+                    "id": prop("string", "Terminal id (default: most recent)"),
+                    "text": prop("string", "Text to type", required: true),
+                    "enter": prop("string", "\"false\" to type without pressing Enter"),
+                    "wait": prop("string", "Seconds to wait before reading the screen (default 1, max 30)")
+                 ],
+                 required: ["text"]),
+            tool("terminal_key", "Press a special key in a terminal: enter, tab, escape, backspace, up, down, left, right, home, end, pageup, pagedown, f1-f12, ctrl-c, ctrl-d, ctrl-z, ctrl-l, …",
+                 props: [
+                    "id": prop("string", "Terminal id (default: most recent)"),
+                    "key": prop("string", "Key name", required: true)
+                 ],
+                 required: ["key"]),
             tool("question", "Ask the user one or more questions and wait for answers.",
                  props: [
                     "questions": prop("string", "JSON array of {text, options?}", required: true)
@@ -2355,7 +2502,8 @@ enum CodeSessionNativeTools {
         // Strip macOS-only tools that may have been included in the shared catalog
         // so native function-calling models never see shell/LSP/Finder APIs on iPhone.
         let iosExcluded: Set<String> = [
-            "run_command", "lsp", "app_open", "reveal_in_finder"
+            "run_command", "lsp", "app_open", "reveal_in_finder",
+            "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key"
         ]
         tools.removeAll { def in
             let name = (def["function"] as? [String: Any])?["name"] as? String
@@ -2795,6 +2943,35 @@ enum ToolSafetyVerifier {
             return classifyShell(call.parameters["command"] ?? "", context: context, full: false)
         }
 
+        // Interactive terminal: reading/opening is visible and harmless; typing a
+        // line is a shell command and is classified exactly like run_command.
+        if tool == "terminal_list" || tool == "terminal_read" {
+            return .safe(reason: "Read-only terminal inspection")
+        }
+        if tool == "terminal_open" {
+            if let cwd = call.parameters["cwd"], !cwd.isEmpty, !context.isPathConfined(cwd) {
+                return .needsApproval(reason: "Terminal cwd outside workspace")
+            }
+            return .safe(reason: "Opens a terminal tab in the workspace")
+        }
+        if tool == "terminal_send" {
+            let text = call.parameters["text"] ?? ""
+            if (call.parameters["enter"] ?? "true").lowercased() == "false" {
+                return .needsApproval(reason: "Typing into an interactive program")
+            }
+            return classifyShell(text, context: context, full: false)
+        }
+        if tool == "terminal_key" {
+            let key = (call.parameters["key"] ?? "").lowercased()
+            let navigation: Set<String> = ["enter", "return", "tab", "escape", "esc", "backspace", "delete", "space",
+                                           "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+                                           "ctrl-c", "ctrl-l", "ctrl-z", "ctrl-d", "eof"]
+            if navigation.contains(key) {
+                return .safe(reason: "Navigation/interrupt key")
+            }
+            return .needsApproval(reason: "Key may trigger an action in the foreground program")
+        }
+
         // Git
         if tool.hasPrefix("git_") {
             return classifyGit(call, full: false)
@@ -2921,11 +3098,39 @@ enum ToolSafetyVerifier {
         switch call.tool {
         case "browser_screenshot", "browser_get_page_text", "browser_console_logs",
              "browser_resize", "browser_zoom", "browser_info", "browser_scroll",
-             "browser_wait", "browser_back", "browser_forward":
+             "browser_wait", "browser_back", "browser_forward",
+             "browser_read_page", "browser_find", "browser_scroll_to", "browser_hover",
+             "browser_network_log", "browser_network_body", "browser_zoom_region":
             return .safe(reason: "Read-only / navigation browser tool")
         case "browser_open":
             return classifyBrowserOpen(call.parameters["url"] ?? "", openWeb: context.openWebBrowsingEnabled)
-        case "browser_eval", "browser_click", "browser_type", "browser_select":
+        case "browser_tabs":
+            // Listing/switching/closing tabs changes nothing on a page; opening a
+            // URL in a new tab follows the same policy as browser_open.
+            let action = (call.parameters["action"] ?? "list").lowercased()
+            if ["create", "new", "open"].contains(action), let url = call.parameters["url"], !url.isEmpty {
+                return classifyBrowserOpen(url, openWeb: context.openWebBrowsingEnabled)
+            }
+            return .safe(reason: "Browser tab management")
+        case "browser_batch":
+            // A batch is only as safe as its least-safe step.
+            guard let json = call.parameters["actions"] ?? call.parameters["calls"],
+                  let steps = CodeSessionManager.parseBrowserBatch(json) else {
+                return .needsApproval(reason: "browser_batch actions could not be parsed")
+            }
+            if steps.isEmpty { return .safe(reason: "Empty browser batch") }
+            for step in steps {
+                if step.tool == "browser_batch" { return .needsApproval(reason: "Nested browser_batch") }
+                guard step.tool.hasPrefix("browser_") else {
+                    return .needsApproval(reason: "browser_batch step '\(step.tool)' is not a browser tool")
+                }
+                if case .needsApproval(let why) = classifyBrowser(step, context: context) {
+                    return .needsApproval(reason: "Batch step \(step.tool): \(why)")
+                }
+            }
+            return .safe(reason: "All \(steps.count) browser_batch steps are auto-safe")
+        case "browser_eval", "browser_click", "browser_type", "browser_select",
+             "browser_form_input", "browser_key":
             // Mutating browser actions always need a human look — especially on
             // open-web pages where the AI could submit forms or run scripts.
             return .needsApproval(reason: "Browser mutation / script can change page state")

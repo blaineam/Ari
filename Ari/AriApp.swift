@@ -542,6 +542,11 @@ struct AriApp: App {
                 AssistantStreamSync.shared.applyRemote(payloadData)
             }
         }
+        signalService.onTerminalSnapshotSignal = { payloadData in
+            Task { @MainActor in
+                RemoteTerminalDirectory.shared.applyRemote(type: TerminalMirrorSettings.snapshotType, payload: payloadData)
+            }
+        }
         signalService.onConversationSyncSignal = { contextID in
             var userInfo: [String: Any] = [:]
             if let ctx = contextID { userInfo["contextID"] = ctx }
@@ -560,6 +565,11 @@ struct AriApp: App {
         PassphraseManager.shared.migrateToSyncedKeychain()
 
         LANPeerTransport.shared.start()
+
+        #if os(macOS)
+        // Terminal mirroring to other devices. Idle until the user turns it on.
+        TerminalMirrorPublisher.shared.start()
+        #endif
 
         // Setup after callbacks are wired so no signals are missed
         await signalService.setup()

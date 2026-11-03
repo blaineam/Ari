@@ -99,6 +99,8 @@ fileprivate enum AriBG {
 
 struct CodeSessionView: View {
     @ObservedObject var sessionManager = CodeSessionManager.shared
+    @AppStorage(TerminalMirrorSettings.enabledKey) private var terminalMirrorEnabled = false
+    @AppStorage(TerminalMirrorSettings.remoteResizeKey) private var terminalMirrorRemoteResize = false
     @ObservedObject var chatModel = ChatModel.shared
     @ObservedObject private var numericSettings = CodeSessionNumericSettings.shared
     @Environment(\.dismiss) var dismiss
@@ -348,7 +350,7 @@ struct CodeSessionView: View {
                 HStack(spacing: 12) {
                     Label(
                         sessionManager.isShellHelperInstalled
-                            ? "Helper: ready (v2)"
+                            ? "Helper: ready (v3 · PTY terminal)"
                             : (ShellExecutor.helperNeedsUpgrade ? "Helper: outdated — update required" : "Helper: not installed"),
                         systemImage: sessionManager.isShellHelperInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                     )
@@ -397,8 +399,8 @@ struct CodeSessionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 setupStep(1, "Click the button below — a macOS folder picker opens.")
                 setupStep(2, "Do not browse away. Leave the pre-selected folder selected (it should end with Application Scripts/…Ari).")
-                setupStep(3, "Click Open (or Grant Access). Ari writes exec.sh into that folder.")
-                setupStep(4, "Status above should show Helper: ready. Then try Terminal: echo hello.")
+                setupStep(3, "Click Open (or Grant Access). Ari writes exec.sh and term.sh into that folder.")
+                setupStep(4, "Status above should show Helper: ready. Then press ▶ in the Terminal panel for a real shell, or type: which brew")
             }
 
             Text("Exact folder (macOS will open here):")
@@ -431,7 +433,7 @@ struct CodeSessionView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
 
-            Text("Why: App Sandbox blocks most shells. The helper is a tiny script Apple allows via Application Scripts so git/swift/npm work on your Mac.")
+            Text("Why: App Sandbox hides Homebrew and blocks most shells. The helper is a pair of tiny scripts Apple allows via Application Scripts: exec.sh runs one-shot commands with your login shell’s PATH, term.sh hosts a real PTY terminal.")
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -774,6 +776,17 @@ struct CodeSessionView: View {
                     .foregroundColor(.secondary)
 
                 Divider()
+
+                #if os(macOS)
+                Toggle("Mirror terminals to my other devices", isOn: $terminalMirrorEnabled)
+                Toggle("Let remote viewers resize (grow to the larger view)", isOn: $terminalMirrorRemoteResize)
+                    .disabled(!terminalMirrorEnabled)
+                Text("Streams this Mac's interactive terminal tabs to your iPhone/iPad over Remote Dispatch (LAN first, iCloud when away) and accepts keystrokes back. Everything on those screens is sent; off by default. Without the resize option, remote viewers follow this Mac's terminal size.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Divider()
+                #endif
 
                 // Max agentic iterations
                 HStack {

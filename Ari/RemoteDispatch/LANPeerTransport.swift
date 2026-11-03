@@ -324,6 +324,12 @@ final class LANPeerTransport {
                     object: nil,
                     userInfo: userInfo.isEmpty ? nil : userInfo
                 )
+            case TerminalMirrorSettings.outputType, TerminalMirrorSettings.snapshotType:
+                RemoteTerminalDirectory.shared.applyRemote(type: type, payload: payload)
+            case TerminalMirrorSettings.inputType, TerminalMirrorSettings.resizeType, TerminalMirrorSettings.resyncType:
+                #if os(macOS)
+                TerminalMirrorPublisher.shared.handleIncoming(type: type, payload: payload)
+                #endif
             default:
                 break
             }

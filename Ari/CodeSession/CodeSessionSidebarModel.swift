@@ -127,15 +127,33 @@ final class BrowserTabStore: ObservableObject {
             }
             return
         }
+        let closingManager = tabs[idx].manager
         tabs.remove(at: idx)
         if selectedID == id {
             selectedID = tabs[min(idx, tabs.count - 1)].id
+        }
+        // The agent's browser_* tools must never point at a torn-down tab.
+        if SandboxedBrowserManager.agentTarget === closingManager {
+            SandboxedBrowserManager.agentTarget = selected?.manager ?? .shared
         }
         objectWillChange.send()
     }
 
     func select(_ id: UUID) {
         selectedID = id
+    }
+
+    /// Short stable id shown to the agent (`tab_` + first 8 hex chars of the UUID).
+    func shortID(_ tab: BrowserTabItem) -> String {
+        "tab_" + String(tab.id.uuidString.prefix(8)).lowercased()
+    }
+
+    /// Resolve a 1-based index, a `tab_xxxxxxxx` short id, or a UUID prefix.
+    func tab(matching key: String?) -> BrowserTabItem? {
+        guard let k = key?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !k.isEmpty else { return nil }
+        if let n = Int(k), n >= 1, n <= tabs.count { return tabs[n - 1] }
+        let bare = k.hasPrefix("tab_") ? String(k.dropFirst(4)) : k
+        return tabs.first { $0.id.uuidString.lowercased().hasPrefix(bare) }
     }
 }
 
@@ -146,12 +164,17 @@ final class TerminalSessionItem: ObservableObject, Identifiable {
     let id: UUID
     let console: TerminalConsole
     let shell: InteractiveShellSession
+    /// Real PTY terminal (user's login shell in a pseudo-terminal). Non-primary tabs only.
+    let pty: PTYShellSession
     @Published var title: String
+    /// True for the "Agent" tab — the log console where `run_command` streams.
+    let isPrimary: Bool
 
     /// Agent/default session uses shared console.
     init(primary: Bool, title: String? = nil) {
         // Must be hex-only (UUID format); "T" is invalid and crashes at launch.
         self.id = primary ? UUID(uuidString: "00000000-0000-0000-0000-00000000A001")! : UUID()
+        self.isPrimary = primary
         if primary {
             self.console = .shared
             self.shell = .shared
@@ -163,16 +186,14 @@ final class TerminalSessionItem: ObservableObject, Identifiable {
             self.console = c
             self.shell = s
         }
-        self.title = title ?? (primary ? "Main" : "Shell \(String(id.uuidString.prefix(4)))")
+        self.pty = PTYShellSession(id: id)
+        self.title = title ?? (primary ? "Agent" : "Terminal \(String(id.uuidString.prefix(4)))")
     }
 
-    deinit {
-        // Shell stop must be on main; schedule if needed
-        let s = shell
-        Task { @MainActor in
-            if !s.isAlive { return }
-            // Only stop non-shared shells
-        }
+    /// Title for the tab strip: the shell-reported title when it has one.
+    var displayTitle: String {
+        if !isPrimary, !pty.title.isEmpty { return String(pty.title.prefix(24)) }
+        return title
     }
 }
 
@@ -213,6 +234,7 @@ final class TerminalSessionStore: ObservableObject {
             return
         }
         sessions[idx].shell.stop()
+        sessions[idx].pty.stop()
         sessions.remove(at: idx)
         if selectedID == id {
             selectedID = sessions[min(idx, sessions.count - 1)].id

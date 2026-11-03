@@ -296,6 +296,51 @@ live token counts beside a message that stayed frozen until the run finished.
 Local-only messages (typed on this device while a dispatch was in flight) and
 device-local sticky dispatch fields survive a remote snapshot.
 
+## Terminal mirroring
+
+The Mac's interactive terminal tabs (`PTYShellSession`, SwiftTerm) can be
+watched and driven from an iPhone or iPad. Off by default: Code Session
+settings → "Mirror terminals to my other devices".
+
+**Output, executor → viewer.** `TerminalMirrorPublisher` (macOS) taps every
+non-primary terminal in `TerminalSessionStore` through
+`PTYShellSession.onMirrorOutput`. Chunks are coalesced for ~40 ms and sent to
+LAN peers as `terminalOutput` frames carrying `firstSeq…seq` (the range of
+`outputSequence` values folded in), raw bytes, and metadata (cols/rows, title,
+cwd, isAlive, conversation). Every 3 s, when something changed, a
+`terminalSnapshot` (last 48 KB of `replayBuffer` + metadata, as of `seq`) is
+written to `ConversationSync/TerminalSync_<terminalID>.json` in the iCloud
+container and pushed as a CloudKit signal of the same name, so a device off
+the LAN still sees the screen. The file is deleted when the tab closes or the
+toggle is turned off.
+
+**Input, viewer → executor.** `terminalInput` (bytes or a key name
+`sendKey` understands), `terminalResize` and `terminalResync` go over the LAN
+when a peer is connected; otherwise `TerminalMirrorInputSender` wraps the same
+JSON in a `QueuedPrompt.codeSessionControl` with the matching action, which
+rides the existing queue + "queue" CloudKit push and passes
+`isAuthorizedForControl` on the Mac before `TerminalMirrorPublisher
+.handleIncoming` routes it to `write` / `sendKey` / `resizeFromRemote`.
+Remote resize is ignored unless "Let remote viewers resize" is on, in which
+case the PTY grows to the larger of the local and remote views.
+
+**Viewer side (both platforms).** `RemoteTerminalDirectory` owns one
+`RemoteTerminalSession` per terminal id. The session conforms to
+`TerminalByteStream`, so the shared `TerminalEmulatorView` renders it. Chunks
+apply strictly in order; an early chunk is parked, and a gap that does not
+close in 0.6 s asks the executor for a snapshot. A snapshot is applied as a
+full reset (`ESC c`) followed by the replay tail, which puts the emulator on
+the same screen as the Mac. Directory monitoring (file poll every 3 s plus an
+`NSMetadataQuery` watcher) starts with the code-session monitor on the sticky
+remote conversation. The iOS UI is `RemoteTerminalsSheet` →
+`RemoteTerminalScreen` (terminal icon in the remote session bar) with a key
+bar: esc, tab, ctrl, ⌃C/⌃D/⌃Z, arrows, home/end, page keys.
+
+**Security.** Nothing is published with the toggle off. The shell's
+environment is scrubbed of secret-looking variables before it starts; what is
+mirrored is whatever is on the screen, so the setting says so. LAN frames are
+TLS-PSK; the iCloud fallback is gated like every other code-session control.
+
 ## Priority — when this device runs dispatched work
 
 `RemoteDispatch/DispatchGate.swift` decides *when* the executor takes work:
@@ -375,6 +420,9 @@ currently online (`isAuthorizedForControl`).
 | `RemoteDispatch/AriHelpersRegistry.swift` | Device discovery + heartbeats |
 | `RemoteDispatch/UbiquitousDirectoryWatcher.swift` | NSMetadataQuery wrapper |
 | `RemoteDispatch/RemoteCodeSessionState.swift` | Code session mirroring |
+| `RemoteDispatch/TerminalMirrorSync.swift` | Terminal mirror payloads + viewer-side `RemoteTerminalSession` / directory |
+| `RemoteDispatch/TerminalMirrorPublisher.swift` | macOS: streams PTY output, snapshots to iCloud, applies remote input |
+| `RemoteDispatch/RemoteTerminalView.swift` | iOS terminal list + full-screen emulator with key bar |
 | `ChatUI/ChatView.swift` | `executeRemotePrompt`, sync file read/write, UI |
 
 ## Tests

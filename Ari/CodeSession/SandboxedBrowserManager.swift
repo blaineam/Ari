@@ -26,6 +26,12 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// Primary instance used by agent browser_* tools and default UI.
     static let shared = SandboxedBrowserManager(isPrimary: true)
 
+    /// The tab the agent's browser_* tools currently drive. Defaults to the
+    /// primary tab; `browser_tabs select/create` repoints it so the agent can
+    /// keep a dev server and a docs page open at once. Reset to `shared` by
+    /// BrowserTabStore when the targeted tab is closed.
+    static var agentTarget: SandboxedBrowserManager = shared
+
     /// The WKWebView for this browser tab. Hosted by SandboxedBrowserView.
     let webView: WKWebView
     /// Whether this is the agent-facing primary instance.
@@ -64,6 +70,33 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         let text: String
         let timestamp: Date
     }
+
+    /// One captured network exchange — from the injected fetch/XHR wrapper or
+    /// from a WKNavigation response (documents, frames). Bodies are only kept
+    /// for textual content types and capped at `networkBodyCap` bytes.
+    struct NetworkEntry: Identifiable {
+        let id: String
+        let type: String        // fetch | xhr | document | frame
+        let method: String
+        let url: String
+        let status: Int
+        let contentType: String
+        let size: Int           // bytes/chars, -1 when unknown
+        let durationMs: Int
+        let error: String?
+        var body: String?
+        let bodyTruncated: Bool
+        let timestamp: Date
+    }
+
+    /// Recent network exchanges for browser_network_log / browser_network_body.
+    @Published private(set) var networkLog: [NetworkEntry] = []
+    nonisolated static let networkLogCap = 300
+    nonisolated static let networkBodyCap = 65_536
+    private var navigationResponseSeq = 0
+
+    /// Clear the captured network buffer.
+    func clearNetworkLog() { networkLog.removeAll() }
 
     private static let openWebBrowsingKey = "ari.browser.openWebBrowsingEnabled"
 
@@ -176,10 +209,98 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             """
             userContent.addUserScript(WKUserScript(source: retarget, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        // Network capture: wrap fetch + XMLHttpRequest so browser_network_log
+        // can list what the page requested (documents/frames are recorded
+        // from WKNavigation responses in the navigation delegate).
+        let networkHandler = isPrimary ? "ariNetwork" : "ariNetwork_\(ObjectIdentifier(self).hashValue)"
+        userContent.add(self, name: networkHandler)
+        userContent.addUserScript(WKUserScript(source: Self.networkCaptureScript(handler: networkHandler),
+                                               injectionTime: .atDocumentStart,
+                                               forMainFrameOnly: false))
         webView.navigationDelegate = self
         webView.uiDelegate = self
         // Show a friendly placeholder until the user navigates.
         loadPlaceholder()
+    }
+
+    /// JS that records fetch/XHR exchanges and posts them to `handler`.
+    nonisolated private static func networkCaptureScript(handler: String) -> String {
+        #"""
+        (function() {
+          if (window.__ariNetInstalled) return;
+          window.__ariNetInstalled = true;
+          var H = '\#(handler)';
+          var seq = 0;
+          var CAP = \#(networkBodyCap);
+          function post(m) { try { window.webkit.messageHandlers[H].postMessage(m); } catch (_) {} }
+          function abs(u) { try { return new URL(String(u), location.href).href; } catch (_) { return String(u); } }
+          function textual(ct) {
+            ct = (ct || '').toLowerCase();
+            return ct.indexOf('text/') === 0 || ct.indexOf('json') >= 0 || ct.indexOf('xml') >= 0 ||
+                   ct.indexOf('javascript') >= 0 || ct.indexOf('x-www-form-urlencoded') >= 0;
+          }
+          function nextId() { return 'n' + (++seq) + '_' + Date.now().toString(36); }
+          var origFetch = window.fetch;
+          if (typeof origFetch === 'function') {
+            window.fetch = function(input, init) {
+              var id = nextId();
+              var url = abs((typeof input === 'string') ? input : (input && input.url) || input);
+              var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+              var t0 = Date.now();
+              return origFetch.apply(this, arguments).then(function(res) {
+                var ct = '', cl = null;
+                try { ct = res.headers.get('content-type') || ''; cl = res.headers.get('content-length'); } catch (_) {}
+                var entry = { id: id, type: 'fetch', method: method, url: res.url || url, status: res.status,
+                              contentType: ct, size: cl ? parseInt(cl, 10) : -1, ms: Date.now() - t0 };
+                if (textual(ct)) {
+                  try {
+                    res.clone().text().then(function(b) {
+                      if (entry.size < 0) entry.size = b.length;
+                      entry.body = b.slice(0, CAP);
+                      entry.bodyTruncated = b.length > CAP;
+                      post(entry);
+                    }, function() { post(entry); });
+                  } catch (_) { post(entry); }
+                } else {
+                  post(entry);
+                }
+                return res;
+              }, function(err) {
+                post({ id: id, type: 'fetch', method: method, url: url, status: 0, error: String(err), ms: Date.now() - t0 });
+                throw err;
+              });
+            };
+          }
+          var XP = XMLHttpRequest.prototype;
+          var origOpen = XP.open, origSend = XP.send;
+          XP.open = function(m, u) { this.__ariM = m; this.__ariU = u; return origOpen.apply(this, arguments); };
+          XP.send = function() {
+            var x = this, id = nextId(), t0 = Date.now();
+            x.addEventListener('loadend', function() {
+              var ct = '';
+              try { ct = x.getResponseHeader('content-type') || ''; } catch (_) {}
+              var entry = { id: id, type: 'xhr', method: String(x.__ariM || 'GET').toUpperCase(),
+                            url: abs(x.__ariU || ''), status: x.status, contentType: ct, size: -1, ms: Date.now() - t0 };
+              try {
+                if ((x.responseType === '' || x.responseType === 'text') && typeof x.responseText === 'string') {
+                  entry.size = x.responseText.length;
+                  entry.body = x.responseText.slice(0, CAP);
+                  entry.bodyTruncated = x.responseText.length > CAP;
+                }
+              } catch (_) {}
+              post(entry);
+            });
+            return origSend.apply(this, arguments);
+          };
+        })();
+        """#
+    }
+
+    fileprivate func recordNetwork(_ entry: NetworkEntry) {
+        networkLog.append(entry)
+        if networkLog.count > Self.networkLogCap {
+            networkLog.removeFirst(networkLog.count - Self.networkLogCap)
+        }
     }
 
     // MARK: - Public navigation API
@@ -519,15 +640,22 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// a few seconds is retried without waiting for screen updates — a stale
     /// frame beats a wedged tool call.
     func screenshotPNGBase64() async -> String? {
-        ensureHosted()
-        if let shot = await snapshot(afterScreenUpdates: true, timeout: 4) { return shot }
-        return await snapshot(afterScreenUpdates: false, timeout: 4)
+        await screenshotPNGBase64(rect: nil, scale: 1)
     }
 
-    private func snapshot(afterScreenUpdates: Bool, timeout: TimeInterval) async -> String? {
+    /// Snapshot a sub-rectangle of the viewport (CSS px, origin top-left),
+    /// optionally upscaled so small UI can be inspected. `rect` nil = whole view.
+    func screenshotPNGBase64(rect: CGRect?, scale: Double) async -> String? {
+        ensureHosted()
+        if let shot = await snapshot(afterScreenUpdates: true, timeout: 4, rect: rect, scale: scale) { return shot }
+        return await snapshot(afterScreenUpdates: false, timeout: 4, rect: rect, scale: scale)
+    }
+
+    private func snapshot(afterScreenUpdates: Bool, timeout: TimeInterval,
+                          rect: CGRect? = nil, scale: Double = 1) async -> String? {
         await withTaskGroup(of: String?.self) { group in
             group.addTask { @MainActor in
-                await self.rawSnapshot(afterScreenUpdates: afterScreenUpdates)
+                await self.rawSnapshot(afterScreenUpdates: afterScreenUpdates, rect: rect, scale: scale)
             }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -539,10 +667,21 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         }
     }
 
-    private func rawSnapshot(afterScreenUpdates: Bool) async -> String? {
+    private func rawSnapshot(afterScreenUpdates: Bool, rect: CGRect? = nil, scale: Double = 1) async -> String? {
         await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
             let config = WKSnapshotConfiguration()
             config.afterScreenUpdates = afterScreenUpdates
+            if let rect, rect.width > 0, rect.height > 0 {
+                // Clamp to the visible bounds so a bad rectangle can't yield an empty image.
+                let bounds = webView.bounds
+                let clamped = rect.intersection(bounds)
+                if clamped.isNull || clamped.width < 1 || clamped.height < 1 {
+                    continuation.resume(returning: nil); return
+                }
+                config.rect = clamped
+                let s = max(0.5, min(scale, 4))
+                config.snapshotWidth = NSNumber(value: Double(clamped.width) * s)
+            }
             webView.takeSnapshot(with: config) { image, _ in
                 guard let image = image else { continuation.resume(returning: nil); return }
                 #if os(macOS)
@@ -660,18 +799,280 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         case "down":
             return await eval("window.scrollBy({top:\(px),behavior:'instant'}); 'scrolled:down:\(Int(px))'")
         default:
-            // Treat as CSS selector
-            let safeSel = jsEscape(direction)
-            let js = """
-            (() => {
-                const el = document.querySelector(\(safeSel));
-                if (!el) return 'NOT_FOUND';
-                el.scrollIntoView({block:'center', behavior:'instant'});
-                return 'scrolled:selector';
-            })();
-            """
-            return await eval(js)
+            // Treat as CSS selector (or a ref_N from browser_read_page)
+            return await scrollTo(direction.hasPrefix("ref_") ? .ref(direction) : .selector(direction))
         }
+    }
+
+    /// Scroll an element (by selector or ref) into the middle of the viewport.
+    func scrollTo(_ target: ElementTarget) async -> String {
+        let js = """
+        (() => {
+            const el = \(lookupJS(target));
+            if (!el) return 'NOT_FOUND';
+            el.scrollIntoView({block:'center', behavior:'instant'});
+            const r = el.getBoundingClientRect();
+            return 'SCROLLED:' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height);
+        })();
+        """
+        return await eval(js)
+    }
+
+    // MARK: - Element targets (CSS selector or ref_N)
+
+    /// How agent tools address an element: a CSS selector, or a `ref_N` id that
+    /// browser_read_page / browser_find stamped onto the element as
+    /// `data-ari-ref` (stable until the page is replaced).
+    enum ElementTarget {
+        case selector(String)
+        case ref(String)
+
+        var label: String {
+            switch self {
+            case .selector(let s): return s
+            case .ref(let r): return r
+            }
+        }
+
+        /// Build from tool parameters; `ref` wins when both are present.
+        static func from(selector: String?, ref: String?) -> ElementTarget? {
+            if let r = ref?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty { return .ref(r) }
+            if let s = selector?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                return s.range(of: #"^ref_\d+$"#, options: .regularExpression) != nil ? .ref(s) : .selector(s)
+            }
+            return nil
+        }
+    }
+
+    /// JS expression that evaluates to the targeted element (or null).
+    private func lookupJS(_ target: ElementTarget) -> String {
+        switch target {
+        case .selector(let s):
+            return "document.querySelector(\(jsEscape(s)))"
+        case .ref(let r):
+            let clean = r.filter { $0.isLetter || $0.isNumber || $0 == "_" }
+            return "document.querySelector('[data-ari-ref=\"\(clean)\"]')"
+        }
+    }
+
+    // MARK: - Accessibility tree (browser_read_page / browser_find)
+
+    /// Installs `window.__ariA11y` once per page: a DOM walker that emits a
+    /// YAML-ish accessibility tree and stamps interactive elements with a
+    /// `data-ari-ref="ref_N"` attribute so later click/type/hover calls can
+    /// address them without a selector.
+    nonisolated private static let a11yHelperJS: String = #"""
+    (function() {
+      if (window.__ariA11y) return;
+      var INTER_ROLES = {button:1,link:1,checkbox:1,radio:1,tab:1,menuitem:1,menuitemcheckbox:1,menuitemradio:1,
+                         option:1,switch:1,textbox:1,combobox:1,slider:1,spinbutton:1,searchbox:1,listbox:1,treeitem:1};
+      var TAG_ROLE = {NAV:'navigation',MAIN:'main',HEADER:'banner',FOOTER:'contentinfo',ASIDE:'complementary',
+                      FORM:'form',SECTION:'region',ARTICLE:'article',TABLE:'table',UL:'list',OL:'list',LI:'listitem',
+                      IMG:'img',DIALOG:'dialog',FIELDSET:'group',TR:'row',TD:'cell',TH:'columnheader',P:'paragraph',
+                      BLOCKQUOTE:'blockquote',CODE:'code',PRE:'pre',LABEL:'label',H1:'heading',H2:'heading',H3:'heading',
+                      H4:'heading',H5:'heading',H6:'heading',VIDEO:'video',AUDIO:'audio',CANVAS:'canvas',svg:'img',
+                      IFRAME:'iframe',DETAILS:'group',LEGEND:'label',CAPTION:'caption',HR:'separator'};
+      var SKIP = {SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,HEAD:1,META:1,LINK:1,TITLE:1,BR:1};
+      function q(s) { return JSON.stringify(String(s)); }
+      function squash(t, max) {
+        t = String(t || '').replace(/\s+/g, ' ').trim();
+        if (t.length > max) t = t.slice(0, max - 1) + '…';
+        return t;
+      }
+      function visible(el) {
+        if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+        var cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        if (el.tagName !== 'OPTION' && el.getClientRects().length === 0) return false;
+        return true;
+      }
+      function inputRole(el) {
+        var t = (el.getAttribute('type') || 'text').toLowerCase();
+        if (t === 'checkbox') return 'checkbox';
+        if (t === 'radio') return 'radio';
+        if (t === 'submit' || t === 'button' || t === 'reset' || t === 'image' || t === 'file' || t === 'color') return 'button';
+        if (t === 'range') return 'slider';
+        if (t === 'number') return 'spinbutton';
+        if (t === 'search') return 'searchbox';
+        if (t === 'hidden') return null;
+        return 'textbox';
+      }
+      function role(el) {
+        var r = el.getAttribute('role');
+        if (r) return r.split(/\s+/)[0];
+        var tag = el.tagName;
+        if (tag === 'A') return el.hasAttribute('href') ? 'link' : null;
+        if (tag === 'INPUT') return inputRole(el);
+        if (tag === 'SELECT') return el.multiple ? 'listbox' : 'combobox';
+        if (tag === 'TEXTAREA') return 'textbox';
+        if (tag === 'BUTTON' || tag === 'SUMMARY') return 'button';
+        if (tag === 'OPTION') return 'option';
+        if (el.isContentEditable && el.getAttribute('contenteditable') != null) return 'textbox';
+        return TAG_ROLE[tag] || null;
+      }
+      function interactive(el, r) {
+        var tag = el.tagName;
+        if (tag === 'OPTION') return false;
+        if (tag === 'A') return el.hasAttribute('href');
+        if (tag === 'INPUT') return (el.getAttribute('type') || '').toLowerCase() !== 'hidden';
+        if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY') return true;
+        if (r && INTER_ROLES[r]) return true;
+        if (el.isContentEditable && el.getAttribute('contenteditable') != null) return true;
+        if (el.hasAttribute('onclick')) return true;
+        var ti = el.getAttribute('tabindex');
+        if (ti != null && parseInt(ti, 10) >= 0) return true;
+        return false;
+      }
+      function directText(el) {
+        var s = '';
+        for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) s += c.nodeValue;
+        return squash(s, 120);
+      }
+      function hasElementChildren(el) {
+        for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (!SKIP[c.tagName]) return true;
+        return false;
+      }
+      function name(el, r, inter) {
+        var v = el.getAttribute('aria-label');
+        if (v) return squash(v, 100);
+        var lb = el.getAttribute('aria-labelledby');
+        if (lb) {
+          var parts = [];
+          lb.split(/\s+/).forEach(function(id) { var n = document.getElementById(id); if (n) parts.push(squash(n.innerText || n.textContent, 80)); });
+          if (parts.length) return parts.join(' ');
+        }
+        var tag = el.tagName;
+        if (tag === 'IMG' || tag === 'AREA') return squash(el.getAttribute('alt') || el.getAttribute('title') || '', 100);
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+          if (el.labels && el.labels.length) return squash(el.labels[0].innerText || el.labels[0].textContent, 80);
+          var t = (el.getAttribute('type') || '').toLowerCase();
+          if (tag === 'INPUT' && (t === 'submit' || t === 'button' || t === 'reset')) return squash(el.value, 80) || (t === 'submit' ? 'Submit' : '');
+          return squash(el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || el.id || '', 80);
+        }
+        if (tag === 'IFRAME') return squash(el.getAttribute('title') || el.getAttribute('src') || '', 100);
+        if (inter || !hasElementChildren(el)) return squash(el.innerText != null ? el.innerText : el.textContent, inter ? 80 : 160);
+        return squash(el.getAttribute('title') || '', 80);
+      }
+      function attrs(el, r) {
+        var out = [], tag = el.tagName;
+        if (tag === 'A' && el.hasAttribute('href')) out.push('href=' + q(squash(el.getAttribute('href'), 120)));
+        if (tag === 'INPUT') {
+          var t = (el.getAttribute('type') || 'text').toLowerCase();
+          if (t === 'checkbox' || t === 'radio') out.push('checked=' + !!el.checked);
+          else if (t !== 'password' && t !== 'submit' && t !== 'button' && t !== 'reset' && el.value) out.push('value=' + q(squash(el.value, 60)));
+          if (t !== 'text' && t !== 'submit' && t !== 'button') out.push('type=' + t);
+        }
+        if (tag === 'TEXTAREA' && el.value) out.push('value=' + q(squash(el.value, 60)));
+        if (tag === 'SELECT') {
+          var o = el.options[el.selectedIndex];
+          if (o) out.push('value=' + q(o.value) + ' selected=' + q(squash(o.textContent, 40)));
+          out.push('options=' + el.options.length);
+        }
+        if (r === 'heading') {
+          var m = /^H(\d)$/.exec(tag);
+          if (m) out.push('level=' + m[1]);
+          else if (el.getAttribute('aria-level')) out.push('level=' + el.getAttribute('aria-level'));
+        }
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') out.push('disabled');
+        var ex = el.getAttribute('aria-expanded'); if (ex != null) out.push('expanded=' + ex);
+        var se = el.getAttribute('aria-selected'); if (se != null) out.push('selected=' + se);
+        var ch = el.getAttribute('aria-checked'); if (ch != null && tag !== 'INPUT') out.push('checked=' + ch);
+        if (el.required) out.push('required');
+        if (document.activeElement === el) out.push('focused');
+        return out;
+      }
+      function ref(el) {
+        var r = el.getAttribute('data-ari-ref');
+        if (!r) {
+          window.__ariRefCounter = (window.__ariRefCounter || 0) + 1;
+          r = 'ref_' + window.__ariRefCounter;
+          el.setAttribute('data-ari-ref', r);
+        }
+        return r;
+      }
+      // Collect {el, role, inter, name, depth} entries for the whole page.
+      function collect(mode) {
+        var entries = [], LIMIT = 6000;
+        function walk(el, depth) {
+          if (entries.length >= LIMIT) return;
+          if (SKIP[el.tagName] || !visible(el)) return;
+          var r = role(el), inter = interactive(el, r), emit = false, nm = null;
+          if (mode === 'interactive') {
+            emit = inter;
+          } else {
+            emit = inter || !!r;
+            if (!emit) {
+              var dt = directText(el);
+              if (dt) { emit = true; r = 'text'; nm = dt; }
+            }
+          }
+          if (emit) {
+            if (nm == null) nm = name(el, r, inter);
+            entries.push({ el: el, role: r || el.tagName.toLowerCase(), inter: inter, name: nm, depth: depth });
+          }
+          // Don't descend into leaf controls; do descend into containers (even role=button divs).
+          var tag = el.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'IMG' || tag === 'svg' || tag === 'IFRAME') return;
+          if (inter && (tag === 'A' || tag === 'BUTTON') && mode === 'interactive') return;
+          var childDepth = emit ? depth + 1 : depth;
+          for (var c = el.firstElementChild; c; c = c.nextElementSibling) walk(c, childDepth);
+          if (el.shadowRoot) for (var s = el.shadowRoot.firstElementChild; s; s = s.nextElementSibling) walk(s, childDepth);
+        }
+        if (document.body) walk(document.body, 0);
+        return entries;
+      }
+      function line(e, mode, forceRef) {
+        var indent = mode === 'interactive' ? '' : new Array(e.depth + 1).join('  ');
+        var s = indent + '- ' + e.role;
+        if (e.name) s += ' ' + q(e.name);
+        if (e.inter || forceRef) s += ' [' + ref(e.el) + ']';
+        var a = attrs(e.el, e.role);
+        if (a.length) s += ' ' + a.join(' ');
+        return s;
+      }
+      window.__ariA11y = {
+        readPage: function(mode, maxChars) {
+          mode = mode === 'interactive' ? 'interactive' : 'all';
+          maxChars = Math.max(500, maxChars || 50000);
+          var entries = collect(mode), lines = [], used = 0, truncated = false, refs = 0;
+          for (var i = 0; i < entries.length; i++) {
+            var l = line(entries[i], mode, false);
+            if (entries[i].inter) refs++;
+            if (used + l.length + 1 > maxChars) { truncated = true; break; }
+            lines.push(l); used += l.length + 1;
+          }
+          return JSON.stringify({ url: location.href, title: document.title || '', mode: mode,
+                                  nodes: entries.length, shown: lines.length, refs: refs,
+                                  truncated: truncated, tree: lines.join('\n') });
+        },
+        find: function(query, max) {
+          var qq = String(query || '').toLowerCase(), out = [];
+          if (!qq) return JSON.stringify({ query: query, matches: [] });
+          var entries = collect('all');
+          for (var i = 0; i < entries.length && out.length < (max || 20); i++) {
+            var e = entries[i];
+            var hay = (e.role + ' ' + (e.name || '') + ' ' + attrs(e.el, e.role).join(' ')).toLowerCase();
+            if (hay.indexOf(qq) >= 0) {
+              var r = ref(e.el);
+              out.push({ ref: r, line: line(e, 'interactive', true).replace(/^- /, '') });
+            }
+          }
+          return JSON.stringify({ query: query, total: entries.length, matches: out });
+        }
+      };
+    })();
+    """#
+
+    /// YAML-style accessibility tree with `[ref_N]` tags on interactive elements.
+    func readPage(filter: String, maxChars: Int) async -> String {
+        let js = Self.a11yHelperJS + "\nwindow.__ariA11y.readPage(\(jsEscape(filter)), \(max(500, min(maxChars, 200_000))));"
+        return await eval(js)
+    }
+
+    /// Case-insensitive search over the accessibility tree; returns JSON matches with refs.
+    func findElements(query: String, limit: Int = 20) async -> String {
+        let js = Self.a11yHelperJS + "\nwindow.__ariA11y.find(\(jsEscape(query)), \(max(1, min(limit, 50))));"
+        return await eval(js)
     }
 
     /// Wait until a CSS selector matches, optional text appears in body, or timeout.
@@ -701,13 +1102,17 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
 
     /// Select an option in a <select> by value or visible text.
     func selectOption(selector: String, value: String?, label: String?) async -> String {
-        let safeSel = jsEscape(selector)
+        await selectOption(.selector(selector), value: value, label: label)
+    }
+
+    func selectOption(_ target: ElementTarget, value: String?, label: String?) async -> String {
         let safeVal = jsEscape(value ?? "")
         let safeLabel = jsEscape(label ?? "")
         let js = """
         (() => {
-            const el = document.querySelector(\(safeSel));
-            if (!el || el.tagName !== 'SELECT') return 'NOT_SELECT';
+            const el = \(lookupJS(target));
+            if (!el) return 'NOT_FOUND';
+            if (el.tagName !== 'SELECT') return 'NOT_SELECT';
             const wantVal = \(safeVal);
             const wantLabel = \(safeLabel);
             let matched = false;
@@ -731,24 +1136,237 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// AI-driven click on a CSS selector. Reports whether the element was
     /// found + clicked; uses dispatchEvent so React/Vue listeners actually
     /// fire (raw .click() skips some synthetic event paths).
-    func click(selector: String) async -> String {
-        let safeSel = jsEscape(selector)
+    func click(selector: String) async -> String { await click(.selector(selector)) }
+
+    func click(_ target: ElementTarget) async -> String {
         let js = """
         (() => {
-            const el = document.querySelector(\(safeSel));
+            const el = \(lookupJS(target));
             if (!el) return 'NOT_FOUND';
             el.scrollIntoView({block:'center'});
             const rect = el.getBoundingClientRect();
-            const ev = new MouseEvent('click', {
-                bubbles: true, cancelable: true, view: window,
+            const init = {
+                bubbles: true, cancelable: true, view: window, composed: true,
                 clientX: rect.left + rect.width/2,
                 clientY: rect.top + rect.height/2
-            });
+            };
+            try { el.dispatchEvent(new PointerEvent('pointerdown', init)); } catch (_) {}
+            el.dispatchEvent(new MouseEvent('mousedown', init));
+            try { if (typeof el.focus === 'function') el.focus({preventScroll: true}); } catch (_) {}
+            try { el.dispatchEvent(new PointerEvent('pointerup', init)); } catch (_) {}
+            el.dispatchEvent(new MouseEvent('mouseup', init));
+            const ev = new MouseEvent('click', init);
             el.dispatchEvent(ev);
             return 'CLICKED';
         })();
         """
         return await eval(js)
+    }
+
+    /// Move the pointer over an element: dispatches pointer/mouse over+enter+move
+    /// so hover menus, tooltips, and :hover-driven JS react. Read-only-ish.
+    func hover(_ target: ElementTarget) async -> String {
+        let js = """
+        (() => {
+            const el = \(lookupJS(target));
+            if (!el) return 'NOT_FOUND';
+            el.scrollIntoView({block:'center'});
+            const rect = el.getBoundingClientRect();
+            const init = {
+                bubbles: true, cancelable: true, view: window, composed: true,
+                clientX: rect.left + rect.width/2,
+                clientY: rect.top + rect.height/2
+            };
+            ['pointerover','pointerenter','pointermove'].forEach(t => { try { el.dispatchEvent(new PointerEvent(t, init)); } catch (_) {} });
+            ['mouseover','mouseenter','mousemove'].forEach(t => el.dispatchEvent(new MouseEvent(t, init)));
+            return 'HOVERED:' + Math.round(init.clientX) + ',' + Math.round(init.clientY);
+        })();
+        """
+        return await eval(js)
+    }
+
+    /// Set a form control's value directly (input/textarea/select/checkbox/radio/
+    /// contenteditable), firing input + change so frameworks pick it up.
+    func formInput(_ target: ElementTarget, value: String) async -> String {
+        let js = """
+        (() => {
+            const el = \(lookupJS(target));
+            if (!el) return 'NOT_FOUND';
+            const value = \(jsEscape(value));
+            const tag = el.tagName;
+            const t = (el.getAttribute('type') || 'text').toLowerCase();
+            const fire = () => {
+                el.dispatchEvent(new Event('input', {bubbles: true}));
+                el.dispatchEvent(new Event('change', {bubbles: true}));
+            };
+            const setNative = (proto, v) => {
+                const d = Object.getOwnPropertyDescriptor(proto, 'value');
+                if (d && d.set) d.set.call(el, v); else el.value = v;
+            };
+            if (tag === 'INPUT' && (t === 'checkbox' || t === 'radio')) {
+                const lv = value.trim().toLowerCase();
+                const want = ['true','1','on','yes','checked'].includes(lv);
+                if (el.checked !== want) el.click();   // native click toggles + fires input/change
+                return 'SET:checked=' + el.checked;
+            }
+            if (tag === 'INPUT' && t === 'file') return 'UNSUPPORTED:file inputs cannot be set from script';
+            if (tag === 'INPUT') { el.focus(); setNative(HTMLInputElement.prototype, value); fire(); return 'SET:value=' + JSON.stringify(el.value.slice(0, 80)); }
+            if (tag === 'TEXTAREA') { el.focus(); setNative(HTMLTextAreaElement.prototype, value); fire(); return 'SET:value=' + JSON.stringify(el.value.slice(0, 80)); }
+            if (tag === 'SELECT') {
+                let wanted = [value];
+                if (el.multiple) {
+                    try { const p = JSON.parse(value); if (Array.isArray(p)) wanted = p.map(String); } catch (_) { wanted = value.split(',').map(s => s.trim()); }
+                }
+                let matched = 0;
+                for (const opt of Array.from(el.options)) {
+                    const txt = (opt.textContent || '').trim();
+                    const hit = wanted.includes(opt.value) || wanted.includes(txt);
+                    if (el.multiple) { opt.selected = hit; if (hit) matched++; }
+                    else if (hit && !matched) { el.value = opt.value; matched++; }
+                }
+                if (!matched) return 'OPTION_NOT_FOUND:' + Array.from(el.options).slice(0, 20).map(o => o.value + '=' + (o.textContent || '').trim()).join(' | ');
+                fire();
+                return 'SET:value=' + JSON.stringify(el.multiple ? Array.from(el.selectedOptions).map(o => o.value) : el.value);
+            }
+            if (el.isContentEditable) {
+                el.focus();
+                const sel = window.getSelection();
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                sel.removeAllRanges(); sel.addRange(range);
+                let ok = false;
+                try { ok = document.execCommand('insertText', false, value); } catch (_) { ok = false; }
+                if (!ok) { el.textContent = value; el.dispatchEvent(new InputEvent('input', {bubbles: true, data: value, inputType: 'insertText'})); }
+                return 'SET:text=' + JSON.stringify((el.innerText || '').slice(0, 80));
+            }
+            return 'NOT_FORM_ELEMENT:' + tag.toLowerCase();
+        })();
+        """
+        return await eval(js)
+    }
+
+    /// Press one or more keys / chords ("Enter", "cmd+a", "shift+Tab", "a b c")
+    /// on the focused element. Synthetic KeyboardEvents don't trigger browser
+    /// default actions, so the common ones are emulated when no listener
+    /// called preventDefault: Enter submits/activates, Tab moves focus,
+    /// Backspace deletes, printable keys insert text, cmd/ctrl+a selects all.
+    func pressKeys(_ chords: [String]) async -> String {
+        let listJSON = jsEscapeArray(chords)
+        let js = #"""
+        (() => {
+            const KEYMAP = {enter:'Enter', return:'Enter', tab:'Tab', escape:'Escape', esc:'Escape', space:' ',
+                            backspace:'Backspace', delete:'Delete', del:'Delete', up:'ArrowUp', down:'ArrowDown',
+                            left:'ArrowLeft', right:'ArrowRight', arrowup:'ArrowUp', arrowdown:'ArrowDown',
+                            arrowleft:'ArrowLeft', arrowright:'ArrowRight', home:'Home', end:'End',
+                            pageup:'PageUp', pagedown:'PageDown', f1:'F1', f2:'F2', f3:'F3', f4:'F4', f5:'F5'};
+            const FOCUSABLE = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]:not([tabindex="-1"]),[contenteditable=true]';
+            const results = [];
+            const describe = (el) => el ? (el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.getAttribute('data-ari-ref') ? ' [' + el.getAttribute('data-ari-ref') + ']' : '')) : 'none';
+            const insertText = (el, text) => {
+                const tag = el.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                    const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+                    let s = el.selectionStart, e = el.selectionEnd;
+                    const v = el.value;
+                    if (s == null || e == null) { s = e = v.length; }
+                    const nv = v.slice(0, s) + text + v.slice(e);
+                    if (d && d.set) d.set.call(el, nv); else el.value = nv;
+                    try { el.setSelectionRange(s + text.length, s + text.length); } catch (_) {}
+                    el.dispatchEvent(new InputEvent('input', {bubbles: true, data: text, inputType: 'insertText'}));
+                    return true;
+                }
+                if (el.isContentEditable) { try { return document.execCommand('insertText', false, text); } catch (_) { return false; } }
+                return false;
+            };
+            const deleteBack = (el) => {
+                const tag = el.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                    const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+                    let s = el.selectionStart, e = el.selectionEnd;
+                    const v = el.value;
+                    if (s == null || e == null) { s = e = v.length; }
+                    if (s === e && s > 0) s -= 1;
+                    const nv = v.slice(0, s) + v.slice(e);
+                    if (d && d.set) d.set.call(el, nv); else el.value = nv;
+                    try { el.setSelectionRange(s, s); } catch (_) {}
+                    el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'deleteContentBackward'}));
+                    return true;
+                }
+                if (el.isContentEditable) { try { return document.execCommand('delete'); } catch (_) { return false; } }
+                return false;
+            };
+            const moveFocus = (el, backwards) => {
+                const all = Array.from(document.querySelectorAll(FOCUSABLE)).filter(n => !n.disabled && n.getClientRects().length > 0);
+                if (!all.length) return false;
+                let i = all.indexOf(el);
+                let next = backwards ? (i <= 0 ? all[all.length - 1] : all[i - 1]) : (i < 0 || i === all.length - 1 ? all[0] : all[i + 1]);
+                next.focus();
+                return document.activeElement === next;
+            };
+            const defaultAction = (el, key, mods) => {
+                const tag = el.tagName;
+                const editable = tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+                if ((mods.metaKey || mods.ctrlKey) && key.toLowerCase() === 'a') {
+                    if (tag === 'INPUT' || tag === 'TEXTAREA') { el.select(); return 'select-all'; }
+                    try { document.execCommand('selectAll'); } catch (_) {}
+                    return 'select-all';
+                }
+                if (mods.metaKey || mods.ctrlKey || mods.altKey) return '';
+                if (key === 'Enter') {
+                    if (tag === 'TEXTAREA' || (el.isContentEditable && tag !== 'INPUT')) { insertText(el, '\n'); return 'newline'; }
+                    if (tag === 'INPUT' && el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); return 'submit'; }
+                    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || el.getAttribute('role') === 'button') { el.click(); return 'activate'; }
+                    return '';
+                }
+                if (key === 'Tab') return moveFocus(el, !!mods.shiftKey) ? 'focus-moved' : '';
+                if (key === 'Backspace') return editable && deleteBack(el) ? 'deleted' : '';
+                if (key === ' ') {
+                    if (tag === 'BUTTON' || (tag === 'INPUT' && ['checkbox','radio','button','submit'].includes((el.type || '').toLowerCase()))) { el.click(); return 'activate'; }
+                    return editable && insertText(el, ' ') ? 'inserted' : '';
+                }
+                if (key.length === 1) return editable && insertText(el, key) ? 'inserted' : '';
+                return '';
+            };
+            const chords = \#(listJSON);
+            let el = document.activeElement || document.body;
+            for (const chord of chords) {
+                const parts = String(chord).split('+');
+                let key = parts.pop();
+                const mods = {};
+                for (let m of parts) {
+                    m = m.toLowerCase();
+                    if (m === 'cmd' || m === 'meta' || m === 'command' || m === 'super') mods.metaKey = true;
+                    else if (m === 'ctrl' || m === 'control') mods.ctrlKey = true;
+                    else if (m === 'shift') mods.shiftKey = true;
+                    else if (m === 'alt' || m === 'option') mods.altKey = true;
+                }
+                let k = KEYMAP[key.toLowerCase()] || key;
+                if (k.length === 1 && mods.shiftKey) k = k.toUpperCase();
+                const code = k.length === 1 ? (/[a-z]/i.test(k) ? 'Key' + k.toUpperCase() : (/[0-9]/.test(k) ? 'Digit' + k : (k === ' ' ? 'Space' : ''))) : k;
+                el = document.activeElement || document.body;
+                const init = Object.assign({key: k, code: code, bubbles: true, cancelable: true, composed: true}, mods);
+                let prevented = !el.dispatchEvent(new KeyboardEvent('keydown', init));
+                if (!prevented && k.length === 1) prevented = !el.dispatchEvent(new KeyboardEvent('keypress', init));
+                let did = '';
+                if (!prevented) did = defaultAction(el, k, mods);
+                el.dispatchEvent(new KeyboardEvent('keyup', init));
+                results.push(chord + (prevented ? '(handled by page)' : (did ? '(' + did + ')' : '')));
+            }
+            return 'KEYS:' + results.join(' ') + ' | focus=' + describe(document.activeElement);
+        })();
+        """#
+        return await eval(js)
+    }
+
+    /// Escape a Swift string array as a JS array literal.
+    private func jsEscapeArray(_ items: [String]) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: items, options: []),
+           let s = String(data: data, encoding: .utf8) {
+            return s
+        }
+        return "[]"
     }
 
     /// AI-driven typing into a form field OR a contenteditable element.
@@ -766,14 +1384,17 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// for apps that listen for those (some editors gate enter-submit on
     /// keydown). Optional submit fires Form.requestSubmit() after typing.
     func type(selector: String, text: String, submit: Bool = false) async -> String {
-        let safeSel = jsEscape(selector)
+        await type(.selector(selector), text: text, submit: submit)
+    }
+
+    func type(_ target: ElementTarget, text: String, submit: Bool = false) async -> String {
         let safeText = jsEscape(text)
         let submitClause = submit
             ? "if (el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }"
             : ""
         let js = """
         (() => {
-            const el = document.querySelector(\(safeSel));
+            const el = \(lookupJS(target));
             if (!el) return 'NOT_FOUND';
             el.focus();
 
@@ -883,6 +1504,21 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
                 decisionHandler(.cancel)
                 return
             }
+            navigationResponseSeq += 1
+            recordNetwork(NetworkEntry(
+                id: "d\(navigationResponseSeq)",
+                type: navigationResponse.isForMainFrame ? "document" : "frame",
+                method: "GET",
+                url: response.url?.absoluteString ?? "",
+                status: response.statusCode,
+                contentType: response.mimeType ?? (response.value(forHTTPHeaderField: "Content-Type") ?? ""),
+                size: response.expectedContentLength < 0 ? -1 : Int(response.expectedContentLength),
+                durationMs: 0,
+                error: nil,
+                body: nil,
+                bodyTruncated: false,
+                timestamp: Date()
+            ))
         }
         decisionHandler(.allow)
     }
@@ -932,6 +1568,27 @@ extension SandboxedBrowserManager: WKScriptMessageHandler {
                                didReceive message: WKScriptMessage) {
         // WebKit posts these on the main thread; the class is @MainActor so we can
         // read message.name/body and mutate consoleLog directly.
+        if message.name.hasPrefix("ariNetwork") {
+            guard let dict = message.body as? [String: Any],
+                  let id = dict["id"] as? String,
+                  let url = dict["url"] as? String else { return }
+            let bodyText = dict["body"] as? String
+            recordNetwork(NetworkEntry(
+                id: id,
+                type: dict["type"] as? String ?? "fetch",
+                method: dict["method"] as? String ?? "GET",
+                url: url,
+                status: (dict["status"] as? NSNumber)?.intValue ?? 0,
+                contentType: dict["contentType"] as? String ?? "",
+                size: (dict["size"] as? NSNumber)?.intValue ?? -1,
+                durationMs: (dict["ms"] as? NSNumber)?.intValue ?? 0,
+                error: dict["error"] as? String,
+                body: bodyText.map { String($0.prefix(Self.networkBodyCap)) },
+                bodyTruncated: (dict["bodyTruncated"] as? Bool) ?? false,
+                timestamp: Date()
+            ))
+            return
+        }
         guard message.name.hasPrefix("ariConsole") else { return }
         guard let dict = message.body as? [String: Any],
               let level = dict["level"] as? String,

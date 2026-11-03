@@ -265,21 +265,62 @@ class ShellExecutor {
     /// Bump when the helper script body changes so existing installs re-prompt.
     /// v1 used `exec "$@"` after receiving a single command string → multi-word
     /// commands (e.g. `ls -la`) failed as a missing binary named "ls -la".
-    static let helperVersionMarker = "Ari Shell Helper v2"
+    /// v2 ran `zsh -l`, which only sources ~/.zprofile — Homebrew's
+    /// `brew shellenv` line commonly lives in ~/.zshrc (interactive only), and
+    /// users whose login shell is bash/fish never got their PATH at all.
+    /// v3 resolves PATH from the user's *real* login shell run interactively
+    /// (exactly what Terminal.app sees), and adds `term.sh`, a PTY-backed
+    /// interactive shell for the Terminal sidebar.
+    static let helperVersionMarker = "Ari Shell Helper v3"
 
-    /// The content of the helper script that runs outside the App Sandbox.
-    /// Uses login shell (-l) to inherit the user's PATH, DEVELOPER_DIR, etc.
+    /// Shared prelude for both helper scripts. Resolves the user's login shell
+    /// and the PATH an interactive login shell would have, so Homebrew, nvm,
+    /// pyenv, cargo, etc. are visible exactly as they are in Terminal.app.
+    ///
+    /// The interactive probe is cached for 10 minutes (`$TMPDIR/ari-shell-path.<uid>`)
+    /// because spawning an interactive login shell costs 100–500ms with heavy rc files.
+    private static let helperPrelude = """
+    unset ANTHROPIC_API_KEY OPENAI_API_KEY GROK_API_KEY GOOGLE_API_KEY GEMINI_API_KEY 2>/dev/null
+
+    # The user's login shell as configured in Directory Services (what Terminal.app launches).
+    ARI_USER_SHELL="$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '{print $2}')"
+    [ -x "$ARI_USER_SHELL" ] || ARI_USER_SHELL="${SHELL:-/bin/zsh}"
+    export SHELL="$ARI_USER_SHELL"
+
+    # PATH as an *interactive login* shell sees it (sources .zprofile AND .zshrc / .bash_profile+.bashrc / fish config).
+    ARI_PATH_CACHE="${TMPDIR:-/tmp}/ari-shell-path.$(id -u)"
+    if [ -z "$(find "$ARI_PATH_CACHE" -mmin -10 2>/dev/null)" ]; then
+      case "$(basename "$ARI_USER_SHELL")" in
+        fish) ARI_PROBE='string join : $PATH' ;;
+        *)    ARI_PROBE='printf "%s" "$PATH"' ;;
+      esac
+      "$ARI_USER_SHELL" -ilc "$ARI_PROBE" </dev/null >"$ARI_PATH_CACHE.tmp" 2>/dev/null \\
+        && mv -f "$ARI_PATH_CACHE.tmp" "$ARI_PATH_CACHE"
+    fi
+    ARI_RESOLVED_PATH="$(cat "$ARI_PATH_CACHE" 2>/dev/null | tr -d '\\n')"
+    [ -n "$ARI_RESOLVED_PATH" ] && export PATH="$ARI_RESOLVED_PATH"
+
+    # Belt and braces: common tool prefixes even if the rc files never export them.
+    for ARI_DIR in /opt/homebrew/bin /opt/homebrew/sbin /usr/local/bin /usr/local/sbin "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+      [ -d "$ARI_DIR" ] || continue
+      case ":$PATH:" in *":$ARI_DIR:"*) ;; *) PATH="$PATH:$ARI_DIR" ;; esac
+    done
+    export PATH
+    export LANG="${LANG:-en_US.UTF-8}"
+    """
+
+    /// One-shot command helper (`exec.sh`) — runs outside the App Sandbox via NSUserUnixTask.
     ///
     /// Call site always passes two arguments: working directory + full command
-    /// string. The command must be run via `zsh -c` so spaces, pipes, and
-    /// redirections work. Agent commands already passed Ari hard-blocks + approval.
+    /// string. Commands come from the agent in POSIX/zsh syntax, so they always
+    /// run under zsh (not fish) — but with the PATH/env of the user's real shell.
     private static let helperScriptContent = """
-    #!/bin/zsh -l
+    #!/bin/zsh
     # \(helperVersionMarker)
     # Runs outside the App Sandbox via NSUserUnixTask
     # Arguments: <working_directory> <command_string>
 
-    unset ANTHROPIC_API_KEY OPENAI_API_KEY GROK_API_KEY GOOGLE_API_KEY GEMINI_API_KEY 2>/dev/null
+    \(helperPrelude)
 
     WORKDIR="$1"
     CMD="$2"
@@ -290,10 +331,88 @@ class ShellExecutor {
     fi
 
     cd "$WORKDIR" 2>/dev/null || { echo "Ari Shell Helper: failed to cd to: $WORKDIR" >&2; exit 1; }
+    export ARI_WORKSPACE="$WORKDIR"
+    export TERM="${TERM:-xterm-256color}"
 
     # Single-string command from Ari — need a shell for multi-word / pipelines.
-    exec /bin/zsh -c "$CMD"
+    exec /bin/zsh -lc "$CMD"
     """
+
+    /// Interactive PTY terminal helper (`term.sh`) — a *real* terminal session.
+    ///
+    /// `script(1)` allocates a pseudo-terminal and runs the user's login shell
+    /// interactively inside it (prompt, colors, job control, full-screen apps),
+    /// relaying raw bytes over the stdin/stdout pipes NSUserUnixTask gives us.
+    /// Ari renders those bytes with a VT emulator. Window-size changes arrive
+    /// on a control FIFO as `COLS ROWS` lines; a watcher applies them with
+    /// `stty` on the slave tty, which raises SIGWINCH in the shell like a real
+    /// terminal resize. `kill` on the FIFO tears the session down.
+    ///
+    /// Arguments: <working_directory> <control_fifo> <cols> <rows>
+    private static let terminalHelperScriptContent = """
+    #!/bin/zsh
+    # \(helperVersionMarker)
+    # PTY terminal session — runs outside the App Sandbox via NSUserUnixTask
+    # Arguments: <working_directory> <control_fifo> <cols> <rows>
+
+    \(helperPrelude)
+
+    WORKDIR="$1"
+    CTL="$2"
+    COLS="${3:-80}"
+    ROWS="${4:-24}"
+
+    if [[ -z "$WORKDIR" ]]; then
+      echo "Ari Terminal Helper: usage: term.sh <working_directory> <control_fifo> <cols> <rows>" >&2
+      exit 2
+    fi
+    cd "$WORKDIR" 2>/dev/null || { echo "Ari Terminal Helper: failed to cd to: $WORKDIR" >&2; exit 1; }
+
+    export ARI_WORKSPACE="$WORKDIR"
+    export ARI_TERMINAL=1
+    export TERM="xterm-256color"
+    export COLORTERM="truecolor"
+    export TERM_PROGRAM="Ari"
+    export COLUMNS="$COLS"
+    export LINES="$ROWS"
+    ARI_TTYFILE="$(mktemp "${TMPDIR:-/tmp}/ari-tty.XXXXXX")"
+    export ARI_TTYFILE
+
+    # Resize watcher: each line on the FIFO is "COLS ROWS" (or "kill").
+    WATCHER=""
+    if [[ -n "$CTL" && -p "$CTL" ]]; then
+      (
+        while [[ -p "$CTL" ]]; do
+          if read -r c r < "$CTL"; then
+            [[ "$c" == "kill" ]] && { pkill -TERM -P $$ 2>/dev/null; break; }
+            t="$(cat "$ARI_TTYFILE" 2>/dev/null)"
+            if [[ -n "$t" && -n "$c" && -n "$r" ]]; then
+              stty cols "$c" rows "$r" < "$t" 2>/dev/null
+            fi
+          else
+            sleep 0.2
+          fi
+        done
+      ) &
+      WATCHER=$!
+    fi
+
+    # Inner zsh records its tty, applies the initial size, then becomes the user's login shell.
+    /usr/bin/script -q -F /dev/null /bin/zsh -c 'printf "%s" "$TTY" > "$ARI_TTYFILE"; stty cols "$COLUMNS" rows "$LINES" 2>/dev/null; unset COLUMNS LINES; exec "$SHELL" -il'
+    EC=$?
+
+    [[ -n "$WATCHER" ]] && kill "$WATCHER" 2>/dev/null
+    rm -f "$ARI_TTYFILE"
+    exit $EC
+    """
+
+    /// `term.sh` without its shebang — for running the same PTY session as an
+    /// in-sandbox `zsh -c` Process when the Shell Helper is not installed.
+    static var terminalHelperScriptBody: String {
+        var lines = terminalHelperScriptContent.components(separatedBy: "\n")
+        if lines.first?.hasPrefix("#!") == true { lines.removeFirst() }
+        return lines.joined(separator: "\n")
+    }
 
     /// URL of the Application Scripts directory for this app
     static var applicationScriptsDirectory: URL? {
@@ -305,14 +424,18 @@ class ShellExecutor {
         )
     }
 
-    /// URL of the helper script
+    /// URL of the one-shot helper script
     static var helperScriptURL: URL? {
         applicationScriptsDirectory?.appendingPathComponent("exec.sh")
     }
 
-    /// Check if the unsandboxed helper script is installed **and** current.
-    static var isHelperInstalled: Bool {
-        guard let url = helperScriptURL,
+    /// URL of the PTY terminal helper script
+    static var terminalHelperScriptURL: URL? {
+        applicationScriptsDirectory?.appendingPathComponent("term.sh")
+    }
+
+    private static func fileIsCurrentHelper(_ url: URL?) -> Bool {
+        guard let url,
               FileManager.default.fileExists(atPath: url.path),
               let content = try? String(contentsOf: url, encoding: .utf8),
               content.contains(helperVersionMarker) else {
@@ -321,14 +444,37 @@ class ShellExecutor {
         return true
     }
 
+    /// Check if the unsandboxed helper scripts are installed **and** current.
+    static var isHelperInstalled: Bool {
+        fileIsCurrentHelper(helperScriptURL) && fileIsCurrentHelper(terminalHelperScriptURL)
+    }
+
+    /// True when the PTY terminal helper specifically is ready.
+    static var isTerminalHelperInstalled: Bool {
+        fileIsCurrentHelper(terminalHelperScriptURL)
+    }
+
     /// True when an older broken helper exists and should be reinstalled.
     static var helperNeedsUpgrade: Bool {
         guard let url = helperScriptURL,
               FileManager.default.fileExists(atPath: url.path) else {
             return false
         }
-        let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        return !content.contains(helperVersionMarker)
+        // exec.sh present but stale, or term.sh (new in v3) missing/stale.
+        return !isHelperInstalled
+    }
+
+    /// Write both helper scripts into `targetDir` with executable permissions.
+    private static func writeHelperScripts(into targetDir: URL) throws {
+        let files: [(String, String)] = [
+            ("exec.sh", helperScriptContent),
+            ("term.sh", terminalHelperScriptContent)
+        ]
+        for (name, content) in files {
+            let url = targetDir.appendingPathComponent(name)
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
     }
 
     /// Install the helper script. Presents an NSOpenPanel for the user to grant
@@ -398,16 +544,9 @@ class ShellExecutor {
             targetDir = selectedURL
         }
 
-        let scriptURL = targetDir.appendingPathComponent("exec.sh")
-        try helperScriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try writeHelperScripts(into: targetDir)
 
-        // Make it executable (rwxr-xr-x)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: scriptURL.path
-        )
-
-        print("✅ [ShellExecutor] Helper script installed at: \(scriptURL.path) (\(helperVersionMarker))")
+        print("✅ [ShellExecutor] Helper scripts installed in: \(targetDir.path) (\(helperVersionMarker))")
     }
 
     // MARK: - Execution
@@ -497,13 +636,11 @@ class ShellExecutor {
         guard let url = helperScriptURL else { return }
         let exists = FileManager.default.fileExists(atPath: url.path)
         guard exists else { return }
-        if isHelperInstalled { return } // already v2+
+        if isHelperInstalled { return } // already current
         do {
-            try helperScriptContent.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755],
-                ofItemAtPath: url.path
-            )
+            // Once the user granted access to the folder, the sandbox lets us
+            // keep writing there — so stale installs upgrade silently.
+            try writeHelperScripts(into: url.deletingLastPathComponent())
             print("✅ [ShellExecutor] Upgraded helper in place to \(helperVersionMarker)")
         } catch {
             print("⚠️ [ShellExecutor] Could not auto-upgrade helper: \(error.localizedDescription)")
@@ -675,14 +812,52 @@ class ShellExecutor {
         timeout: TimeInterval,
         onOutput: OutputHandler? = nil
     ) async throws -> CommandResult {
+        // Login shell so ~/.zprofile (where `brew shellenv` usually lives) is sourced.
         try await executeProcess(
             executable: URL(fileURLWithPath: "/bin/zsh"),
-            arguments: ["-c", command],
+            arguments: ["-lc", command],
             currentDirectory: currentWorkingDirectory,
             commandLabel: command,
             timeout: timeout,
             onOutput: onOutput
         )
+    }
+
+    /// PATH for in-sandbox child processes. A GUI app launched from Finder
+    /// inherits only `/usr/bin:/bin:/usr/sbin:/sbin`, so Homebrew, Xcode CLT and
+    /// user toolchains are invisible unless we add them. Mirrors what
+    /// `path_helper` (via /etc/paths + /etc/paths.d) and `brew shellenv` do.
+    static func hostAwarePATH(base: String? = nil) -> String {
+        var entries: [String] = []
+        func add(_ p: String) {
+            guard !p.isEmpty, !entries.contains(p) else { return }
+            entries.append(p)
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // Tool prefixes first so they win over /usr/bin (same as brew shellenv).
+        for p in ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin",
+                  "\(home)/.local/bin", "\(home)/.cargo/bin", "\(home)/go/bin", "\(home)/.bun/bin"]
+            where FileManager.default.fileExists(atPath: p) {
+            add(p)
+        }
+        // System defaults as path_helper assembles them.
+        var systemPaths: [String] = []
+        if let paths = try? String(contentsOfFile: "/etc/paths", encoding: .utf8) {
+            systemPaths += paths.split(separator: "\n").map(String.init)
+        }
+        if let extra = try? FileManager.default.contentsOfDirectory(atPath: "/etc/paths.d") {
+            for f in extra.sorted() {
+                if let s = try? String(contentsOfFile: "/etc/paths.d/\(f)", encoding: .utf8) {
+                    systemPaths += s.split(separator: "\n").map(String.init)
+                }
+            }
+        }
+        for p in systemPaths { add(p.trimmingCharacters(in: .whitespaces)) }
+        for p in (base ?? ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
+            add(String(p))
+        }
+        for p in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] { add(p) }
+        return entries.joined(separator: ":")
     }
 
     /// Shared Process runner (plain zsh or sandbox-exec + zsh).
@@ -715,6 +890,9 @@ class ShellExecutor {
         // Hint for tools that honor workspace root
         env["ARI_WORKSPACE"] = workingDirectory.path
         env["ARI_SANDBOX"] = "1"
+        env["PATH"] = Self.hostAwarePATH(base: env["PATH"])
+        if env["TERM"] == nil { env["TERM"] = "xterm-256color" }
+        if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         process.environment = env
 
         let stdoutPipe = Pipe()
@@ -1052,8 +1230,10 @@ class ShellExecutor {
     var workingDirectory: URL
     var currentWorkingDirectory: URL
 
-    static let helperVersionMarker = "Ari Shell Helper v2"
+    static let helperVersionMarker = "Ari Shell Helper v3"
     static var isHelperInstalled: Bool { false }
+    static var isTerminalHelperInstalled: Bool { false }
+    static var terminalHelperScriptURL: URL? { nil }
     static var helperNeedsUpgrade: Bool { false }
     /// Present on macOS for Application Scripts / NSUserUnixTask; always nil on iOS.
     static var applicationScriptsDirectory: URL? { nil }

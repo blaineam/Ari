@@ -100,6 +100,11 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
             case addToDangerous    // stringValue = command
             case removeFromDangerous // stringValue = command
             case addWorkspacePath    // stringValue = path to add
+            // Terminal mirror input, off-LAN fallback. stringValue = the JSON
+            // of the matching TerminalMirrorSync payload.
+            case terminalInput
+            case terminalResize
+            case terminalResync
         }
         var action: Action
         var boolValue: Bool?

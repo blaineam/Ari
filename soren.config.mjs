@@ -52,6 +52,7 @@ export default {
     //    CustomOpenAIEndpointLiveTests talk to a real endpoint and are excluded.
     //    MLX inference SIGABRTs in the simulator; nothing here loads a model.
     unit: {
+      buildGroup: 'unit',   // one compile shared by unit, ui (same scheme, platform, signing)
       type: 'xcodebuild-test',
       project: PROJECT,
       scheme: 'Ari',
@@ -82,6 +83,7 @@ export default {
     //    Two tests are non-strict XCTExpectFailure pending triage — see the
     //    comments in SensitiveGalleryBypassUITests / SensitiveGalleryVerifyAgeUITests.
     ui: {
+      buildGroup: 'unit',   // one compile shared by unit, ui (same scheme, platform, signing)
       type: 'xcodebuild-test',
       project: PROJECT,
       scheme: 'Ari',

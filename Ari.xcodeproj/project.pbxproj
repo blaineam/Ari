@@ -355,6 +355,8 @@
 		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
 		0DST00040000000000000003 /* Hub in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000003 /* Hub */; };
 		0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWFTGTX002000000000002 /* SwiftGitX */; };
+		0DSWTERM0002000000000003 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWTERM0002000000000002 /* SwiftTerm */; };
+		0DSWTERM0002000000000005 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWTERM0002000000000004 /* SwiftTerm */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		0DTESSERA0050000000000002 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
@@ -373,6 +375,16 @@
 		AA0000010000000AINTSHL2 /* InteractiveShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009INTSHL1 /* InteractiveShellSession.swift */; };
 		AA0000010000000BCUSTEP3 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		AA0000010000000BINTSHL3 /* InteractiveShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009INTSHL1 /* InteractiveShellSession.swift */; };
+		AA0000010000000ATERMEM02 /* TerminalEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TERMEM01 /* TerminalEmulatorView.swift */; };
+		AA0000010000000BTERMEM03 /* TerminalEmulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TERMEM01 /* TerminalEmulatorView.swift */; };
+		AA0000010000000APTYSES02 /* PTYShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009PTYSES01 /* PTYShellSession.swift */; };
+		AA0000010000000BPTYSES03 /* PTYShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009PTYSES01 /* PTYShellSession.swift */; };
+		AA0000010000000ATMSYNC02 /* TerminalMirrorSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMSYNC01 /* TerminalMirrorSync.swift */; };
+		AA0000010000000BTMSYNC03 /* TerminalMirrorSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMSYNC01 /* TerminalMirrorSync.swift */; };
+		AA0000010000000ATMPUBL02 /* TerminalMirrorPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMPUBL01 /* TerminalMirrorPublisher.swift */; };
+		AA0000010000000BTMPUBL03 /* TerminalMirrorPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMPUBL01 /* TerminalMirrorPublisher.swift */; };
+		AA0000010000000ATMVIEW02 /* RemoteTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMVIEW01 /* RemoteTerminalView.swift */; };
+		AA0000010000000BTMVIEW03 /* RemoteTerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009TMVIEW01 /* RemoteTerminalView.swift */; };
 		AA0000010000000CSCAGRD02 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
 		AA0000010000000CSCAGRD03 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
 		AA0000010000000CSPOTLIT2 /* ConversationSpotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */; };
@@ -726,6 +738,11 @@
 		AA00000100000006GROKAUTH1 /* GrokAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokAuthService.swift; sourceTree = "<group>"; };
 		AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIEndpoint.swift; sourceTree = "<group>"; };
 		AA00000100000009INTSHL1 /* InteractiveShellSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveShellSession.swift; sourceTree = "<group>"; };
+		AA00000100000009TERMEM01 /* TerminalEmulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalEmulatorView.swift; sourceTree = "<group>"; };
+		AA00000100000009PTYSES01 /* PTYShellSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTYShellSession.swift; sourceTree = "<group>"; };
+		AA00000100000009TMSYNC01 /* TerminalMirrorSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalMirrorSync.swift; sourceTree = "<group>"; };
+		AA00000100000009TMPUBL01 /* TerminalMirrorPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalMirrorPublisher.swift; sourceTree = "<group>"; };
+		AA00000100000009TMVIEW01 /* RemoteTerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalView.swift; sourceTree = "<group>"; };
 		AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchDiagnosticLog.swift; sourceTree = "<group>"; };
 		AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveContentGuard.swift; sourceTree = "<group>"; };
 		AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSessionSidebarModel.swift; sourceTree = "<group>"; };
@@ -804,6 +821,7 @@
 				0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */,
 				0DKEYSTNE002000000000003 /* Keystone in Frameworks */,
 				0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */,
+				0DSWTERM0002000000000003 /* SwiftTerm in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
 				0DMLX00040000000000000001 /* MLX in Frameworks */,
@@ -854,6 +872,7 @@
 				0DFFAA432FD006BE00286A0D /* MediaStream in Frameworks */,
 				0DFFAA452FD006BE00286A0D /* Keystone in Frameworks */,
 				0DFFAA462FD006BE00286A0D /* SwiftGitX in Frameworks */,
+				0DSWTERM0002000000000005 /* SwiftTerm in Frameworks */,
 				0DFFAA472FD006BE00286A0D /* GRPCProtobuf in Frameworks */,
 				0DFFAA482FD006BE00286A0D /* FlatBuffers in Frameworks */,
 				0DFFAA4F2FD006BE00286A0D /* Tokenizers in Frameworks */,
@@ -1137,6 +1156,8 @@
 				0DAA11802FAE000100000001 /* GitService.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				AA00000100000009INTSHL1 /* InteractiveShellSession.swift */,
+				AA00000100000009TERMEM01 /* TerminalEmulatorView.swift */,
+				AA00000100000009PTYSES01 /* PTYShellSession.swift */,
 				AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */,
 				0D79B6F02F57A4A80025051D /* SessionMemoryStore.swift */,
 				0D79B6F22F57A4A80025051D /* CodeSessionSandbox.swift */,
@@ -1156,6 +1177,9 @@
 			children = (
 				0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */,
 				0DAB10002FE0000000000001 /* AssistantStreamSync.swift */,
+				AA00000100000009TMSYNC01 /* TerminalMirrorSync.swift */,
+				AA00000100000009TMPUBL01 /* TerminalMirrorPublisher.swift */,
+				AA00000100000009TMVIEW01 /* RemoteTerminalView.swift */,
 				0DAB10012FE0000000000001 /* LANPeerTransport.swift */,
 				0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */,
 				0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */,
@@ -1309,6 +1333,7 @@
 				0DC330FA2F6382D80049BCD3 /* MediaStream */,
 				0DKEYSTNE002000000000002 /* Keystone */,
 				0DSWFTGTX002000000000002 /* SwiftGitX */,
+				0DSWTERM0002000000000002 /* SwiftTerm */,
 				0DMLX00030000000000000001 /* MLX */,
 				0DMLX00030000000000000002 /* MLXRandom */,
 				0DMLX00030000000000000003 /* MLXLLM */,
@@ -1396,6 +1421,7 @@
 				0DFFA9D72FD006BE00286A0D /* MediaStream */,
 				0DFFA9D92FD006BE00286A0D /* Keystone */,
 				0DFFA9DB2FD006BE00286A0D /* SwiftGitX */,
+				0DSWTERM0002000000000004 /* SwiftTerm */,
 				0DFFA9E42FD006BE00286A0D /* Tokenizers */,
 				0DFFA9E62FD006BE00286A0D /* Hub */,
 				0DFFA9E72FD006BE00286A0D /* HuggingFace */,
@@ -1534,6 +1560,7 @@
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 				0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "KeyStone" */,
 				0DSWFTGTX002000000000001 /* XCRemoteSwiftPackageReference "SwiftGitX" */,
+				0DSWTERM0002000000000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
 				EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -1667,6 +1694,11 @@
 				0DAA11812FAE000100000001 /* GitService.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				AA0000010000000AINTSHL2 /* InteractiveShellSession.swift in Sources */,
+				AA0000010000000ATERMEM02 /* TerminalEmulatorView.swift in Sources */,
+				AA0000010000000APTYSES02 /* PTYShellSession.swift in Sources */,
+				AA0000010000000ATMSYNC02 /* TerminalMirrorSync.swift in Sources */,
+				AA0000010000000ATMPUBL02 /* TerminalMirrorPublisher.swift in Sources */,
+				AA0000010000000ATMVIEW02 /* RemoteTerminalView.swift in Sources */,
 				AA0000010000000DSIDEBAR2 /* CodeSessionSidebarModel.swift in Sources */,
 				0D79B6F12F57A4A80025051D /* SessionMemoryStore.swift in Sources */,
 				0D79B6F32F57A4A80025051D /* CodeSessionSandbox.swift in Sources */,
@@ -1856,6 +1888,11 @@
 				0DFFA9F92FD006BE00286A0D /* GitService.swift in Sources */,
 				0DFFA9FA2FD006BE00286A0D /* ShellExecutor.swift in Sources */,
 				AA0000010000000BINTSHL3 /* InteractiveShellSession.swift in Sources */,
+				AA0000010000000BTERMEM03 /* TerminalEmulatorView.swift in Sources */,
+				AA0000010000000BPTYSES03 /* PTYShellSession.swift in Sources */,
+				AA0000010000000BTMSYNC03 /* TerminalMirrorSync.swift in Sources */,
+				AA0000010000000BTMPUBL03 /* TerminalMirrorPublisher.swift in Sources */,
+				AA0000010000000BTMVIEW03 /* RemoteTerminalView.swift in Sources */,
 				AA0000010000000ESIDEBAR3 /* CodeSessionSidebarModel.swift in Sources */,
 				0DFFAAF02FD006BE00286A0D /* SessionMemoryStore.swift in Sources */,
 				0DFFAAF12FD006BE00286A0D /* CodeSessionSandbox.swift in Sources */,
@@ -2235,7 +2272,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2284,7 +2321,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2321,7 +2358,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2370,7 +2407,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2467,7 +2504,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2516,7 +2553,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2700,7 +2737,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2749,7 +2786,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2787,7 +2824,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2836,7 +2873,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2874,7 +2911,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2923,7 +2960,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2954,7 +2991,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -2966,7 +3003,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -2982,7 +3019,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -2994,7 +3031,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3010,7 +3047,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -3022,7 +3059,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3040,7 +3077,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3053,7 +3090,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3077,7 +3114,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3090,7 +3127,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3114,7 +3151,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3127,7 +3164,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3151,7 +3188,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3162,7 +3199,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3180,7 +3217,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3191,7 +3228,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3209,7 +3246,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3220,7 +3257,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3237,7 +3274,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3247,7 +3284,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3264,7 +3301,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3274,7 +3311,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3291,7 +3328,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 742;
+				CURRENT_PROJECT_VERSION = 745;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3301,7 +3338,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.5;
+				MARKETING_VERSION = 7.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3620,6 +3657,14 @@
 				minimumVersion = 0.4.0;
 			};
 		};
+		0DSWTERM0002000000000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.99.2;
+			};
+		};
 		0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/blaineam/Tessera";
@@ -3863,6 +3908,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DSWFTGTX002000000000001 /* XCRemoteSwiftPackageReference "SwiftGitX" */;
 			productName = SwiftGitX;
+		};
+		0DSWTERM0002000000000002 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DSWTERM0002000000000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
+		0DSWTERM0002000000000004 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DSWTERM0002000000000001 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
 		};
 		0DTESSERA0030000000000001 /* Tessera */ = {
 			isa = XCSwiftPackageProductDependency;

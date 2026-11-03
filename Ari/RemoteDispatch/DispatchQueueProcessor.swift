@@ -1947,6 +1947,14 @@ class DispatchQueueProcessor: ObservableObject {
             if let path = control.stringValue {
                 session.addRemoteWorkspace(path: path)
             }
+        case .terminalInput, .terminalResize, .terminalResync:
+            let type: String
+            switch control.action {
+            case .terminalInput: type = TerminalMirrorSettings.inputType
+            case .terminalResize: type = TerminalMirrorSettings.resizeType
+            default: type = TerminalMirrorSettings.resyncType
+            }
+            TerminalMirrorPublisher.shared.handleIncoming(type: type, payload: control.stringValue?.data(using: .utf8))
         }
         prompt.status = .completed
         prompt.completedAt = Date()
