@@ -95,18 +95,24 @@ final class CodeSessionBrowserToolTests: CodeSessionManagerTestCase {
         XCTAssertTrue(out.hasPrefix("[browser_open] could not start the loopback server. Add a workspace first"), out)
     }
 
+    /// The hint browser_click and browser_type append when nothing matched, spelled
+    /// out rather than referenced so rewording it fails here instead of silently.
+    private static let refHint =
+        " (refs come from browser_read_page / browser_find and reset when the page navigates)"
+
     func testInteractionToolsActOnTheLoadedPage() async throws {
         try put("page.html", page)
         _ = try await run("browser_open", ["url": "/page.html"])
 
         try await expectRun("browser_click", ["selector": "#go"], "Clicked #go")
         try await expectRun("browser_eval", ["js": "document.getElementById('out').textContent"], "clicked")
-        try await expectRun("browser_click", ["selector": "#missing"], "[browser_click] No element matched selector: #missing")
+        try await expectRun("browser_click", ["selector": "#missing"], "[browser_click] No element matched #missing\(Self.refHint)")
 
         try await expectRun("browser_type", ["selector": "#name", "text": "Ari"], "Typed into #name")
         try await expectRun("browser_eval", ["js": "document.getElementById('name').value"], "Ari")
-        try await expectRun("browser_type", ["selector": "#nope", "text": "x"], "[browser_type] No element matched selector: #nope")
-        try await expectRun("browser_type", ["selector": "#out", "text": "x"], "[browser_type] NOT_TYPABLE")
+        try await expectRun("browser_type", ["selector": "#nope", "text": "x"], "[browser_type] No element matched #nope\(Self.refHint)")
+        try await expectRun("browser_type", ["selector": "#out", "text": "x"],
+                            "[browser_type] #out is not an input, textarea or contenteditable — try browser_form_input or browser_click")
 
         try await expectRun("browser_select", ["selector": "#pick", "value": "b"], "SELECTED:b")
         try await expectRun("browser_scroll", ["direction": "down"], "scrolled:down:600")
@@ -120,7 +126,7 @@ final class CodeSessionBrowserToolTests: CodeSessionManagerTestCase {
         await runExpectingError("browser_eval", [:], contains: "js")
         await runExpectingError("browser_zoom", ["scale": "abc"], contains: "scale")
         await runExpectingError("browser_click", [:], contains: "selector")
-        await runExpectingError("browser_type", ["selector": "#x"], contains: "selector, text")
+        await runExpectingError("browser_type", ["selector": "#x"], contains: "text")
         await runExpectingError("browser_scroll", [:], contains: "direction")
     }
 

@@ -534,16 +534,33 @@ class ChatModel: ObservableObject {
                 // detects a jump (and isn't a false pass). The real guard in
                 // loadConversationsAsync is bypassed here ON PURPOSE.
                 let forceClobber = ProcessInfo.processInfo.arguments.contains("-AriNavJumpForceClobber")
-                for delay in [3.0, 7.0, 11.0] {
+                // The negative control has to open a conversation and read its
+                // marker BEFORE the first clobber, or it proves nothing: a clobber
+                // that lands during the open leaves the test asserting against a
+                // conversation it never chose. 7.1.6's heavier launch pushed the
+                // open past the old +3s, which is how it started failing on
+                // "Should start on 'NavTest Conversation 3'. Got: … Conversation 4".
+                // The forced run therefore waits long enough for a slow, loaded
+                // machine to finish opening; the ordinary run keeps the tight
+                // schedule, since its whole point is reloading WHILE the user reads.
+                let delays = forceClobber ? [12.0, 16.0, 20.0] : [3.0, 7.0, 11.0]
+                for delay in delays {
                     // Strong capture, matching the enclosing Task: Swift 6
                     // rejects an inner `weak self` inside a scope that already
                     // holds self strongly. Holding it is harmless here — this
                     // whole block is DEBUG-only, gated on -AriNavJumpTest, and
-                    // the longest delay is 11 seconds.
+                    // the longest delay is 20 seconds.
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                         chatNavLog.notice("NavJumpTest: firing simulated iCloud reload (clobber trigger) at +\(delay, privacy: .public)s")
                         self.reloadFromiCloudIfNeeded()
-                        if forceClobber, let other = self.conversations.last {
+                        // Clobber to something OTHER than where we are. Always
+                        // jumping to `conversations.last` meant that once one
+                        // clobber had landed, every later one was a no-op, so a
+                        // single early clobber could hide the jump from the test
+                        // that exists to see it.
+                        if forceClobber,
+                           let other = self.conversations.first(where: { $0.id != self.current?.id })
+                                    ?? self.conversations.last {
                             chatNavLog.notice("NavJumpTest: FORCE-CLOBBER current -> \(other.id, privacy: .public)")
                             self.current = other
                         }

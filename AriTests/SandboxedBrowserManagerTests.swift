@@ -257,7 +257,11 @@ final class BrowserActionTests: XCTestCase {
         let y0 = await browser.eval("Math.round(window.scrollY)")
         XCTAssertEqual(y0, "0")
         r = await browser.scroll(direction: "#far")
-        XCTAssertEqual(r, "scrolled:selector")
+        // A selector (or a ref_N) routes to scrollTo, which now reports where the
+        // element came to rest — "SCROLLED:<left>,<top> <width>x<height>" — instead
+        // of a bare "scrolled:selector". The numbers depend on the viewport, so only
+        // the shape is pinned here.
+        XCTAssertNotNil(r.range(of: #"^SCROLLED:-?\d+,-?\d+ \d+x\d+$"#, options: .regularExpression), r)
         r = await browser.scroll(direction: "#absent")
         XCTAssertEqual(r, "NOT_FOUND")
     }

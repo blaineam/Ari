@@ -288,14 +288,14 @@ final class CodeSessionSidebarModelTests: XCTestCase {
         let store = TerminalSessionStore.shared
         let baseline = store.sessions.map(\.id)
         let primary = store.sessions[0]
-        XCTAssertEqual(primary.title, "Main")
+        XCTAssertEqual(primary.title, "Agent")   // the log console run_command streams into
         XCTAssertTrue(primary.console === TerminalConsole.shared)
         let selectedBefore = store.selectedID
         defer { for s in store.sessions where !baseline.contains(s.id) { store.closeSession(s.id) }; store.selectedID = selectedBefore }
 
         let a = store.addSession()
         XCTAssertEqual(store.selectedID, a.id)
-        XCTAssertTrue(a.title.hasPrefix("Shell "))
+        XCTAssertTrue(a.title.hasPrefix("Terminal "), a.title)
         XCTAssertFalse(a.console === TerminalConsole.shared)
         XCTAssertEqual(store.selected?.id, a.id)
 

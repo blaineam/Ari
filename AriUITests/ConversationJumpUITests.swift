@@ -206,8 +206,9 @@ final class ConversationJumpUITests: XCTestCase {
         }
         XCTAssertTrue(opened.contains(target), "Should start on '\(target)'. Got: \(opened)")
 
-        // Wait through the forced clobbers.
-        Thread.sleep(forTimeInterval: 13)
+        // Wait through the forced clobbers (now scheduled at +12/16/20s so the
+        // open above cannot race the first one).
+        Thread.sleep(forTimeInterval: 22)
 
         guard let afterWait = currentMarker(app) else {
             return XCTFail("Marker vanished in negative control")
