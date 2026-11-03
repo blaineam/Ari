@@ -55,8 +55,12 @@ Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno stu
 • Tutte le conversazioni private sono di nuovo in elenco. Le conversazioni private sono l'ultima cosa che Ari chiede a iCloud, e prima Ari smetteva di attendere mentre erano ancora in arrivo: così un dispositivo appena sincronizzato ne mostrava una sola, o nessuna, invece di tutte. Ora Ari attende l'intero insieme in una volta, come iCloud lo consegna davvero.
 
 ## whats_new_macos
+• Un vero terminale. Le schede terminale di Code Session ora aprono la tua vera shell di login all'interno di uno pseudo-terminale, con un emulatore xterm-256color completo: prompt, colori, controllo dei processi, vim, htop, REPL e altri programmi a schermo intero funzionano tutti.
+• Homebrew e gli altri strumenti dell'host si trovano su ogni Mac. Shell Helper v3 ricava il PATH dalla tua vera shell di login (zsh, bash o fish, .zshrc incluso), così brew, nvm, cargo e simili funzionano con run_command e la console dell'Agent. Le installazioni esistenti dell'helper si aggiornano sul posto.
+• Il modello può controllare il terminale con terminal_open, terminal_send, terminal_key, terminal_read e terminal_list, per server di sviluppo, REPL, watcher e qualsiasi cosa interattiva.
+• Terminali remoti. Con "Mirror terminals to my other devices" attivo (disattivato per impostazione predefinita), i terminali del tuo Mac compaiono su iPhone o iPad tramite Remote Dispatch e puoi scriverci dall'altro dispositivo.
+• Gli strumenti del browser sono cresciuti: il modello può leggere una pagina come albero di accessibilità con id di riferimento, trovare elementi, compilare moduli, passare il puntatore sopra gli elementi, premere tasti, ispezionare richieste e risposte di rete, gestire le schede, eseguire azioni in batch e ingrandire un'area.
 • Tutte le conversazioni private tornano in elenco. Le conversazioni private sono l'ultima cosa che Ari chiede a iCloud e prima smetteva di attendere mentre erano ancora in arrivo: così un dispositivo appena sincronizzato ne mostrava una sola, o nessuna, invece di tutte. Ora Ari attende l'intero insieme in una volta, com'è iCloud a consegnarlo.
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 

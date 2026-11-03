@@ -55,8 +55,12 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 • Alle privaten Unterhaltungen erscheinen wieder in der Liste. Private Unterhaltungen fragt Ari bei iCloud zuletzt ab – und hörte früher schon auf zu warten, während sie noch unterwegs waren. Auf einem Gerät, das gerade erst synchronisiert hatte, tauchte dann nur eine davon auf oder gar keine statt aller. Ari wartet jetzt auf den gesamten Satz, so wie iCloud ihn tatsächlich liefert.
 
 ## whats_new_macos
+• Ein echtes Terminal. Terminal-Tabs in Code-Sessions öffnen jetzt deine tatsächliche Login-Shell in einem Pseudo-Terminal, dargestellt von einem vollwertigen xterm-256color-Emulator: Prompt, Farben, Jobsteuerung, vim, htop, REPLs und andere Vollbildprogramme funktionieren.
+• Homebrew und andere Host-Tools werden auf jedem Mac gefunden. Shell Helper v3 ermittelt PATH aus deiner echten Login-Shell (zsh, bash oder fish, inklusive .zshrc), sodass brew, nvm, cargo und Co. für run_command und die Agent-Konsole funktionieren. Bestehende Helper-Installationen werden direkt aktualisiert.
+• Das Modell kann das Terminal mit terminal_open, terminal_send, terminal_key, terminal_read und terminal_list steuern – für Dev-Server, REPLs, Watcher und alles Interaktive.
+• Remote-Terminals. Mit „Terminals auf meine anderen Geräte spiegeln“ (standardmäßig aus) erscheinen die Terminals deines Mac über Remote Dispatch auf deinem iPhone oder iPad, und du kannst dort direkt hineintippen.
+• Die Browser-Tools sind erwachsen geworden: Das Modell kann eine Seite als Bedienungshilfen-Baum mit Referenz-IDs lesen, Elemente finden, Formulare ausfüllen, hovern, Tasten drücken, Netzwerkanfragen und -antworten untersuchen, Tabs verwalten, Aktionen bündeln und in einen Bereich hineinzoomen.
 • Alle privaten Unterhaltungen werden wieder aufgelistet. Private Unterhaltungen fragt Ari bei iCloud ganz zuletzt ab – und hörte früher schon auf zu warten, während sie noch auf dem Weg waren. Auf einem Gerät, das gerade erst synchronisiert hatte, erschien deshalb nur eine davon oder gar keine statt aller. Ari wartet jetzt auf den kompletten Satz, so wie iCloud ihn tatsächlich liefert.
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 

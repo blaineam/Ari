@@ -55,8 +55,12 @@ Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Av
 • Toutes vos conversations privées sont de nouveau listées. Les conversations privées sont la dernière chose qu'Ari demande à iCloud, et il cessait d'attendre alors qu'elles étaient encore en route — un appareil fraîchement synchronisé n'en affichait donc qu'une seule, voire aucune, au lieu de la totalité. Ari attend désormais l'ensemble complet d'un seul coup, tel qu'iCloud le livre réellement.
 
 ## whats_new_macos
+• Un vrai terminal. Les onglets de terminal des Code Sessions ouvrent désormais votre véritable shell de connexion dans un pseudo-terminal, rendu par un émulateur xterm-256color complet : invite de commande, couleurs, contrôle des tâches, vim, htop, REPL et autres programmes plein écran fonctionnent tous.
+• Homebrew et les autres outils de l'hôte sont trouvés sur tous les Mac. Shell Helper v3 résout le PATH depuis votre véritable shell de connexion (zsh, bash ou fish, .zshrc inclus), si bien que brew, nvm, cargo et consorts fonctionnent avec run_command et la console de l'agent. Les installations existantes de l'assistant sont mises à niveau sur place.
+• Le modèle peut piloter le terminal avec terminal_open, terminal_send, terminal_key, terminal_read et terminal_list, pour les serveurs de développement, les REPL, les watchers et tout ce qui est interactif.
+• Terminaux à distance. Avec « Mirror terminals to my other devices » activé (désactivé par défaut), les terminaux de votre Mac apparaissent sur votre iPhone ou iPad via Remote Dispatch, et vous pouvez y saisir du texte depuis ces appareils.
+• Les outils de navigateur passent à la vitesse supérieure : le modèle peut lire une page sous forme d'arbre d'accessibilité avec des identifiants de référence, trouver des éléments, remplir des formulaires, survoler, appuyer sur des touches, inspecter les requêtes et réponses réseau, gérer les onglets, grouper des actions et zoomer sur une zone.
 • Toutes les conversations privées sont de nouveau listées. Les conversations privées sont la dernière chose qu'Ari demande à iCloud, et il cessait d'attendre alors qu'elles étaient encore en route — un appareil qui venait de se synchroniser n'en affichait donc qu'une, voire aucune, au lieu de la totalité. Ari attend désormais l'ensemble complet d'un seul coup, comme iCloud le livre réellement.
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 

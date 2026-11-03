@@ -55,8 +55,12 @@ GPT,챗봇,AI,인공지능,온디바이스,LLM,머신러닝,글쓰기,비서,오
 • 비공개 대화가 다시 모두 표시됩니다. Ari는 iCloud에 비공개 대화를 가장 마지막으로 요청하는데, 이전에는 아직 전송 중인 상태에서 대기를 멈춰버렸습니다. 그래서 막 동기화를 마친 기기에서는 전체가 아니라 하나만 보이거나 아무것도 보이지 않았습니다. 이제 iCloud가 실제로 전달하는 방식에 맞춰 전체 목록을 한 번에 받을 때까지 기다립니다.
 
 ## whats_new_macos
+• 진짜 터미널. 이제 Code Session의 터미널 탭이 의사 터미널 안에서 실제 로그인 셸을 열고, 완전한 xterm-256color 에뮬레이터로 렌더링합니다. 프롬프트, 색상, 작업 제어, vim, htop, REPL 같은 전체 화면 프로그램까지 모두 동작합니다.
+• 어느 Mac에서나 Homebrew와 기타 호스트 도구를 찾습니다. Shell Helper v3는 실제 로그인 셸(zsh, bash, fish, .zshrc 포함)에서 PATH를 가져오므로 brew, nvm, cargo 같은 도구가 run_command와 Agent 콘솔에서 그대로 동작합니다. 이미 설치된 헬퍼는 그 자리에서 업그레이드됩니다.
+• 모델이 terminal_open, terminal_send, terminal_key, terminal_read, terminal_list로 터미널을 직접 조작할 수 있어 개발 서버, REPL, 감시 프로세스 등 대화형 작업에 활용할 수 있습니다.
+• 원격 터미널. "Mirror terminals to my other devices"를 켜면(기본값은 꺼짐) Mac의 터미널이 Remote Dispatch를 통해 iPhone이나 iPad에 나타나며, 거기서 바로 입력할 수도 있습니다.
+• 브라우저 도구가 한층 강력해졌습니다. 모델이 참조 ID가 달린 접근성 트리로 페이지를 읽고, 요소 찾기, 양식 입력, 호버, 키 입력, 네트워크 요청·응답 검사, 탭 관리, 동작 일괄 실행, 특정 영역 확대까지 할 수 있습니다.
 • 비공개 대화가 다시 전부 표시됩니다. 비공개 대화는 Ari가 iCloud에 가장 마지막으로 요청하는 항목인데, 아직 전송 중인데도 기다림을 멈춰 버리는 경우가 있었습니다. 그래서 막 동기화를 마친 기기에서는 일부만 보이거나 아무것도 보이지 않았습니다. 이제 Ari는 iCloud가 실제로 전달하는 방식에 맞춰 전체 목록이 도착할 때까지 기다립니다.
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 

@@ -55,8 +55,12 @@ AI,GPT,大模型,聊天机器人,人工智能,本地大模型,离线AI,端侧AI,
 • 所有私密对话都会完整列出。私密对话是 Ari 向 iCloud 请求的最后一项内容，而此前 Ari 会在它们尚在传输途中时就停止等待——于是刚刚完成同步的设备只会显示其中一条，甚至一条都不显示，而非全部。现在 Ari 会一次性等待整组数据，这正是 iCloud 实际的送达方式。
 
 ## whats_new_macos
+• 真正的终端。Code Session 的终端标签页现在会在伪终端中打开你真实的登录 shell，并由完整的 xterm-256color 模拟器渲染：提示符、颜色、作业控制、vim、htop、REPL 以及其他全屏程序都能正常运行。
+• 每台 Mac 都能找到 Homebrew 和其他主机工具。Shell Helper v3 会从你真实的登录 shell（zsh、bash 或 fish，包括 .zshrc）解析 PATH，因此 brew、nvm、cargo 等工具在 run_command 和 Agent 控制台中都能直接使用。已安装的辅助程序会原地升级。
+• 模型可以通过 terminal_open、terminal_send、terminal_key、terminal_read 和 terminal_list 操控终端，轻松应对开发服务器、REPL、文件监视器以及一切交互式任务。
+• 远程终端。开启“将终端镜像到我的其他设备”后（默认关闭），你 Mac 上的终端会通过远程调度显示在 iPhone 或 iPad 上，你还可以在那里直接输入。
+• 浏览器工具全面进化：模型现在可以将页面读取为带引用 ID 的无障碍树，查找元素、填写表单、悬停、按键、检查网络请求和响应、管理标签页、批量执行操作，并放大查看指定区域。
 • 所有私密对话都会完整列出。私密对话是 Ari 向 iCloud 请求的最后一项内容，而此前 Ari 会在它们还在传输途中时就停止等待——于是刚刚同步完成的设备只显示其中一条，甚至一条都不显示。现在 Ari 会按照 iCloud 真正的返回方式，一次性等待全部内容到齐。
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 

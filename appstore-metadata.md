@@ -53,8 +53,12 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • Every private conversation is listed again. Private conversations are the last thing Ari asks iCloud for, and it used to stop waiting while they were still on their way — so a device that had only just synced showed one of them, or none, instead of all. Ari now waits for the whole set at once, the way iCloud actually delivers it.
 
 ## whats_new_macos
+• A real terminal. Code Session terminal tabs now open your actual login shell inside a pseudo-terminal, rendered by a full xterm-256color emulator: prompt, colors, job control, vim, htop, REPLs and other full-screen programs all work.
+• Homebrew and other host tools are found on every Mac. Shell Helper v3 resolves PATH from your real login shell (zsh, bash or fish, .zshrc included), so brew, nvm, cargo and friends work for run_command and the Agent console. Existing helper installs upgrade in place.
+• The model can drive the terminal with terminal_open, terminal_send, terminal_key, terminal_read and terminal_list, for dev servers, REPLs, watchers and anything interactive.
+• Remote terminals. With "Mirror terminals to my other devices" on (off by default), your Mac's terminals appear on your iPhone or iPad over Remote Dispatch, and you can type into them from there.
+• Browser tools grew up: the model can read a page as an accessibility tree with reference ids, find elements, fill forms, hover, press keys, inspect network requests and responses, manage tabs, batch actions and zoom into a region.
 • Every private conversation is listed again. Private conversations are the last thing Ari asks iCloud for, and it used to stop waiting while they were still on their way — so a device that had only just synced showed one of them, or none, instead of all. Ari now waits for the whole set at once, the way iCloud actually delivers it.
-
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
 
