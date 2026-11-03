@@ -187,6 +187,47 @@ final class ConversationStoreRepairTests: XCTestCase {
         XCTAssertTrue(ConversationStoreRepair.waitForDownload(file, timeout: 0))
     }
 
+    func testTheDownloadBudgetIsSharedSoTheLastFileIsNotStarved() throws {
+        // The regression this guards: the index appends private conversations
+        // after every regular one, and the load waited for each file in turn
+        // out of ONE budget. By the time it reached the tail the deadline was
+        // past, so every private entry got a zero-second wait and was dropped
+        // — a phone listed one private conversation where the Mac listed
+        // thirteen. One shared window has to cover the whole set.
+        var urls: [URL] = []
+        for _ in 0..<40 {
+            let url = directory.appendingPathComponent("\(UUID().uuidString).json")
+            try Data().write(to: ConversationStoreRepair.placeholder(for: url))
+            urls.append(url)
+        }
+
+        // iCloud delivers them in parallel, a moment after the wait starts.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+            for url in urls { try? Data("{}".utf8).write(to: url) }
+        }
+
+        XCTAssertEqual(ConversationStoreRepair.waitForDownloads(urls, timeout: 10), [],
+                       "every file, the last one included, should arrive inside the shared window")
+    }
+
+    func testWaitingOnDownloadsIgnoresFilesICloudDoesNotHold() {
+        // No copy here and no placeholder means it is not coming. Waiting out
+        // the budget on it would cost the full timeout on every launch.
+        let absent = directory.appendingPathComponent("\(UUID().uuidString).json")
+        let started = Date()
+        XCTAssertEqual(ConversationStoreRepair.waitForDownloads([absent], timeout: 30), [])
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+    }
+
+    func testWaitingOnDownloadsReportsWhatNeverArrived() throws {
+        let stuck = directory.appendingPathComponent("\(UUID().uuidString).encrypted")
+        try Data().write(to: ConversationStoreRepair.placeholder(for: stuck))
+        let here = directory.appendingPathComponent("\(UUID().uuidString).json")
+        try Data("{}".utf8).write(to: here)
+
+        XCTAssertEqual(ConversationStoreRepair.waitForDownloads([here, stuck], timeout: 0.5), [stuck])
+    }
+
     func testAnEmptyFolderIsNotAPerFileStore() throws {
         XCTAssertFalse(ConversationStoreRepair.hasPerFileStore(directory))
         XCTAssertTrue(ConversationStoreRepair.mayWriteIndex(at: directory.appendingPathComponent("index.json")))

@@ -1,6 +1,17 @@
 Ari Changelog
 =============
 
+7.1.7
+--------------------
+* Private conversations are listed on iPhone again. The conversation index
+  carries every regular conversation ahead of the private ones, and the load
+  gave each file in turn whatever was left of a single 30-second budget for
+  iCloud to deliver it — so the regular files spent the budget and every
+  private conversation was reached with nothing left and quietly skipped. A
+  phone listed the one private conversation it already had where the Mac
+  listed thirteen. The whole set now races against one shared window, which
+  is how iCloud delivers files anyway.
+
 7.1.5
 --------------------
 * Describe a look, and Luma applies it. A new Shortcuts action, "Describe a

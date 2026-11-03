@@ -298,6 +298,47 @@ enum ConversationStoreRepair {
         return fm.fileExists(atPath: url.path)
     }
 
+    /// Waits for a whole SET of files iCloud is still delivering, in one
+    /// shared window.
+    ///
+    /// Not `waitForDownload` in a loop. That spends the budget on whoever is
+    /// first in line and reaches the stragglers with nothing left: the
+    /// conversation index carries regular conversations first and appends
+    /// private ones at the end, so a phone walking it per entry burned the
+    /// whole budget on the regular files and handed every private entry a
+    /// zero-second wait. iCloud delivers in parallel, so the honest shape is
+    /// one deadline that every file races against together — it privileges
+    /// nobody and it starves nobody.
+    ///
+    /// Returns the files that still had not arrived when the window closed.
+    @discardableResult
+    static func waitForDownloads(_ urls: [URL], timeout: TimeInterval = 30) -> [URL] {
+        let fm = FileManager.default
+        // Only files iCloud actually holds. One with neither a copy here nor a
+        // placeholder is not coming, and waiting out the window on it would
+        // cost every launch the full timeout for nothing.
+        var missing = urls.filter { isOnlyInCloud($0) }
+        guard !missing.isEmpty else { return [] }
+        repairLog.notice("Waiting on \(missing.count, privacy: .public) conversation files from iCloud")
+
+        let deadline = Date().addingTimeInterval(timeout)
+        var tick = 0
+        while Date() < deadline {
+            // Re-ask every couple of seconds. A request iCloud dropped — or
+            // never got, because the placeholder appeared after
+            // requestDownloads ran — otherwise never comes back.
+            if tick % 8 == 0 {
+                for url in missing { try? fm.startDownloadingUbiquitousItem(at: url) }
+            }
+            tick += 1
+            Thread.sleep(forTimeInterval: 0.25)
+            missing.removeAll { fm.fileExists(atPath: $0.path) }
+            if missing.isEmpty { return [] }
+        }
+        repairLog.warning("\(missing.count, privacy: .public) conversation files did not arrive from iCloud within \(Int(timeout), privacy: .public)s")
+        return missing
+    }
+
     static func readIndex(at url: URL) -> [ChatModel.ConversationIndexEntry] {
         guard let data = try? Data(contentsOf: url),
               let entries = try? decoder().decode([ChatModel.ConversationIndexEntry].self, from: data)

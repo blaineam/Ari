@@ -895,15 +895,26 @@ class ChatModel: ObservableObject {
 
         // iOS keeps iCloud files it has not downloaded as ".<name>.icloud"
         // placeholders, so fileExists is false for them (macOS materializes
-        // them eagerly). Wait for each one, within one shared budget, rather
-        // than dropping every conversation that has not arrived yet.
-        let downloadDeadline = Date().addingTimeInterval(30)
+        // them eagerly). Give the ones still in flight a budget to arrive in
+        // rather than dropping every conversation that has not landed yet.
+        //
+        // That budget is spent on the whole set AT ONCE, before a single file
+        // is read. It used to be spent per entry while walking the index in
+        // order, and the index carries regular conversations first with
+        // private ones appended at the end — so the regular files ahead of
+        // them used up all 30 seconds, and every private entry was reached
+        // with the deadline already past, got `timeout: 0`, failed
+        // `fileExists`, and was dropped. A phone listed the one private
+        // conversation it happened to have materialized already (the open
+        // one) where the Mac listed thirteen. iCloud downloads in parallel,
+        // so one shared window that everything races in starves nobody.
         ConversationStoreRepair.requestDownloads(in: convosDir)
+        ConversationStoreRepair.waitForDownloads(
+            index.map { conversationFileURLSync(id: $0.id, isPrivate: $0.isPrivate) },
+            timeout: 30)
 
         for entry in index {
             let fileURL = conversationFileURLSync(id: entry.id, isPrivate: entry.isPrivate)
-            _ = ConversationStoreRepair.waitForDownload(
-                fileURL, timeout: max(0, downloadDeadline.timeIntervalSinceNow))
             guard FileManager.default.fileExists(atPath: fileURL.path),
                   let fileData = try? Data(contentsOf: fileURL) else {
                 print("⚠️ [PerFile] Conversation \(entry.id) in index but file missing/corrupt")
