@@ -105,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/blaineam/MediaStream",
       "state" : {
-        "revision" : "309e341c9455217786bbe4bb9411082afac0eee6",
-        "version" : "2.14.2"
+        "revision" : "e1ce2ba4bd12872f076340adf1900ea4b5efd4c1",
+        "version" : "2.15.0"
       }
     },
     {

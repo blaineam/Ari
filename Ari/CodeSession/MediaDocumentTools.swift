@@ -292,6 +292,59 @@ enum ImageToolkit {
         return "path: \(url.lastPathComponent)\nformat: \(type)\nsize: \(w)×\(h)\nbytes: \(bytes)"
     }
 
+    /// Decode ANY ImageIO-readable image (PNG, JPEG, HEIC, WebP, TIFF, GIF's
+    /// first frame…) and re-encode it as a PNG small enough to hand a vision
+    /// model, with its real dimensions reported alongside.
+    ///
+    /// This is what `view_image` needs: the model cannot look at a .heic, and
+    /// a 48-megapixel photo is a waste of context (and of the request), so the
+    /// longest edge is capped. Downsampling happens in ImageIO, so the full
+    /// bitmap is never materialised.
+    static func viewablePNG(at url: URL, maxDimension: Int) throws -> (data: Data, width: Int, height: Int, sourceFormat: String) {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw ImageError.failed("Could not open image")
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+        let fullWidth = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let fullHeight = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let format = CGImageSourceGetType(src) as String? ?? "unknown"
+
+        let cap = max(64, maxDimension)
+        let longestEdge = max(fullWidth, fullHeight)
+        let cg: CGImage?
+        if longestEdge > cap {
+            cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: cap,
+                // Honour EXIF orientation: a rotated photo must not reach the
+                // model sideways.
+                kCGImageSourceCreateThumbnailWithTransform: true
+            ] as CFDictionary)
+        } else {
+            cg = CGImageSourceCreateImageAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailWithTransform: true
+            ] as CFDictionary)
+        }
+        guard let image = cg else {
+            throw ImageError.failed("Could not decode image")
+        }
+
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else {
+            throw ImageError.failed("Could not encode PNG")
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            throw ImageError.failed("Could not encode PNG")
+        }
+        return (
+            out as Data,
+            fullWidth > 0 ? fullWidth : image.width,
+            fullHeight > 0 ? fullHeight : image.height,
+            format
+        )
+    }
+
     /// Resize keeping aspect if only one dimension set.
     static func resize(at url: URL, width: Int?, height: Int?, output: URL) throws {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),

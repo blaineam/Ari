@@ -173,6 +173,14 @@ final class ChatSendPolicyTests: XCTestCase {
         XCTAssertEqual(ChatView.extractScreenshotFilenames(from: "screenshot saved:  "), [])
     }
 
+    func testViewImageMarkersAreExtractedAlongsideScreenshots() {
+        // view_image attaches with "image saved:", the browser with
+        // "screenshot saved:"; one round can contain both, in order.
+        let text = "[image saved: seen.png (~3 KB) — attached] then screenshot saved: shot.png (~9 KB)"
+        XCTAssertEqual(ChatView.extractImageAttachmentFilenames(from: text), ["seen.png", "shot.png"])
+        XCTAssertEqual(ChatView.extractImageAttachmentFilenames(from: "image saved:  "), [])
+    }
+
     func testToolNudgeOnlyForIntentWithoutTools() {
         XCTAssertFalse(ChatView.responseNeedsToolNudge(""))
         XCTAssertFalse(ChatView.responseNeedsToolNudge(#"{"tool": "read_file"}"#))

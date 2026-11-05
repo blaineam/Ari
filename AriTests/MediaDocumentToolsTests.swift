@@ -54,6 +54,47 @@ final class MediaDocumentToolsTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    // MARK: - view_image preparation
+
+    func testViewablePNGKeepsASmallImageAtFullSize() throws {
+        let src = dir.appendingPathComponent("small.png")
+        try MediaFixtures.png(width: 40, height: 20).write(to: src)
+        let result = try ImageToolkit.viewablePNG(at: src, maxDimension: 1536)
+        XCTAssertEqual(result.width, 40)
+        XCTAssertEqual(result.height, 20)
+        XCTAssertNotNil(UIImage(data: result.data))
+        XCTAssertEqual(UIImage(data: result.data)?.size.width, 40)
+    }
+
+    func testViewablePNGDownsamplesALargeImageButReportsItsRealSize() throws {
+        let src = dir.appendingPathComponent("big.png")
+        try MediaFixtures.png(width: 400, height: 200).write(to: src)
+        let result = try ImageToolkit.viewablePNG(at: src, maxDimension: 100)
+        // The model is told the real dimensions…
+        XCTAssertEqual(result.width, 400)
+        XCTAssertEqual(result.height, 200)
+        // …but handed a picture capped at the longest edge.
+        let decoded = try XCTUnwrap(UIImage(data: result.data)?.cgImage)
+        XCTAssertLessThanOrEqual(max(decoded.width, decoded.height), 100)
+        XCTAssertEqual(decoded.width, decoded.height * 2, "aspect ratio is preserved")
+    }
+
+    func testViewablePNGConvertsOtherFormatsToPNG() throws {
+        let png = dir.appendingPathComponent("src.png")
+        try MediaFixtures.png(width: 30, height: 30).write(to: png)
+        let jpg = dir.appendingPathComponent("src.jpg")
+        try ImageToolkit.convert(at: png, output: jpg)
+        let result = try ImageToolkit.viewablePNG(at: jpg, maxDimension: 1536)
+        XCTAssertEqual(result.sourceFormat, "public.jpeg")
+        XCTAssertEqual(Array(result.data.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "the model always gets a PNG")
+    }
+
+    func testViewablePNGRejectsANonImage() throws {
+        let src = dir.appendingPathComponent("notes.txt")
+        try "not an image".write(to: src, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ImageToolkit.viewablePNG(at: src, maxDimension: 1536))
+    }
+
     // MARK: - Documents
 
     func testDocxRoundTripKeepsParagraphsAndEscapes() throws {

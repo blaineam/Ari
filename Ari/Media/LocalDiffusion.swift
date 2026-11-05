@@ -1100,11 +1100,14 @@ final class LocalDiffusion: ObservableObject {
 
     /// Generates with the preferred model and writes a PNG to a temp file —
     /// the shape every other image provider hands back to the chat.
-    func generatePNGFile(prompt: String) async throws -> URL {
+    /// - Parameter negativePrompt: this run's negative prompt (the
+    ///   conversation's Negative tab). Empty leaves the conversation/model
+    ///   settings in charge, as before.
+    func generatePNGFile(prompt: String, negativePrompt: String = "") async throws -> URL {
         guard let model = generationContext.flatMap({ pictureModel(forID: $0.modelID) }) ?? preferredInstalledModel else {
             throw LocalDiffusionError.notInstalled(String(localized: "An on-device image model"))
         }
-        let image = try await generate(prompt: prompt, model: model)
+        let image = try await generate(prompt: prompt, negativePrompt: negativePrompt, model: model)
         let url = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
         try await Task.detached(priority: .userInitiated) {
             guard let data = LocalDiffusion.pngData(image) else {

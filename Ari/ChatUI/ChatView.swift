@@ -154,6 +154,72 @@ struct ChatViewVideoMediaItem: MediaItem {
 }
 
 /// Extension to gather all media items from a conversation
+// MARK: - Negative prompt
+
+/// Which field the composer is editing. The negative prompt is a TAB beside
+/// the prompt, not a setting: it is part of what the user is asking for, and
+/// changing it should be as quick as changing the prompt itself.
+enum ComposerField: String, CaseIterable, Identifiable {
+    case prompt
+    case negative
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .prompt: return String(localized: "Prompt")
+        case .negative: return String(localized: "Negative")
+        }
+    }
+}
+
+enum NegativePromptPolicy {
+
+    /// Whether the engine about to make the picture takes a negative prompt at
+    /// all. Draw Things and the on-device diffusion pipelines do; the hosted
+    /// image APIs (OpenAI, Grok, Gemini) have no such parameter, so offering
+    /// the tab there would promise something that cannot be sent.
+    static func isSupported(provider: ModelProvider, makesPictures: Bool) -> Bool {
+        if makesPictures { return true }   // a picture conversation runs an on-device model
+        switch provider {
+        case .drawThings, .local, .appleIntelligence: return true
+        case .openai, .grok, .gemini, .anthropic, .claudeAgent, .ollama, .openAICompatible, .bedrock:
+            return false
+        }
+    }
+
+    /// The value to SEND and record: trimmed, and nil rather than empty, so an
+    /// untouched field never records "" as a deliberate choice.
+    static func normalized(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    /// What the composer shows when a message is retried: the negative prompt
+    /// that message actually used, falling back to the conversation's current
+    /// one (older messages recorded none).
+    static func restored(messageNegative: String?, conversationNegative: String?) -> String {
+        normalized(messageNegative) ?? normalized(conversationNegative) ?? ""
+    }
+}
+
+extension Conversation {
+    /// The negative prompt this conversation generates against.
+    ///
+    /// Stored in `pictureOverrides` — the same field the Picture Settings
+    /// sheet edits — so the composer's Negative tab and that sheet are two
+    /// views of ONE value instead of two that disagree.
+    var negativePromptOverride: String? {
+        get { pictureOverrides?.negativePrompt }
+        set {
+            var overrides = pictureOverrides ?? PictureOverrides()
+            overrides.negativePrompt = newValue
+            pictureOverrides = overrides.isEmpty ? nil : overrides
+        }
+    }
+}
+
 extension Conversation {
     func getAllMediaItems() -> [any MediaItem] {
         // Check if running in preview environment
@@ -748,6 +814,11 @@ struct ChatView: View {
     }
 
     @State private var inputText: String = ""
+    /// The composer's negative-prompt field, edited from the Negative tab.
+    /// Restored from / saved to the conversation, and recorded on every
+    /// message it was sent with.
+    @State private var negativeInputText: String = ""
+    @State private var composerField: ComposerField = .prompt
     @State private var spokenText: String = ""
     @State private var spokenWordCount: Int = 0  // Track how many words we've already spoken
     /// The response text most recently flushed to TTS in full.
@@ -842,6 +913,9 @@ struct ChatView: View {
         let originalText: String
         /// How many times to run the whole set (1 = once).
         var repeatCount: Int = 1
+        /// The template as a toggleable tree, so the dialog can let the user
+        /// switch parts of it off and watch the permutation count change.
+        var tree: TemplateTree? = nil
     }
     @State private var templateConfirmation: TemplateConfirmation?
     @State private var templatePermutations: [String] = []
@@ -1674,6 +1748,7 @@ struct ChatView: View {
                             // Messages haven't been synced yet — append both user + AI
                             var userMessage = Message(content: promptText, isCurrentUser: true)
                             userMessage.dispatchPromptID = completedPrompt.id
+                            userMessage.negativePrompt = completedPrompt.drawThingsSettings?.negativePrompt
                             if isPrivate {
                                 chatModel.privateConversations[idx].messages.append(userMessage)
                                 chatModel.privateConversations[idx].messages.append(aiMessage)
@@ -2032,6 +2107,18 @@ struct ChatView: View {
                 print("💾 Saved draft for conversation: \(old.id), draft: \(inputText.prefix(50))")
             }
 
+            // The negative prompt belongs to the conversation it was typed in,
+            // so it travels with the switch exactly like the draft does.
+            if switchedConversation, let old = oldValue,
+               var updatedConv = chatModel.conversations.first(where: { $0.id == old.id })
+                   ?? chatModel.privateConversations.first(where: { $0.id == old.id }) {
+                let typed = NegativePromptPolicy.normalized(negativeInputText)
+                if typed != updatedConv.negativePromptOverride {
+                    updatedConv.negativePromptOverride = typed
+                    chatModel.update(updatedConv)
+                }
+            }
+
             // Restore draft for new conversation
             if let current = newValue {
                 print("🔄 Conversation switched to: \(current.id)")
@@ -2060,6 +2147,11 @@ struct ChatView: View {
                     if !inputText.isEmpty {
                         print("📝 Restored draft: \(inputText.prefix(50))")
                     }
+
+                    // …and the conversation's negative prompt, with the
+                    // composer back on the prompt tab.
+                    negativeInputText = current.negativePromptOverride ?? ""
+                    composerField = .prompt
 
                     // Reset template escape choice when switching conversations
                     templateEscapeChoiceMadeForCurrentDraft = false
@@ -2299,35 +2391,12 @@ struct ChatView: View {
                 TemplateConfirmDialogView(
                 permutationCount: confirmation.permutations.count,
                 repeatCount: confirmation.repeatCount,
+                tree: confirmation.tree,
                 onConfirm: {
-                    // Repeating a template runs the whole permutation set again,
-                    // which is what "repeat 3×" means for a 12-prompt template.
-                    templatePermutations = confirmation.repeatCount > 1
-                        ? Array(repeating: confirmation.permutations, count: confirmation.repeatCount).flatMap { $0 }
-                        : confirmation.permutations
-                    originalTemplateText = confirmation.originalText
-                    templateConfirmation = nil
-
-                    // Add the original template text to conversation history
-                    if !originalTemplateText.isEmpty, var currentConversation = chatModel.current {
-                        let templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
-                        currentConversation.messages.append(templateMessage)
-
-                        // CRITICAL: Clear draft after submission
-                        currentConversation.draftPrompt = nil
-                        chatModel.update(currentConversation)
-                        print("🗑️ Cleared draft for template in conversation: \(currentConversation.id)")
-                    }
-
-                    // Clear the input field
-                    inputText = ""
-
-                    // Reset template escape choice for next draft
-                    templateEscapeChoiceMadeForCurrentDraft = false
-
-                    // Don't initialize progress here - let executeTemplatePermutations() do it after guard check passes
-                    // Execute the template permutations
-                    executeTemplatePermutations()
+                    startTemplateRun(confirmation, permutations: confirmation.permutations)
+                },
+                onConfirmSelected: { chosen in
+                    startTemplateRun(confirmation, permutations: chosen)
                 },
                 onCancel: {
                     templatePermutations = []
@@ -4366,21 +4435,17 @@ struct ChatView: View {
             // private subdirectories — the marker doesn't disambiguate
             // and a screenshot taken in a private conversation lives in
             // PrivateGeneratedImages.
-            if let savedRange = output.range(of: "screenshot saved: ") {
-                let after = output[savedRange.upperBound...]
-                if let endRange = after.range(of: " ") {
-                    let filename = String(after[..<endRange.lowerBound])
-                    // ImageEncryptionHelper.saveGeneratedImage uses iCloud
-                    // Documents when iCloud is available; fall back to the
-                    // local sandbox Documents for older installs.
-                    var roots: [URL] = [Storage.getURL(for: .cloud)]
-                    let local = Storage.getURL(for: .documents)
-                    if local.path != roots.first?.path { roots.append(local) }
-                    for docs in roots {
-                        for sub in ["GeneratedImages", "PrivateGeneratedImages"] {
-                            let url = docs.appendingPathComponent(sub).appendingPathComponent(filename)
-                            if let img = NSImage(contentsOf: url) { return img }
-                        }
+            if let filename = Self.extractImageAttachmentFilenames(from: output).first {
+                // ImageEncryptionHelper.saveGeneratedImage uses iCloud
+                // Documents when iCloud is available; fall back to the
+                // local sandbox Documents for older installs.
+                var roots: [URL] = [Storage.getURL(for: .cloud)]
+                let local = Storage.getURL(for: .documents)
+                if local.path != roots.first?.path { roots.append(local) }
+                for docs in roots {
+                    for sub in ["GeneratedImages", "PrivateGeneratedImages"] {
+                        let url = docs.appendingPathComponent(sub).appendingPathComponent(filename)
+                        if let img = NSImage(contentsOf: url) { return img }
                     }
                 }
             }
@@ -5418,7 +5483,7 @@ struct ChatView: View {
                             .font(.system(size: 9))
                             .foregroundColor(.secondary)
                     }
-                    if r.tool == "browser_screenshot", r.success {
+                    if r.tool == "browser_screenshot" || r.tool == "view_image", r.success {
                         sidebarScreenshotThumbnail(output: r.output)
                     }
                     if !r.success, let err = r.error, !err.isEmpty, !expanded {
@@ -6120,6 +6185,111 @@ struct ChatView: View {
             isRemoteCodeSessionBarVisible: isRemoteCodeSessionBarVisible
         )
     }
+    /// Begin running a confirmed template. `permutations` is what the user
+    /// settled on — everything the template expands to, or the subset left
+    /// after switching parts of it off in the confirmation tree.
+    private func startTemplateRun(_ confirmation: TemplateConfirmation, permutations: [String]) {
+        guard !permutations.isEmpty else { return }
+        // Repeating a template runs the whole permutation set again,
+        // which is what "repeat 3×" means for a 12-prompt template.
+        templatePermutations = confirmation.repeatCount > 1
+            ? Array(repeating: permutations, count: confirmation.repeatCount).flatMap { $0 }
+            : permutations
+        originalTemplateText = confirmation.originalText
+        templateConfirmation = nil
+
+        // Add the original template text to conversation history
+        if !originalTemplateText.isEmpty, var currentConversation = chatModel.current {
+            var templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
+            templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+            currentConversation.messages.append(templateMessage)
+
+            // CRITICAL: Clear draft after submission
+            currentConversation.draftPrompt = nil
+            chatModel.update(currentConversation)
+            print("🗑️ Cleared draft for template in conversation: \(currentConversation.id)")
+        }
+
+        // Clear the input field
+        inputText = ""
+
+        // Reset template escape choice for next draft
+        templateEscapeChoiceMadeForCurrentDraft = false
+
+        // Don't initialize progress here - let executeTemplatePermutations() do it after guard check passes
+        // Execute the template permutations
+        executeTemplatePermutations()
+    }
+
+    // MARK: - Composer fields (prompt / negative prompt)
+
+    /// Whether this conversation's picture engine takes a negative prompt, and
+    /// so whether the composer shows the Prompt / Negative tabs.
+    private var negativePromptAvailable: Bool {
+        guard let conv = chatModel.current else { return false }
+        let provider = useSelectedModel ? selectedCloudProvider : conv.selectedProvider
+        return NegativePromptPolicy.isSupported(
+            provider: provider,
+            makesPictures: conv.makesPictures
+        )
+    }
+
+    /// The text the one input field is editing — the prompt, or the negative
+    /// prompt. One field with two tabs rather than two boxes competing for the
+    /// bottom of the screen.
+    private var composerBinding: Binding<String> {
+        switch composerField {
+        case .prompt: return $inputText
+        case .negative: return $negativeInputText
+        }
+    }
+
+    private var composerPlaceholder: String {
+        composerField == .negative
+            ? String(localized: "What to steer away from…")
+            : codeSessionPlaceholder
+    }
+
+    @ViewBuilder
+    private var composerFieldTabs: some View {
+        HStack(spacing: 6) {
+            ForEach(ComposerField.allCases) { field in
+                let isSelected = composerField == field
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        composerField = field
+                    }
+                    inputFocused = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(field.title)
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        // A filled dot says the negative prompt has content
+                        // even while the prompt tab is the one on screen.
+                        if field == .negative, NegativePromptPolicy.normalized(negativeInputText) != nil {
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 5, height: 5)
+                        }
+                    }
+                    .foregroundColor(isSelected ? .primary : .secondary)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 10)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(isSelected ? Color.accentColor.opacity(0.7) : .clear, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.composer.tab.\(field.rawValue)")
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
+    }
+
     // MARK: - Input Section
     private var inputSection: some View {
         VStack(spacing: 0) {
@@ -6555,8 +6725,15 @@ struct ChatView: View {
             // with center alignment. macOS NSTextField under axis:.vertical
             // doesn't auto-expand reliably without this when sandwiched between
             // fixed-height siblings.
+            // Prompt / Negative tabs. The negative prompt lives here, with the
+            // prompt, instead of inside Picture Settings: it is part of the
+            // conversation's request, not a global preference.
+            if negativePromptAvailable {
+                composerFieldTabs
+            }
+
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
+                TextField(composerPlaceholder, text: composerBinding, axis: .vertical)
                     .lineLimit(1...5)
                     .padding(10)
                     //.background(Color.secondary.opacity(0.2))
@@ -8565,16 +8742,29 @@ struct ChatView: View {
         }
     }
 
-    /// Extract every `screenshot saved: <filename> ` token from a tool
-    /// result blob. browser_screenshot returns one such marker per call;
-    /// a single agentic round can produce multiple if the model calls the
-    /// tool more than once. Filenames are loaded by the caller from
-    /// Documents/GeneratedImages or PrivateGeneratedImages.
-    static func extractScreenshotFilenames(from text: String) -> [String] {
+    /// The markers a tool result uses to say "an image is attached": one per
+    /// attachment, written by `CodeSessionManager.attachImagePNG`.
+    /// `screenshot saved:` is browser_screenshot's; `image saved:` is
+    /// view_image's (and any future tool that hands the model a picture).
+    static let imageAttachmentMarkers = ["screenshot saved: ", "image saved: "]
+
+    /// Extract every attached-image filename from a tool result blob.
+    ///
+    /// One marker per tool call, and a single agentic round can produce
+    /// several if the model looked at more than one image. Filenames are
+    /// loaded by the caller from Documents/GeneratedImages or
+    /// PrivateGeneratedImages and fed to the vision model — so a tool that
+    /// attaches a picture and is MISSED here means the model answers about an
+    /// image it never saw.
+    static func extractImageAttachmentFilenames(from text: String) -> [String] {
         var results: [String] = []
         var remaining = Substring(text)
-        let needle = "screenshot saved: "
-        while let range = remaining.range(of: needle) {
+        while true {
+            // Whichever marker comes first in what's left.
+            let next = imageAttachmentMarkers
+                .compactMap { remaining.range(of: $0) }
+                .min(by: { $0.lowerBound < $1.lowerBound })
+            guard let range = next else { break }
             let after = remaining[range.upperBound...]
             // Filename ends at the next whitespace (the marker continues
             // with "(~N KB) — already attached..." so a space terminates).
@@ -8589,6 +8779,11 @@ struct ChatView: View {
             }
         }
         return results
+    }
+
+    /// Old name, kept so existing call sites and tests keep working.
+    static func extractScreenshotFilenames(from text: String) -> [String] {
+        extractImageAttachmentFilenames(from: text)
     }
 
     /// True when the assistant only promised to investigate without calling tools.
@@ -8902,7 +9097,7 @@ struct ChatView: View {
             // from Documents/GeneratedImages (or PrivateGeneratedImages
             // for private conversations). Falls back to an empty array
             // for text-only models so we don't waste bytes / context.
-            let screenshotFilenames = Self.extractScreenshotFilenames(from: result)
+            let screenshotFilenames = Self.extractImageAttachmentFilenames(from: result)
             let canSendVision = modelSupportsVision()
 
             // Resolve the actual directory the screenshots were SAVED to.
@@ -9564,7 +9759,8 @@ struct ChatView: View {
                 || ChatSendPolicy.dispatchedPromptMakesPicture(
                     queuedPrompt.prompt, provider: overrideProvider, model: overrideModel),
             dispatchedPictureModelID: queuedPrompt.pictureModelID,
-            targetConversationID: conversationID
+            targetConversationID: conversationID,
+            negativePromptOverride: queuedPrompt.drawThingsSettings?.negativePrompt
         )
 
         // Wait for the response to complete
@@ -11278,6 +11474,14 @@ struct ChatView: View {
     func retryMessage(_ message: Message) {
         // Set the prompt text
         inputText = message.content
+        // …and the negative prompt this message was generated against, so a
+        // retry steers away from the same things. Older messages recorded
+        // none, so the conversation's current one stands in.
+        negativeInputText = NegativePromptPolicy.restored(
+            messageNegative: message.negativePrompt,
+            conversationNegative: chatModel.current?.negativePromptOverride
+        )
+        composerField = .prompt
         
         // Restore user images if present
         selectedImages.removeAll()
@@ -11348,6 +11552,12 @@ struct ChatView: View {
         guard let message = repeatPromptMessage else { return }
         guard let targetConvID = chatModel.current?.id else { return }
 
+        // Repeat what was actually sent, negative prompt included.
+        negativeInputText = NegativePromptPolicy.restored(
+            messageNegative: message.negativePrompt,
+            conversationNegative: chatModel.current?.negativePromptOverride
+        )
+
         // Repeating a template means running the whole permutation set again,
         // not sending the raw "{a,b}" text N times.
         if count > 1, PromptTemplateParser.isTemplatedPrompt(message.content) {
@@ -11359,7 +11569,8 @@ struct ChatView: View {
                 templateConfirmation = TemplateConfirmation(
                     permutations: permutations,
                     originalText: message.content,
-                    repeatCount: count
+                    repeatCount: count,
+                    tree: TemplateTree.parse(template)
                 )
                 return
             }
@@ -12007,6 +12218,7 @@ struct ChatView: View {
         if isTemplate, prompts.count > 1 {
             var templateMessage = Message(content: inputText, isCurrentUser: true)
             templateMessage.timestamp = Date()
+            templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
             if let conv = chatModel.current {
                 // Written through `appendMessage`, which finds the conversation
                 // in whichever array actually holds it. Choosing the array from
@@ -12038,6 +12250,16 @@ struct ChatView: View {
             qp.imageSettings = imageSettings  // Attach image settings (size, quality)
             qp.drawThingsSettings = drawThingsSettings  // Attach Draw Things settings (steps, guidance, etc.)
             qp.pictureModelID = pictureModelID  // A picture model on the target device
+            // The negative prompt travels with the prompt, so the executing
+            // device steers away from the same things this one would have.
+            // It rides in the Draw Things settings, which is the field the
+            // wire format already has for it; the executor applies it to
+            // whichever engine makes the picture.
+            if let negative = NegativePromptPolicy.normalized(negativeInputText) {
+                var dtSettings = qp.drawThingsSettings ?? QueuedPrompt.DrawThingsSettings()
+                dtSettings.negativePrompt = negative
+                qp.drawThingsSettings = dtSettings
+            }
 
             // Attach code session state for remote macOS execution
             if let conv = chatModel.current {
@@ -12076,7 +12298,8 @@ struct ChatView: View {
         // Append user message locally so it shows immediately in the conversation
         // (don't wait for the round-trip through the remote device)
         if prompts.count == 1, var conv = chatModel.current {
-            let userMessage = Message(content: prompts[0], isCurrentUser: true)
+            var userMessage = Message(content: prompts[0], isCurrentUser: true)
+            userMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
             // Save attached images locally if any
             #if os(iOS)
             if let images = compressedImages, !images.isEmpty {
@@ -12103,7 +12326,8 @@ struct ChatView: View {
             scrollID = UUID()
         } else if prompts.count > 1, var conv = chatModel.current {
             // For batch/template, show a summary message
-            let batchMsg = Message(content: prompts[0], isCurrentUser: true)
+            var batchMsg = Message(content: prompts[0], isCurrentUser: true)
+            batchMsg.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
             conv.messages.append(batchMsg)
             chatModel.update(conv)
             chatModel.current = conv
@@ -12126,6 +12350,9 @@ struct ChatView: View {
         inputText = ""
         if var conv = chatModel.current {
             conv.draftPrompt = nil
+            // The negative prompt is sticky — it is not a draft, so it stays in
+            // the field — but the conversation records what it now holds.
+            conv.negativePromptOverride = NegativePromptPolicy.normalized(negativeInputText)
             chatModel.update(conv)
         }
         print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
@@ -12247,7 +12474,8 @@ struct ChatView: View {
                     templateConfirmation = TemplateConfirmation(
                         permutations: permutations,
                         originalText: inputText,
-                        repeatCount: pendingTemplateRepeatCount
+                        repeatCount: pendingTemplateRepeatCount,
+                        tree: TemplateTree.parse(template)
                     )
                     pendingTemplateRepeatCount = 1
                     return
@@ -12265,7 +12493,8 @@ struct ChatView: View {
 
                 // Add the original template text to conversation history
                 if var currentConversation = chatModel.current {
-                    let templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
+                    var templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
+                    templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
                     currentConversation.messages.append(templateMessage)
 
                     // CRITICAL: Clear draft after submission
@@ -12502,7 +12731,14 @@ struct ChatView: View {
     /// - Parameter dispatchedPictureModelID: a dispatched prompt named one of
     ///   this device's picture models: make the picture here with it,
     ///   whatever the text provider.
-    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false, dispatchedPictureModelID: String? = nil, targetConversationID: UUID? = nil, onFinished: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+    /// - Parameter negativePromptOverride: the negative prompt a DISPATCHED
+    ///   prompt arrived with (the sender's). A local send passes nil and the
+    ///   composer's Negative tab is used.
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false, dispatchedPictureModelID: String? = nil, targetConversationID: UUID? = nil, negativePromptOverride: String? = nil, onFinished: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        // The negative prompt in force for THIS run, captured before the Task
+        // so a later edit of the composer can't change what was sent.
+        let runNegativePrompt = NegativePromptPolicy.normalized(negativePromptOverride)
+            ?? NegativePromptPolicy.normalized(negativeInputText)
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -12972,6 +13208,9 @@ struct ChatView: View {
             }
             
             var userMessage = Message(content: messageToProcess, isCurrentUser: true)
+            // Record what this prompt was generated against, so the history can
+            // show it and a retry can restore it.
+            userMessage.negativePrompt = runNegativePrompt
             if !userImageSavedURLs.isEmpty {
                 userMessage.userImageFilenames = userImageSavedURLs  // Store multiple filenames
             }
@@ -12981,6 +13220,11 @@ struct ChatView: View {
 
             // Add user message to the captured conversation
             currentConversation.messages.append(userMessage)
+            // Keep the conversation's own negative prompt in step with what was
+            // just sent, so the Negative tab and Picture Settings both show it.
+            if runNegativePrompt != currentConversation.negativePromptOverride {
+                currentConversation.negativePromptOverride = runNegativePrompt
+            }
 
             // IMMEDIATELY save after adding user message using the same conversation reference
             chatModel.update(currentConversation)
@@ -13138,7 +13382,7 @@ struct ChatView: View {
                     return NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
                 }
                 #endif
-                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData, picturesOnly: picturesOnly, dispatchedPictureModelID: dispatchedPictureModelID)
+                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData, picturesOnly: picturesOnly, dispatchedPictureModelID: dispatchedPictureModelID, negativePrompt: runNegativePrompt)
             } else {
                 #if DEBUG
                 print("🖼️ [Route] imageReq=FALSE provider=\(currentConversation.selectedProvider.rawValue) attached=\(imagesToProcess.count) — going to TEXT path")
@@ -13164,7 +13408,10 @@ struct ChatView: View {
     ///     a picture conversation, or a dispatched prompt — never another
     ///     provider in its place.
     ///   - dispatchedPictureModelID: the model a dispatched prompt named.
-    private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = [], picturesOnly: Bool = false, dispatchedPictureModelID: String? = nil) async {
+    ///   - negativePrompt: what to steer away from, from the conversation's
+    ///     Negative tab (or a dispatched prompt's settings). Overrides the
+    ///     stored Draw Things / picture-model setting for this run only.
+    private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = [], picturesOnly: Bool = false, dispatchedPictureModelID: String? = nil, negativePrompt: String? = nil) async {
         // Start from a clean preview. A run that was interrupted or cancelled
         // never emits `.finished`, so its last latent frame would otherwise
         // stay on screen and the new generation would appear to be showing the
@@ -13409,7 +13656,8 @@ struct ChatView: View {
             from: prompt,
             apiKey: finalApiKey,
             provider: imageProvider,
-            inputImageDataArray: inputImageDataArray
+            inputImageDataArray: inputImageDataArray,
+            negativePrompt: negativePrompt
         ) {
             // Download and save image locally
             do {
@@ -16351,32 +16599,69 @@ struct RepeatPromptDialogView: View {
 struct TemplateConfirmDialogView: View {
     var permutationCount: Int
     var repeatCount: Int = 1
+    var tree: TemplateTree?
     var onConfirm: () -> Void
+    /// Called instead of `onConfirm` when there is a tree, with the prompts
+    /// left after the user switched parts of it off.
+    var onConfirmSelected: (([String]) -> Void)?
     var onCancel: () -> Void
 
-    var totalRuns: Int { permutationCount * max(1, repeatCount) }
+    /// Option ids the user has switched off.
+    @State private var disabled: Set<String> = []
+
+    init(
+        permutationCount: Int,
+        repeatCount: Int = 1,
+        tree: TemplateTree? = nil,
+        onConfirm: @escaping () -> Void,
+        onConfirmSelected: (([String]) -> Void)? = nil,
+        onCancel: @escaping () -> Void
+    ) {
+        self.permutationCount = permutationCount
+        self.repeatCount = repeatCount
+        self.tree = tree
+        self.onConfirm = onConfirm
+        self.onConfirmSelected = onConfirmSelected
+        self.onCancel = onCancel
+    }
+
+    /// What will actually run: the tree's count once the user has toggled
+    /// things, else the count the dialog was opened with.
+    var effectivePermutationCount: Int {
+        tree.map { $0.count(disabled: disabled) } ?? permutationCount
+    }
+
+    var totalRuns: Int { effectivePermutationCount * max(1, repeatCount) }
+
+    private var hasTree: Bool { tree.map { !$0.rows().isEmpty } ?? false }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
             Text("Template Prompt")
                 .font(.headline)
 
             Text(repeatCount > 1
-                 ? "This template will generate \(permutationCount) different prompts, repeated \(repeatCount) times."
-                 : "This template will generate \(permutationCount) different prompts.")
+                 ? "This template will generate \(effectivePermutationCount) different prompts, repeated \(repeatCount) times."
+                 : "This template will generate \(effectivePermutationCount) different prompts.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
 
-            Text(repeatCount > 1 ? "\(totalRuns) runs" : "\(permutationCount) permutations")
+            Text(repeatCount > 1 ? "\(totalRuns) runs" : "\(effectivePermutationCount) permutations")
                 .font(.title2)
                 .fontWeight(.bold)
-                .foregroundColor(.blue)
+                .foregroundColor(effectivePermutationCount == 0 ? .red : .blue)
+                .contentTransition(.numericText())
+                .animation(.easeInOut(duration: 0.15), value: effectivePermutationCount)
 
             if repeatCount > 1 {
-                Text("\(permutationCount) permutations × \(repeatCount)")
+                Text("\(effectivePermutationCount) permutations × \(repeatCount)")
                     .font(.caption)
                     .foregroundColor(.secondary)
+            }
+
+            if let tree, hasTree {
+                treeSection(tree)
             }
 
             Text("Each permutation will be executed in series, one after another, in the same conversation.")
@@ -16392,14 +16677,110 @@ struct TemplateConfirmDialogView: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button(repeatCount > 1 ? "Run \(totalRuns)" : "Execute All") {
-                    onConfirm()
+                    if let tree, let onConfirmSelected, !disabled.isEmpty {
+                        onConfirmSelected(tree.permutations(disabled: disabled))
+                    } else {
+                        onConfirm()
+                    }
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
+                .disabled(effectivePermutationCount == 0)
             }
         }
         .padding(30)
         .frame(width: 450)
+    }
+
+    // MARK: - Tree
+
+    @ViewBuilder
+    private func treeSection(_ tree: TemplateTree) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Turn parts of the template on or off")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                if !disabled.isEmpty {
+                    Button("Reset") {
+                        withAnimation(.easeInOut(duration: 0.15)) { disabled.removeAll() }
+                    }
+                    .font(.caption)
+                    .buttonStyle(.plain)
+                    .foregroundColor(.accentColor)
+                    .accessibilityIdentifier("template.tree.reset")
+                }
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(tree.rows(disabled: disabled)) { row in
+                        rowView(row)
+                    }
+                }
+                .padding(8)
+            }
+            .frame(maxHeight: 280)
+            .background(Color.secondary.opacity(0.08))
+            .cornerRadius(10)
+        }
+    }
+
+    private static let indentWidth: CGFloat = 18
+
+    @ViewBuilder
+    private func rowView(_ row: TemplateTree.Row) -> some View {
+        switch row.kind {
+        case .group(let enabled, let total, let count):
+            // A `{…}` section: a quiet label, not a control. Its options below
+            // are what toggle.
+            HStack(spacing: 6) {
+                Text(enabled == 0
+                     ? "No choices left in this section"
+                     : "Pick one of \(total) · \(enabled) on")
+                    .font(.caption2)
+                    .foregroundColor(enabled == 0 ? .red : .secondary)
+                Spacer()
+                Text("×\(count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundColor(count == 0 ? .red : .secondary)
+            }
+            .padding(.leading, CGFloat(row.depth) * Self.indentWidth)
+            .padding(.top, row.depth == 0 ? 4 : 2)
+
+        case .option(let text, let isOn, let isReachable, let count):
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    if isOn { disabled.insert(row.id) } else { disabled.remove(row.id) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(isOn ? .accentColor : .secondary)
+                    Text(verbatim: text)
+                        .font(.callout)
+                        .foregroundColor(isOn ? .primary : .secondary)
+                        .strikethrough(!isOn)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 8)
+                    if isOn && isReachable {
+                        Text("×\(count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // Under an option that is off: still toggleable, but visibly moot.
+            .opacity(isReachable ? 1 : 0.45)
+            .padding(.leading, CGFloat(row.depth) * Self.indentWidth)
+            .padding(.vertical, 2)
+            .accessibilityIdentifier("template.tree.option.\(row.id)")
+            .accessibilityValue(isOn ? "on" : "off")
+        }
     }
 }
 
@@ -17322,7 +17703,7 @@ class PromptTemplateParser {
     }
 
     /// Find the matching closing brace for an opening brace (respecting nesting and escaping)
-    private static func findMatchingBrace(in template: String, startingAt openIndex: String.Index) -> String.Index? {
+    static func findMatchingBrace(in template: String, startingAt openIndex: String.Index) -> String.Index? {
         var depth = 0
         var currentIndex = openIndex
 
@@ -17355,7 +17736,7 @@ class PromptTemplateParser {
     }
 
     /// Split string by comma, respecting escaping and brace nesting
-    private static func splitByComma(_ content: String) -> [String] {
+    static func splitByComma(_ content: String) -> [String] {
         var parts: [String] = []
         var currentPart = ""
         var braceDepth = 0
@@ -17403,7 +17784,7 @@ class PromptTemplateParser {
     }
 
     /// Unescape backslash sequences in final output
-    private static func unescapeString(_ escaped: String) -> String {
+    static func unescapeString(_ escaped: String) -> String {
         var result = ""
         var index = escaped.startIndex
 
@@ -17432,6 +17813,253 @@ class PromptTemplateParser {
     static func countPermutations(_ template: String) throws -> Int {
         let permutations = try generatePermutations(template)
         return permutations.count
+    }
+}
+
+// MARK: - Template Tree
+
+/// A templated prompt as a tree the user can switch parts of on and off.
+///
+/// `{a,b,c}` is a GROUP of three OPTIONS; an option's body can itself contain
+/// groups (`{red {big,small} car,blue truck}`), which is what makes it a tree.
+/// The permutation count follows directly from the shape: a group contributes
+/// the SUM of its enabled options' counts, and things side by side multiply.
+/// Switching an option off removes its subtree, so the count shrinks or grows
+/// as the user toggles — and the permutations that finally run are generated
+/// from the same tree, so what the dialog counted is what is sent.
+///
+/// Parsing mirrors `PromptTemplateParser.expandTemplate` exactly (same escapes,
+/// same comma/brace rules, same option trimming), so with nothing switched off
+/// the tree yields precisely the permutations the parser would have.
+struct TemplateTree: Equatable {
+
+    struct Sequence: Equatable {
+        var parts: [Part] = []
+    }
+
+    enum Part: Equatable {
+        /// Text with escape sequences still in place; unescaped on output.
+        case literal(String)
+        case group(Group)
+    }
+
+    struct Group: Equatable, Identifiable {
+        let id: String
+        var options: [Option]
+    }
+
+    struct Option: Equatable, Identifiable {
+        let id: String
+        var body: Sequence
+    }
+
+    var root: Sequence
+
+    // MARK: Parsing
+
+    static func parse(_ template: String) -> TemplateTree {
+        TemplateTree(root: parseSequence(template, idPrefix: "r"))
+    }
+
+    private static func parseSequence(_ template: String, idPrefix: String) -> Sequence {
+        var parts: [Part] = []
+        var literal = ""
+        var groupNumber = 0
+        var index = template.startIndex
+
+        func flushLiteral() {
+            if !literal.isEmpty { parts.append(.literal(literal)); literal = "" }
+        }
+
+        while index < template.endIndex {
+            let char = template[index]
+
+            // Escape pairs stay in the literal verbatim; they are unescaped
+            // once, on output, exactly as the parser does.
+            if char == "\\", template.index(after: index) < template.endIndex {
+                let next = template[template.index(after: index)]
+                if next == "{" || next == "}" || next == "," || next == "\\" {
+                    literal.append(char)
+                    literal.append(next)
+                    index = template.index(index, offsetBy: 2)
+                    continue
+                }
+            }
+
+            if char == "{",
+               let closing = PromptTemplateParser.findMatchingBrace(in: template, startingAt: index) {
+                flushLiteral()
+                let content = String(template[template.index(after: index)..<closing])
+                let groupID = "\(idPrefix).g\(groupNumber)"
+                groupNumber += 1
+                let options = PromptTemplateParser.splitByComma(content).enumerated().map { offset, raw in
+                    let optionID = "\(groupID).o\(offset)"
+                    let trimmed = raw.trimmingCharacters(in: .whitespaces)
+                    return Option(id: optionID, body: parseSequence(trimmed, idPrefix: optionID))
+                }
+                parts.append(.group(Group(id: groupID, options: options)))
+                index = template.index(after: closing)
+                continue
+            }
+
+            literal.append(char)
+            index = template.index(after: index)
+        }
+        flushLiteral()
+        return Sequence(parts: parts)
+    }
+
+    // MARK: Counting
+
+    /// How many prompts the template makes with `disabled` options switched
+    /// off. Saturates instead of trapping, like the lazy path.
+    func count(disabled: Set<String> = []) -> Int {
+        Self.count(root, disabled: disabled)
+    }
+
+    private static func multiply(_ a: Int, _ b: Int) -> Int {
+        let (product, overflow) = a.multipliedReportingOverflow(by: b)
+        return overflow ? Int.max : product
+    }
+
+    private static func add(_ a: Int, _ b: Int) -> Int {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        return overflow ? Int.max : sum
+    }
+
+    static func count(_ sequence: Sequence, disabled: Set<String>) -> Int {
+        var total = 1
+        for part in sequence.parts {
+            if case .group(let group) = part {
+                total = multiply(total, count(group, disabled: disabled))
+            }
+        }
+        return total
+    }
+
+    static func count(_ group: Group, disabled: Set<String>) -> Int {
+        group.options.reduce(0) { sum, option in
+            disabled.contains(option.id) ? sum : add(sum, count(option.body, disabled: disabled))
+        }
+    }
+
+    // MARK: Generating
+
+    /// The prompts the template makes with `disabled` options switched off, in
+    /// the same order the parser produces them, stopping at `limit`.
+    func permutations(disabled: Set<String> = [], limit: Int = PromptTemplateParser.maxPermutations) -> [String] {
+        Self.expand(root, disabled: disabled, limit: limit).map(PromptTemplateParser.unescapeString)
+    }
+
+    private static func expand(_ sequence: Sequence, disabled: Set<String>, limit: Int) -> [String] {
+        var results = [""]
+        for part in sequence.parts {
+            switch part {
+            case .literal(let text):
+                results = results.map { $0 + text }
+            case .group(let group):
+                var alternatives: [String] = []
+                for option in group.options where !disabled.contains(option.id) {
+                    alternatives += expand(option.body, disabled: disabled, limit: limit)
+                    if alternatives.count >= limit { break }
+                }
+                var next: [String] = []
+                outer: for prefix in results {
+                    for alternative in alternatives {
+                        next.append(prefix + alternative)
+                        if next.count >= limit { break outer }
+                    }
+                }
+                results = next
+            }
+            if results.isEmpty { return [] }
+        }
+        return results
+    }
+
+    // MARK: Rows (what the dialog draws)
+
+    struct Row: Identifiable, Equatable {
+        enum Kind: Equatable {
+            /// A `{…}` section: how many of its options are on, and the
+            /// permutations it contributes.
+            case group(enabledOptions: Int, totalOptions: Int, count: Int)
+            /// One choice. `text` is its body with nested groups shown as "…".
+            /// `isOn` is its own switch; `isReachable` is false when an
+            /// ancestor option is off (so this row can't matter right now).
+            case option(text: String, isOn: Bool, isReachable: Bool, count: Int)
+        }
+        let id: String
+        let depth: Int
+        let kind: Kind
+    }
+
+    /// The tree flattened to indented rows, depth-first, in template order.
+    func rows(disabled: Set<String> = []) -> [Row] {
+        var rows: [Row] = []
+        Self.appendRows(of: root, depth: 0, reachable: true, disabled: disabled, into: &rows)
+        return rows
+    }
+
+    private static func appendRows(
+        of sequence: Sequence, depth: Int, reachable: Bool, disabled: Set<String>, into rows: inout [Row]
+    ) {
+        for part in sequence.parts {
+            guard case .group(let group) = part else { continue }
+            let enabled = group.options.filter { !disabled.contains($0.id) }.count
+            rows.append(Row(
+                id: group.id,
+                depth: depth,
+                kind: .group(
+                    enabledOptions: enabled,
+                    totalOptions: group.options.count,
+                    count: count(group, disabled: disabled)
+                )
+            ))
+            for option in group.options {
+                let isOn = !disabled.contains(option.id)
+                rows.append(Row(
+                    id: option.id,
+                    depth: depth + 1,
+                    kind: .option(
+                        text: summary(of: option.body),
+                        isOn: isOn,
+                        isReachable: reachable,
+                        count: count(option.body, disabled: disabled)
+                    )
+                ))
+                appendRows(
+                    of: option.body, depth: depth + 2,
+                    reachable: reachable && isOn, disabled: disabled, into: &rows
+                )
+            }
+        }
+    }
+
+    /// An option's own words, with each nested group shown as "…" — the
+    /// nested group's options are their own rows underneath.
+    static func summary(of sequence: Sequence) -> String {
+        var text = ""
+        for part in sequence.parts {
+            switch part {
+            case .literal(let literal): text += PromptTemplateParser.unescapeString(literal)
+            case .group: text += "…"
+            }
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? String(localized: "(empty)") : trimmed
+    }
+
+    /// Every option id, for "turn everything back on" and tests.
+    var allOptionIDs: [String] {
+        var ids: [String] = []
+        func walk(_ sequence: Sequence) {
+            for case .group(let group) in sequence.parts {
+                for option in group.options { ids.append(option.id); walk(option.body) }
+            }
+        }
+        walk(root)
+        return ids
     }
 }
 
@@ -18134,12 +18762,19 @@ struct MediaGallerySheetModifier: ViewModifier {
                         }
                     }
                 )
-                // Rebuild gallery state when the item count changes (e.g. a
-                // deletion from inside the slideshow) so a stale internal
-                // index can never outlive a shrink of the item list — and when
-                // a verified adult reveals a shielded item, so the guarded
-                // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
+                // Rebuild gallery state ONLY when a reveal changes what the
+                // guarded items hold, so they re-load with the real pixels.
+                //
+                // The item COUNT is deliberately NOT in this id. It used to be,
+                // as a guard against a stale index outliving a shrink of the
+                // list — but it also meant every picture generated into this
+                // conversation tore the open slideshow down and rebuilt it from
+                // the persisted `lastViewedMediaIndex`, which is how the viewer
+                // ended up on some other slide the moment a generation landed.
+                // MediaStream 2.15.0 holds the user's place itself: it anchors
+                // on the current item's identity and follows it when the array
+                // changes (clamping only when that item is really gone).
+                .id("\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -18212,12 +18847,19 @@ struct MediaGallerySheetModifier: ViewModifier {
                         }
                     }
                 )
-                // Rebuild gallery state when the item count changes (e.g. a
-                // deletion from inside the slideshow) so a stale internal
-                // index can never outlive a shrink of the item list — and when
-                // a verified adult reveals a shielded item, so the guarded
-                // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
+                // Rebuild gallery state ONLY when a reveal changes what the
+                // guarded items hold, so they re-load with the real pixels.
+                //
+                // The item COUNT is deliberately NOT in this id. It used to be,
+                // as a guard against a stale index outliving a shrink of the
+                // list — but it also meant every picture generated into this
+                // conversation tore the open slideshow down and rebuilt it from
+                // the persisted `lastViewedMediaIndex`, which is how the viewer
+                // ended up on some other slide the moment a generation landed.
+                // MediaStream 2.15.0 holds the user's place itself: it anchors
+                // on the current item's identity and follows it when the array
+                // changes (clamping only when that item is really gone).
+                .id("\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
             }
             #endif
             } else {

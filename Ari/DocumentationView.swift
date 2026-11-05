@@ -1353,6 +1353,7 @@ struct CodeSessionContent: View {
                 BulletPoint(text: "git_* — Status, diff, log, commit, push/pull via in-process libgit2 (iOS + macOS)")
                 BulletPoint(text: "run_command — Shell in the workspace (macOS; not available on iOS)")
                 BulletPoint(text: "browser_* / web_search / web_fetch — In-app browser and web tools")
+                BulletPoint(text: "view_image — Look at an image file on disk; it is attached so the model sees it next turn")
                 BulletPoint(text: "task — Spawn a sub-agent (research or implement mode)")
                 BulletPoint(text: "worktree_list / worktree_diff / worktree_merge / worktree_prune — Agent worktree lifecycle")
             }

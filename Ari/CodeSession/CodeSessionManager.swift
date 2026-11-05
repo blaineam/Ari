@@ -2250,6 +2250,7 @@ class CodeSessionManager: ObservableObject {
 
         ### Documents, images & light computer control (on-device)
         - `document_read` / `document_create` — PDF, DOCX, XLSX, PPTX, RTF, text (workspace only)
+        - `view_image` — LOOK at an image file: it is attached to the conversation and you see it on your next turn. Use this for screenshots, photos, renders and diagrams on disk; never open an image in the browser just to screenshot it.
         - `image_info` / `image_resize` / `image_convert` / `image_adjust` — Core Image edits (workspace only)
         - `app_open` / `reveal_in_finder` — open a file with Preview/Pages/etc. or reveal it in Finder
         Full GUI remote-control of other apps is blocked by App Sandbox. Prefer MCP (e.g. Xcode) for real app automation, or app_open to hand off to a user-facing app.
@@ -2260,6 +2261,7 @@ class CodeSessionManager: ObservableObject {
 
         ### Documents & images (on-device, no shell)
         - `document_read` / `document_create` — PDF, DOCX, XLSX, PPTX, RTF, text (workspace only)
+        - `view_image` — LOOK at an image file: it is attached to the conversation and you see it on your next turn. Use this for screenshots, photos, renders and diagrams on disk; never open an image in the browser just to screenshot it.
         - `image_info` / `image_resize` / `image_convert` / `image_adjust` — Core Image edits (workspace only)
         There is no `app_open` / Finder reveal on iOS — keep files in the workspace and use document_/image_ tools.
         """
@@ -2414,6 +2416,41 @@ class CodeSessionManager: ObservableObject {
     private func executeImageInfo(path: String) throws -> String {
         let (_, url) = try resolveWorkspaceFile(path)
         return try ImageToolkit.info(at: url)
+    }
+
+    /// LOOK at an image: decode it, cap its longest edge, and attach the
+    /// picture itself to the conversation so the model sees it next turn.
+    ///
+    /// Before this, the only way a model could see a file on disk was to open
+    /// it in the sandboxed browser and take a screenshot of it — three tool
+    /// calls, a WebView, and a picture of a picture.
+    private func executeViewImage(path: String, maxDimension: Int?) async throws -> String {
+        // A workspace path is the normal case. An absolute path to a file the
+        // user pointed at is allowed too — that call is not auto-approved
+        // (see ToolApprovalPolicy), so the user has already said yes.
+        let url: URL
+        if let (_, resolved) = try? resolveWorkspaceFile(path) {
+            url = resolved
+        } else {
+            let expanded = (path as NSString).expandingTildeInPath
+            guard expanded.hasPrefix("/"), FileManager.default.fileExists(atPath: expanded) else {
+                throw ToolError.general("File not found in any workspace: \(path)")
+            }
+            url = URL(fileURLWithPath: expanded)
+        }
+
+        let prepared = try ImageToolkit.viewablePNG(at: url, maxDimension: maxDimension ?? 1536)
+        let name = url.lastPathComponent
+        let scaled = max(prepared.width, prepared.height) > (maxDimension ?? 1536)
+        let detail = "\(name) — \(prepared.width)×\(prepared.height) \(prepared.sourceFormat)"
+            + (scaled ? " (downsampled for viewing)" : "")
+        return await attachImagePNG(
+            prepared.data,
+            toolName: "view_image",
+            caption: detail,
+            subject: path,
+            modelName: "Ari view_image"
+        )
     }
 
     private func executeImageResize(path: String, output: String?, width: Int?, height: Int?) throws -> String {
@@ -2635,7 +2672,7 @@ class CodeSessionManager: ObservableObject {
         Continue with native tools instead:
         - Files: list_files, glob, search_files, read_file, edit_file, multiedit, patch, write_file
         - Git: git_status, git_diff, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull
-        - Docs/images: document_read, document_create, image_info, image_resize, image_convert, image_adjust
+        - Docs/images: document_read, document_create, view_image (see an image), image_info, image_resize, image_convert, image_adjust
         - Web/browser: web_search, web_fetch, browser_*
         - Memory: memory_list, memory_search, memory_add
 
@@ -3913,6 +3950,15 @@ class CodeSessionManager: ObservableObject {
                 throw ToolError.missingParameter("path")
             }
             return try executeImageInfo(path: path)
+
+        case "view_image":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try await executeViewImage(
+                path: path,
+                maxDimension: call.parameters["max_dimension"].flatMap(Int.init)
+            )
 
         case "image_resize":
             guard let path = call.parameters["path"] else {
@@ -5957,27 +6003,47 @@ class CodeSessionManager: ObservableObject {
         guard let pngData = Data(base64Encoded: base64) else {
             return "[\(toolName)] failed: produced base64 was not valid PNG data"
         }
+        let pageURL = await MainActor.run { agentBrowser.currentURL }
+        return await attachImagePNG(
+            pngData,
+            toolName: toolName,
+            caption: "\(caption) of \(pageURL.isEmpty ? "the sandboxed browser" : pageURL)",
+            subject: pageURL.isEmpty ? "(no URL)" : pageURL,
+            modelName: "Ari Sandboxed Browser",
+            marker: "screenshot saved"
+        )
+    }
 
-        // Save the PNG to GeneratedImages and inject it as an assistant
-        // Message attachment so the screenshot persists in the conversation
-        // transcript instead of bloating the tool-result text with a
-        // multi-megabyte data URL.
-        let (filename, pageURL): (String?, String) = await MainActor.run {
-            let url = agentBrowser.currentURL
+    /// Attach an image to the active conversation as an assistant image
+    /// message, so a vision model is handed the actual pixels on its next turn
+    /// (see `ChatView.extractImageAttachmentFilenames`, which reads the marker
+    /// out of this result) and the picture persists in the transcript instead
+    /// of a multi-megabyte data URL.
+    ///
+    /// Shared by `browser_screenshot` and `view_image`; falls back to an
+    /// inline data URL if the file can't be saved.
+    private func attachImagePNG(
+        _ pngData: Data,
+        toolName: String,
+        caption: String,
+        subject: String,
+        modelName: String,
+        marker: String = "image saved"
+    ) async -> String {
+        let filename: String? = await MainActor.run {
             let isPrivate = self.activeConversationID.flatMap { convID in
                 ChatModel.shared.privateConversations.first(where: { $0.id == convID })
             } != nil
             do {
-                let name = try ImageEncryptionHelper.shared.saveGeneratedImage(
+                return try ImageEncryptionHelper.shared.saveGeneratedImage(
                     data: pngData,
                     isPrivate: isPrivate,
-                    userPrompt: "\(toolName) of \(url.isEmpty ? "(no URL)" : url)",
-                    modelName: "Ari Sandboxed Browser"
+                    userPrompt: "\(toolName) of \(subject)",
+                    modelName: modelName
                 )
-                return (name, url)
             } catch {
-                print("⚠️ browser_screenshot: failed to persist PNG: \(error)")
-                return (nil, url)
+                print("⚠️ \(toolName): failed to persist PNG: \(error)")
+                return nil
             }
         }
 
@@ -5988,7 +6054,7 @@ class CodeSessionManager: ObservableObject {
                         ?? ChatModel.shared.privateConversations.first(where: { $0.id == convID })
                 else { return }
                 var msg = Message(
-                    content: "🖼 \(caption) of \(pageURL.isEmpty ? "the sandboxed browser" : pageURL)",
+                    content: "🖼 \(caption)",
                     isCurrentUser: false
                 )
                 msg.imageFilename = filename
@@ -5999,13 +6065,13 @@ class CodeSessionManager: ObservableObject {
                 }
             }
             let kb = max(1, pngData.count / 1024)
-            return "[screenshot saved: \(filename) (~\(kb) KB) — already attached to the conversation. Do not re-include the image data in your reply; the user can see it inline.]"
+            return "[\(marker): \(filename) (~\(kb) KB) — already attached to the conversation. Do not re-include the image data in your reply; the user can see it inline.]"
         }
 
         // Save failed — fall back to inline data URL so the AI still has
         // SOMETHING visual to reason about. Downstream renderers (the
         // DataURLImageProvider) will display it.
-        return "![\(toolName)](data:image/png;base64,\(base64))"
+        return "![\(toolName)](data:image/png;base64,\(pngData.base64EncodedString()))"
     }
 
     private func executeBrowserGetPageText() async throws -> String {
@@ -6521,9 +6587,9 @@ enum ToolError: LocalizedError {
             return "Invalid parameter '\(name)': \(why)"
         case .unknownTool(let tool, let suggestion):
             #if os(macOS)
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, app_open, reveal_in_finder, lsp, batch, skill, task"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, view_image, image_info, image_resize, image_convert, image_adjust, app_open, reveal_in_finder, lsp, batch, skill, task"
             #else
-            let availableTools = "read_file, write_file, edit_file, list_files, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, batch, skill, task — no shell (run_command) or lsp on iOS"
+            let availableTools = "read_file, write_file, edit_file, list_files, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, browser_read_page, browser_find, browser_hover, browser_form_input, browser_key, browser_scroll_to, browser_network_log, browser_network_body, browser_tabs, browser_batch, browser_zoom_region, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, view_image, image_info, image_resize, image_convert, image_adjust, batch, skill, task — no shell (run_command) or lsp on iOS"
             #endif
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"

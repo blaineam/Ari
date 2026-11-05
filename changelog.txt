@@ -1,6 +1,28 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* The slideshow keeps your place. A picture generated into the conversation
+  while the slideshow is open no longer throws you to some other slide (it
+  used to land on whatever index the conversation had last saved, e.g. #49).
+  Ari no longer rebuilds the gallery when the item count changes, and
+  MediaStream 2.15.0 follows the slide you are on by identity.
+* Slideshow controls stay out of the way. They no longer reappear when the
+  next slide arrives, show only on a single tap in the middle of the slide,
+  and hide themselves after 10 seconds without interaction.
+* Negative prompt is a tab in the composer, beside Prompt, for Draw Things
+  and on-device picture models. It is remembered per conversation, recorded
+  on each message (tap "Negative prompt" under your message to see what was
+  used), restored on Retry and Repeat, and sent along with remote dispatch.
+* The model can look at an image file. A new view_image tool attaches any
+  image on disk (HEIC, WebP, TIFF… converted and downsampled) so a vision
+  model sees it directly, instead of opening it in the browser first.
+* Templated prompts confirm as an interactive tree. Each {a,b,c} section is a
+  list of check-circles with nested choices indented beneath the option that
+  contains them; toggle any option off and the permutation count updates
+  live, and only what is left runs.
+
 7.1.7
 --------------------
 * Private conversations are listed on iPhone again. The conversation index

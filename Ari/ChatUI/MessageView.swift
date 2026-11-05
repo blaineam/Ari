@@ -510,6 +510,10 @@ struct MessageView: View {
     /// nothing.
     @State private var upscaleError: String?
 
+    /// Whether this message's negative prompt is expanded. Collapsed by
+    /// default: it is there to be checked, not read every time.
+    @State private var showNegativePrompt = false
+
     /// The clip a processing sheet is open for.
     @State private var pipelineSource: URL?
     @State private var editingPicture: EditablePicture?
@@ -593,6 +597,48 @@ struct MessageView: View {
         return computed
     }
 
+    @ViewBuilder
+    private func negativePromptDisclosure(_ negative: String) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    showNegativePrompt.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: showNegativePrompt ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "minus.circle")
+                        .font(.caption2)
+                    Text("Negative prompt")
+                        .font(.caption2)
+                }
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.secondary.opacity(0.12))
+                .cornerRadius(8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("message.negativePrompt.toggle")
+
+            if showNegativePrompt {
+                Text(verbatim: negative)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(8)
+                    .accessibilityIdentifier("message.negativePrompt.body")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 50)
+    }
+
     var body: some View {
         VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 8) {
             HStack(alignment: .bottom, spacing: 10) {
@@ -664,6 +710,15 @@ struct MessageView: View {
                 }
             }
             
+            // What this prompt was steered AWAY from. Collapsed under the
+            // message so the conversation shows, at a glance, that a negative
+            // prompt was in force — and what it was, in one tap.
+            if currentMessage.isCurrentUser,
+               let negative = currentMessage.negativePrompt,
+               !negative.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                negativePromptDisclosure(negative)
+            }
+
             // Live preview of an in-flight Draw Things generation, in its own
             // view so sampling progress redraws only the preview — see
             // LiveGenerationPreview. MessageView must NOT observe the progress

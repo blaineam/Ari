@@ -488,6 +488,7 @@ final class ToolCallParserFormatsTests: XCTestCase {
         XCTAssertEqual(d("document_read", ["path": "a.pdf"]), "Read document a.pdf")
         XCTAssertEqual(d("document_create", ["path": "a.docx"]), "Create document a.docx")
         XCTAssertEqual(d("image_info", ["path": "i"]), "Image info i")
+        XCTAssertEqual(d("view_image", ["path": "i"]), "View image i")
         XCTAssertEqual(d("image_resize", ["path": "i"]), "Resize image i")
         XCTAssertEqual(d("image_convert", ["path": "i"]), "Convert image i")
         XCTAssertEqual(d("image_adjust", ["path": "i"]), "Adjust image i")

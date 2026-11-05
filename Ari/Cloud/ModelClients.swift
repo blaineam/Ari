@@ -2861,13 +2861,21 @@ extension CloudModelClient {
 
 // MARK: - Image Generation
 extension CloudModelClient {
-    func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai, inputImageDataArray: [Data] = []) async -> URL? {
+    /// - Parameter negativePrompt: what to steer away from for THIS request,
+    ///   from the conversation's Negative tab. nil leaves the stored setting
+    ///   (Draw Things' `DrawThings_NegativePrompt`, or the picture model's own)
+    ///   in charge. Only the engines that take one — Draw Things and on-device
+    ///   diffusion — can use it; the hosted image APIs have no such parameter.
+    func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai, inputImageDataArray: [Data] = [], negativePrompt: String? = nil) async -> URL? {
         lastImageGenerationError = nil
         // On this device, with Apple's Core ML Stable Diffusion. Text to image
         // only: the pipelines Ari downloads carry no image encoder.
         if provider == .local {
             do {
-                return try await LocalDiffusion.shared.generatePNGFile(prompt: prompt)
+                return try await LocalDiffusion.shared.generatePNGFile(
+                    prompt: prompt,
+                    negativePrompt: negativePrompt ?? ""
+                )
             } catch {
                 lastImageGenerationError = error.localizedDescription
                 return nil
@@ -2880,7 +2888,8 @@ extension CloudModelClient {
             return await generateDrawThingsImage(
                 from: prompt,
                 model: selectedModel,
-                inputImage: inputImageDataArray.first
+                inputImage: inputImageDataArray.first,
+                negativePrompt: negativePrompt
             )
         }
         
@@ -3182,11 +3191,13 @@ extension CloudModelClient {
         catalog: DrawThingsCatalog?,
         selection: String?,
         inputImage: Data?,
+        negativePrompt: String? = nil,
         defaults: UserDefaults
     ) -> DrawThingsGenerationRequest {
         var request = DrawThingsGenerationRequest()
         request.prompt = prompt
-        request.negativePrompt = defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
+        request.negativePrompt = negativePrompt
+            ?? defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
         request.modelFile = resolved?.file ?? selection
 
         request.sampler = profile.sampler
@@ -3250,10 +3261,13 @@ extension CloudModelClient {
 
     /// selected model through the catalog so the server always receives a file
     /// name rather than a display name.
+    /// - Parameter negativePrompt: this request's own negative prompt, which
+    ///   wins over the stored `DrawThings_NegativePrompt` setting.
     static func drawThingsRequest(
         prompt: String,
         model: String? = nil,
-        inputImage: Data? = nil
+        inputImage: Data? = nil,
+        negativePrompt: String? = nil
     ) -> DrawThingsGenerationRequest {
         let defaults = UserDefaults.standard
         let catalog = DrawThingsGRPCClientV2.cachedCatalog()
@@ -3275,13 +3289,15 @@ extension CloudModelClient {
                 catalog: catalog,
                 selection: selection,
                 inputImage: inputImage,
+                negativePrompt: negativePrompt,
                 defaults: defaults
             )
         }
 
         var request = DrawThingsGenerationRequest()
         request.prompt = prompt
-        request.negativePrompt = defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
+        request.negativePrompt = negativePrompt
+            ?? defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
         request.modelFile = resolved?.file ?? selection
         request.steps = defaults.object(forKey: "DrawThings_Steps") as? Int ?? 20
         request.guidanceScale = Float(defaults.object(forKey: "DrawThings_GuidanceScale") as? Double ?? 7.0)
@@ -3355,12 +3371,14 @@ extension CloudModelClient {
     private func generateDrawThingsImage(
         from prompt: String,
         model: String? = nil,
-        inputImage: Data? = nil
+        inputImage: Data? = nil,
+        negativePrompt: String? = nil
     ) async -> URL? {
         let request = CloudModelClient.drawThingsRequest(
             prompt: prompt,
             model: model,
-            inputImage: inputImage
+            inputImage: inputImage,
+            negativePrompt: negativePrompt
         )
         let client = CloudModelClient.drawThingsClient()
         let handler = drawThingsProgressHandler

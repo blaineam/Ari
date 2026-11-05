@@ -27,6 +27,16 @@ struct Message: Identifiable, Hashable, Codable {
     var generatedByProvider: ModelProvider? = nil
     var generatedByModel: String? = nil
 
+    /// The negative prompt that was in force when this (user) message was sent.
+    ///
+    /// The negative prompt used to live only in settings — global for Draw
+    /// Things, per-conversation for on-device models — so the conversation
+    /// never recorded what it actually generated against, and a retry silently
+    /// used whatever the settings happened to say by then. It is part of the
+    /// prompt, so it belongs on the message: the history can show it, and a
+    /// retry can restore it exactly.
+    var negativePrompt: String? = nil
+
     /// The remote-dispatch prompt this message came from, when it came from one.
     ///
     /// Dispatch results used to be matched to their place in the conversation
@@ -57,6 +67,7 @@ struct Message: Identifiable, Hashable, Codable {
         case generatedByProvider
         case generatedByModel
         case dispatchPromptID
+        case negativePrompt
         // Legacy keys for backward compatibility
         case imageURL
         case userImageURL
@@ -108,6 +119,7 @@ struct Message: Identifiable, Hashable, Codable {
         generatedByProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .generatedByProvider)
         generatedByModel = try container.decodeIfPresent(String.self, forKey: .generatedByModel)
         dispatchPromptID = try container.decodeIfPresent(UUID.self, forKey: .dispatchPromptID)
+        negativePrompt = try container.decodeIfPresent(String.self, forKey: .negativePrompt)
         
         // Handle backward compatibility with old URL properties (with safety checks)
         if imageFilename == nil && remoteImageURL == nil {
@@ -166,6 +178,7 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encodeIfPresent(generatedByProvider, forKey: .generatedByProvider)
         try container.encodeIfPresent(generatedByModel, forKey: .generatedByModel)
         try container.encodeIfPresent(dispatchPromptID, forKey: .dispatchPromptID)
+        try container.encodeIfPresent(negativePrompt, forKey: .negativePrompt)
     }
     
     // Standard initializer

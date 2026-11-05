@@ -589,7 +589,7 @@ final class CodeSessionToolExecutionTests: CodeSessionManagerTestCase {
         for tool in ["web_search", "web_fetch", "git_show", "git_add", "git_commit", "git_checkout", "browser_open",
                      "browser_eval", "browser_click", "browser_type", "browser_select", "browser_scroll", "browser_zoom",
                      "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create",
-                     "image_info", "image_resize", "image_convert", "image_adjust", "reveal_in_finder", "question",
+                     "image_info", "view_image", "image_resize", "image_convert", "image_adjust", "reveal_in_finder", "question",
                      "task", "worktree_prune", "worktree_diff", "worktree_merge"] {
             do {
                 _ = try await run(tool)

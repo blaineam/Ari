@@ -216,6 +216,8 @@ struct ToolCall: Identifiable, Codable {
             return "Create document \(parameters["path"] ?? "file")"
         case "image_info":
             return "Image info \(parameters["path"] ?? "file")"
+        case "view_image":
+            return "View image \(parameters["path"] ?? "file")"
         case "image_resize":
             return "Resize image \(parameters["path"] ?? "file")"
         case "image_convert":
@@ -264,7 +266,7 @@ struct ToolCall: Identifiable, Codable {
          "browser_network_body", "browser_tabs", "browser_zoom_region",
          "glob", "todoread", "batch", "skill", "lsp",
          "terminal_list", "terminal_read",
-         "memory_list", "memory_search", "document_read", "image_info"].contains(tool)
+         "memory_list", "memory_search", "document_read", "image_info", "view_image"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -357,6 +359,7 @@ extension ToolCallResult {
         case "skill": return "star.circle"
         case "task": return "person.crop.circle.badge.clock"
         case "lsp": return "brain.head.profile"
+        case "view_image": return "eye"
         default: return "wrench"
         }
     }
@@ -364,7 +367,7 @@ extension ToolCallResult {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "view_image", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -402,6 +405,15 @@ private let toolNameAliases: [String: String] = [
     "view_file_summary":  "read_file",
     "cat":                "read_file",
     "open_file":          "read_file",
+
+    // Looking AT an image, as opposed to reading its bytes
+    "view_image_from_file": "view_image",
+    "see_image":            "view_image",
+    "look_at_image":        "view_image",
+    "show_image":           "view_image",
+    "image_view":           "view_image",
+    "read_image":           "view_image",
+    "display_image":        "view_image",
 
     // File writing / creation
     "create":             "write_file",
@@ -486,6 +498,15 @@ private let parameterAliases: [String: [String: String]] = [
         "filepath":      "path",
         "from_line":     "start_line",
         "to_line":       "end_line",
+    ],
+    "view_image": [
+        "file":          "path",
+        "filename":      "path",
+        "file_path":     "path",
+        "filepath":      "path",
+        "image":         "path",
+        "image_path":    "path",
+        "url":           "path",
     ],
     "search_files": [
         "query":         "pattern",
@@ -2366,6 +2387,12 @@ enum CodeSessionNativeTools {
             tool("image_info", "Image dimensions and format for a workspace image.",
                  props: ["path": prop("string", "Image path", required: true)],
                  required: ["path"]),
+            tool("view_image", "LOOK at an image file: attaches the picture itself to the conversation so you can see it on your next turn. Use this for any image on disk (screenshots, photos, renders, diagrams) instead of opening it in the browser and screenshotting it. Returns the attachment confirmation, not the pixels as text.",
+                 props: [
+                    "path": prop("string", "Path to the image (workspace-relative, or absolute for a file the user pointed you at)", required: true),
+                    "max_dimension": prop("integer", "Longest edge to downsample to before attaching (default 1536)")
+                 ],
+                 required: ["path"]),
             tool("image_resize", "Resize a workspace image (aspect preserved if only one dimension given).",
                  props: [
                     "path": prop("string", "Source image", required: true),
@@ -2863,6 +2890,14 @@ enum ToolSafetyVerifier {
         }
         if tool == "document_read" || tool == "image_info" {
             return .safe(reason: "Read-only document/image inspection")
+        }
+        if tool == "view_image" {
+            // Reads one image and shows it to the model. Safe for a workspace
+            // path; anything else is the user's own file and they say so.
+            if let path = call.parameters["path"], context.isPathConfined(path) {
+                return .safe(reason: "Look at a workspace image")
+            }
+            return .needsApproval(reason: "Image path not confined to workspace")
         }
         if ["document_create", "image_resize", "image_convert", "image_adjust"].contains(tool) {
             let path = call.parameters["path"] ?? call.parameters["output"] ?? ""
