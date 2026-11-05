@@ -2327,7 +2327,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2413,7 +2413,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2559,7 +2559,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2792,7 +2792,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2879,7 +2879,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2966,7 +2966,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3009,7 +3009,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3037,7 +3037,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3065,7 +3065,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3096,7 +3096,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3133,7 +3133,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3170,7 +3170,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3205,7 +3205,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3234,7 +3234,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3263,7 +3263,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3290,7 +3290,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3317,7 +3317,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3344,7 +3344,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.1.7;
+				MARKETING_VERSION = 7.1.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;

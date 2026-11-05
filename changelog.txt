@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.1.8
 --------------------
 * The slideshow keeps your place. A picture generated into the conversation
   while the slideshow is open no longer throws you to some other slide (it
