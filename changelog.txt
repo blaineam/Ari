@@ -20,6 +20,14 @@ Ari Changelog
 * The model can look at an image file. A new view_image tool attaches any
   image on disk (HEIC, WebP, TIFF… converted and downsampled) so a vision
   model sees it directly, instead of opening it in the browser first.
+* Batches pick up where they left off. If Ari closed in the middle of a
+  templated or repeated prompt, the run used to vanish with no way back. Now
+  the conversation shows "Template run interrupted — 7 of 20 done" with Resume
+  (continues from the first prompt that hadn't finished, with the same
+  negative prompt) and Discard. A deliberate Stop, or a run that completes,
+  clears it. Prompts you had stacked while the model was answering come back
+  too. Kept on this device only, and sealed like the conversation itself for
+  private conversations.
 * Long prompts are read in full by the on-device Stable Diffusion models
   (the in-app .safetensors SD 1.5 / SD 2 / SDXL models). They used to stop
   listening after about 75 tokens (~55 words) — a paragraph's second half was

@@ -981,6 +981,12 @@ struct ChatView: View {
     // Per-conversation queue of prompts the user submitted while the bot was already responding.
     // Each item drains automatically when the active response finishes.
     @State private var queuedPrompts: [UUID: [QueuedPromptItem]] = [:]
+    /// A batch this conversation was running when the app closed, offered for
+    /// resuming (see BatchCheckpoint.swift).
+    @State private var interruptedBatch: PendingBatch?
+    /// Conversations whose repeat loop was stopped only because the app went to
+    /// the background — an interruption to resume from, not a Stop.
+    @State private var interruptedBatchConversations: Set<UUID> = []
 
     // Conversations whose in-flight run was started by the person at this
     // device — a direct submission, not a template/repeat permutation or a
@@ -2030,6 +2036,7 @@ struct ChatView: View {
                 if isRepeating {
                     shouldStopRepeating = true
                     stoppedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
+                    interruptedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
                     print("🛑 Stopping repeat requests due to app backgrounding")
                 }
 
@@ -2164,6 +2171,8 @@ struct ChatView: View {
                 }
 
                 selectedConversation = current
+                refreshInterruptedBatch()
+                restoreStackedPrompts()
 
                 if switchedConversation {
                     // Restore draft prompt if it exists
@@ -2227,6 +2236,13 @@ struct ChatView: View {
                 // which are used when executing queries via overrideProvider/overrideModel parameters
             }
         }
+        .onAppear {
+            refreshInterruptedBatch()
+            restoreStackedPrompts()
+        }
+        .onChange(of: chatModel.templateExecutionProgress.count) { _, _ in refreshInterruptedBatch() }
+        .onChange(of: chatModel.repeatExecutionProgress.count) { _, _ in refreshInterruptedBatch() }
+        .onChange(of: queuedPrompts) { old, new in persistQueuedPrompts(old: old, new: new) }
         .onChange(of: inputText) { oldValue, newValue in
             updateConversationTitle(newValue)
 
@@ -6267,6 +6283,69 @@ struct ChatView: View {
         executeTemplatePermutations()
     }
 
+    // MARK: - Interrupted batches (BatchCheckpoint.swift)
+
+    /// Look for a batch this conversation was running when the app closed.
+    private func refreshInterruptedBatch() {
+        guard let conversation = chatModel.current else {
+            interruptedBatch = nil
+            return
+        }
+        let running = chatModel.templateExecutionProgress[conversation.id] != nil
+            || chatModel.repeatExecutionProgress[conversation.id] != nil
+        guard !running,
+              let batch = BatchCheckpointStore.shared.load(conversationID: conversation.id),
+              batch.isResumable
+        else {
+            interruptedBatch = nil
+            return
+        }
+        print("♻️ Interrupted batch found for \(conversation.id): \(batch.kind.rawValue) \(batch.completed)/\(batch.total)")
+        interruptedBatch = batch
+    }
+
+    /// Carry on from the first item that hadn't finished.
+    private func resumeInterruptedBatch(_ batch: PendingBatch) {
+        guard chatModel.current?.id == batch.conversationID else { return }
+        interruptedBatch = nil
+        // Steer the same way the batch was started.
+        if let negative = batch.negativePrompt { negativeInputText = negative }
+        switch batch.kind {
+        case .templateList:
+            templatePermutations = batch.prompts
+            originalTemplateText = batch.originalText ?? ""
+            executeTemplatePermutations(startingAt: batch.completed)
+        case .templateLazy:
+            originalTemplateText = batch.originalText ?? ""
+            executeTemplatePermutationsLazy(template: batch.template ?? "", startingAt: batch.completed)
+        case .repeatPrompt:
+            repeatPromptMessage = Message(content: batch.repeatMessage ?? "", isCurrentUser: true)
+            repeatPrompt(count: batch.total, asImageGeneration: batch.repeatAsImageGeneration, startingAt: batch.completed)
+        }
+    }
+
+    private func discardInterruptedBatch(_ batch: PendingBatch) {
+        BatchCheckpointStore.shared.clear(conversationID: batch.conversationID)
+        interruptedBatch = nil
+    }
+
+    /// Prompts typed while the model was answering wait in a bar; bring a
+    /// conversation's back after a relaunch.
+    private func restoreStackedPrompts() {
+        guard let conversation = chatModel.current, queuedPrompts[conversation.id] == nil else { return }
+        let saved = BatchCheckpointStore.shared.loadStacked(conversationID: conversation.id)
+        guard !saved.isEmpty else { return }
+        queuedPrompts[conversation.id] = saved.map { QueuedPromptItem(id: $0.id, text: $0.text) }
+    }
+
+    private func persistQueuedPrompts(old: [UUID: [QueuedPromptItem]], new: [UUID: [QueuedPromptItem]]) {
+        for id in Set(old.keys).union(new.keys) where old[id] != new[id] {
+            let isPrivate = chatModel.privateConversations.contains { $0.id == id }
+            let prompts = (new[id] ?? []).map { BatchCheckpointStore.StackedPrompt(id: $0.id, text: $0.text) }
+            BatchCheckpointStore.shared.saveStacked(prompts, conversationID: id, isPrivate: isPrivate)
+        }
+    }
+
     // MARK: - Composer fields (prompt / negative prompt)
 
     /// Whether this conversation's picture engine takes a negative prompt, and
@@ -6452,6 +6531,15 @@ struct ChatView: View {
                 }
             }
 
+            // A batch that was running when the app closed: offer to pick it up.
+            if let batch = interruptedBatch, batch.conversationID == chatModel.current?.id {
+                InterruptedBatchBanner(
+                    batch: batch,
+                    onResume: { resumeInterruptedBatch(batch) },
+                    onDiscard: { discardInterruptedBatch(batch) }
+                )
+            }
+
             // Queue progress indicator (only show for current conversation)
             if let currentConv = chatModel.current {
                 // Template execution progress
@@ -6506,6 +6594,7 @@ struct ChatView: View {
                         Button(action: {
                             print("🛑 User clicked STOP button for template queue in conversation: \(currentConv.id)")
                             stoppedBatchConversations.insert(currentConv.id)
+                            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
                             chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
                             chatModel.pausedTemplateExecutions.remove(currentConv.id)
                             conversationsLoading.remove(currentConv.id)
@@ -6561,6 +6650,7 @@ struct ChatView: View {
                         Button(action: {
                             print("🛑 User clicked STOP button for repeat queue in conversation: \(currentConv.id)")
                             stoppedBatchConversations.insert(currentConv.id)
+                            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
                             // Cancel the task
                             if let task = chatModel.repeatExecutionTasks[currentConv.id] {
                                 task.cancel()
@@ -7687,6 +7777,7 @@ struct ChatView: View {
                     if templateTargetConversationID == conversation.id {
                         stoppedBatchConversations.insert(conversation.id)
                     }
+                    BatchCheckpointStore.shared.clear(conversationID: conversation.id)
                     chatModel.templateExecutionProgress.removeValue(forKey: conversation.id)
                     chatModel.pausedTemplateExecutions.remove(conversation.id)
                     conversationsLoading.remove(conversation.id)
@@ -7736,6 +7827,7 @@ struct ChatView: View {
                     if repeatTargetConversationID == conversation.id {
                         stoppedBatchConversations.insert(conversation.id)
                     }
+                    BatchCheckpointStore.shared.clear(conversationID: conversation.id)
                     // Cancel the task
                     if let task = chatModel.repeatExecutionTasks[conversation.id] {
                         task.cancel()
@@ -10580,6 +10672,9 @@ struct ChatView: View {
         shouldStopTemplate = true
         stoppedBatchConversations.formUnion(chatModel.templateExecutionProgress.keys)
         stoppedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
+        for id in Set(chatModel.templateExecutionProgress.keys).union(chatModel.repeatExecutionProgress.keys) {
+            BatchCheckpointStore.shared.clear(conversationID: id)
+        }
         // Cancel all template tasks
         for (convID, task) in chatModel.templateExecutionTasks {
             task.cancel()
@@ -11312,7 +11407,7 @@ struct ChatView: View {
 
             // Stop any running queues (template or repeat) for the current conversation
             stoppedBatchConversations.insert(currentConv.id)
-            stoppedBatchConversations.insert(currentConv.id)
+            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
 
             // Cancel and clean up template tasks
             if let templateTask = chatModel.templateExecutionTasks[currentConv.id] {
@@ -11611,7 +11706,9 @@ struct ChatView: View {
         #endif
     }
 
-    func repeatPrompt(count: Int, asImageGeneration: Bool = false) {
+    /// - Parameter startIndex: how many sends already happened, when resuming an
+    ///   interrupted repeat (see BatchCheckpoint.swift).
+    func repeatPrompt(count: Int, asImageGeneration: Bool = false, startingAt startIndex: Int = 0) {
         guard let message = repeatPromptMessage else { return }
         guard let targetConvID = chatModel.current?.id else { return }
 
@@ -11725,7 +11822,13 @@ struct ChatView: View {
                 stoppedBatchConversations.remove(targetConversation.id)
                 repeatTargetConversationID = targetConversation.id
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
-                chatModel.repeatExecutionProgress[targetConversation.id] = (0, count)
+                chatModel.repeatExecutionProgress[targetConversation.id] = (startIndex, count)
+                BatchCheckpointStore.shared.begin(PendingBatch(
+                    conversationID: targetConversation.id, kind: .repeatPrompt,
+                    isPrivate: targetConversation.isPrivate, repeatMessage: message.content,
+                    repeatAsImageGeneration: asImageGeneration, total: count, completed: startIndex,
+                    negativePrompt: currentNegativePrompt
+                ))
                 print("🔒 Repeat progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
                 updateIdleTimerState()
@@ -11734,7 +11837,10 @@ struct ChatView: View {
 
             print("🎯 Repeat execution targeting conversation: \(targetConversation.id)")
 
+            var completedCount = startIndex
             for i in 1...count {
+                // Already sent before the app closed.
+                if i <= startIndex { continue }
                 // Check if task was cancelled (e.g., via Stop Other Conversation)
                 if Task.isCancelled {
                     print("🛑 Repeat task cancelled at iteration \(i) of \(count)")
@@ -11825,6 +11931,8 @@ struct ChatView: View {
                     print("⚠️ Repeat iteration \(i) of \(count) could not be started — stopping")
                     break
                 }
+                completedCount = i
+                BatchCheckpointStore.shared.markCompleted(conversationID: targetConversation.id, completed: i)
 
                 // Check if cancelled while waiting
                 if stoppedBatchConversations.contains(targetConversation.id) || Task.isCancelled {
@@ -11844,7 +11952,18 @@ struct ChatView: View {
                 }
             }
 
+            let repeatStopFlag = await MainActor.run {
+                stoppedBatchConversations.contains(targetConversation.id)
+                    && !interruptedBatchConversations.contains(targetConversation.id)
+            }
+            BatchCheckpointStore.shared.finish(
+                conversationID: targetConversation.id,
+                ranToEnd: completedCount >= count,
+                userStopped: Task.isCancelled || repeatStopFlag
+            )
+
             await MainActor.run {
+                interruptedBatchConversations.remove(targetConversation.id)
                 isRepeating = false
                 repeatPromptMessage = nil
                 repeatTargetConversationID = nil
@@ -11865,7 +11984,9 @@ struct ChatView: View {
         print("📝 Stored repeat task for conversation: \(targetConvID)")
     }
 
-    func executeTemplatePermutations() {
+    /// - Parameter startIndex: how many of the permutations already ran, when
+    ///   resuming an interrupted batch (see BatchCheckpoint.swift).
+    func executeTemplatePermutations(startingAt startIndex: Int = 0) {
         guard !templatePermutations.isEmpty else { return }
         guard let targetConvID = chatModel.current?.id else { return }
 
@@ -11939,8 +12060,15 @@ struct ChatView: View {
                 stoppedBatchConversations.remove(targetConversation.id)
                 templateTargetConversationID = targetConversation.id
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
-                chatModel.templateExecutionProgress[targetConversation.id] = (0, templatePermutations.count)
+                chatModel.templateExecutionProgress[targetConversation.id] = (startIndex, templatePermutations.count)
                 templateRunStartedAt[targetConversation.id] = Date()
+                // Checkpoint, so the run can be picked up if the app closes.
+                BatchCheckpointStore.shared.begin(PendingBatch(
+                    conversationID: targetConversation.id, kind: .templateList,
+                    isPrivate: targetConversation.isPrivate, prompts: templatePermutations,
+                    total: templatePermutations.count, completed: startIndex,
+                    negativePrompt: currentNegativePrompt, originalText: originalTemplateText
+                ))
                 print("🔒 Template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
                 updateIdleTimerState()
@@ -11949,7 +12077,13 @@ struct ChatView: View {
 
             print("🎯 Template execution targeting conversation: \(targetConversation.id)")
 
+            let totalItems = templatePermutations.count
+            var completedCount = startIndex
+
             for (index, permutation) in templatePermutations.enumerated() {
+                // Already ran before the app closed.
+                if index < startIndex { continue }
+
                 // Check if task was cancelled (e.g., via Stop Other Conversation)
                 if Task.isCancelled {
                     print("🛑 Template task cancelled at permutation \(index + 1) of \(templatePermutations.count)")
@@ -11998,6 +12132,8 @@ struct ChatView: View {
                 } else {
                     print("⚠️ Permutation \(index + 1) was refused before starting")
                 }
+                completedCount = index + 1
+                BatchCheckpointStore.shared.markCompleted(conversationID: targetConversation.id, completed: completedCount)
 
 
                 // Small delay between requests (check stop flag on MainActor)
@@ -12007,10 +12143,24 @@ struct ChatView: View {
                 }
             }
 
+            // Decide the checkpoint's fate BEFORE the stop flag is cleared below:
+            // finished or deliberately stopped ends the batch; anything else
+            // (app closed or backgrounded, a prompt refused) leaves it to resume.
+            let listStopFlag = await MainActor.run {
+                stoppedBatchConversations.contains(targetConversation.id)
+                    && !interruptedBatchConversations.contains(targetConversation.id)
+            }
+            BatchCheckpointStore.shared.finish(
+                conversationID: targetConversation.id,
+                ranToEnd: completedCount >= totalItems,
+                userStopped: Task.isCancelled || listStopFlag
+            )
+
             await MainActor.run {
                 // Only clear shared state if it still belongs to this run —
                 // another conversation may have started a batch in the meantime.
                 stoppedBatchConversations.remove(targetConversation.id)
+                interruptedBatchConversations.remove(targetConversation.id)
                 if templateTargetConversationID == targetConversation.id {
                     isExecutingTemplate = false
                     templatePermutations = []
@@ -12034,7 +12184,8 @@ struct ChatView: View {
         print("📝 Stored template task for conversation: \(targetConvID)")
     }
 
-    func executeTemplatePermutationsLazy(template: String) {
+    /// - Parameter startIndex: how many permutations already ran, when resuming.
+    func executeTemplatePermutationsLazy(template: String, startingAt startIndex: Int = 0) {
         guard let targetConvID = chatModel.current?.id else { return }
 
         let task = Task {
@@ -12106,8 +12257,14 @@ struct ChatView: View {
                 stoppedBatchConversations.remove(targetConversation.id)
                 templateTargetConversationID = targetConversation.id
                 // Initialize with unknown total (0 means unknown/lazy mode)
-                chatModel.templateExecutionProgress[targetConversation.id] = (0, 0)
+                chatModel.templateExecutionProgress[targetConversation.id] = (startIndex, 0)
                 templateRunStartedAt[targetConversation.id] = Date()
+                BatchCheckpointStore.shared.begin(PendingBatch(
+                    conversationID: targetConversation.id, kind: .templateLazy,
+                    isPrivate: targetConversation.isPrivate, template: template,
+                    total: 0, completed: startIndex,
+                    negativePrompt: currentNegativePrompt, originalText: originalTemplateText
+                ))
                 print("🔒 Lazy template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
                 updateIdleTimerState()
@@ -12117,12 +12274,16 @@ struct ChatView: View {
             print("🎯 Lazy template execution targeting conversation: \(targetConversation.id)")
 
             var index = 0
+            var stoppedEarly = false
             for permutation in sequence {
                 index += 1
+                // Already ran before the app closed.
+                if index <= startIndex { continue }
 
                 // Check if task was cancelled (e.g., via Stop Other Conversation)
                 if Task.isCancelled {
                     print("🛑 Lazy template task cancelled at permutation \(index)")
+                    stoppedEarly = true
                     break
                 }
 
@@ -12130,6 +12291,7 @@ struct ChatView: View {
                 let shouldStop = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStop {
                     print("🛑 Stopped lazy template execution at permutation \(index)")
+                    stoppedEarly = true
                     break
                 }
 
@@ -12142,6 +12304,7 @@ struct ChatView: View {
                 let shouldStopAfterPause = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStopAfterPause {
                     print("🛑 Stopped lazy template execution while paused at permutation \(index)")
+                    stoppedEarly = true
                     break
                 }
 
@@ -12166,6 +12329,7 @@ struct ChatView: View {
 
                 if ranPermutation {
                     print("✅ Conversation finished processing lazy permutation \(index)")
+                    BatchCheckpointStore.shared.markCompleted(conversationID: targetConversation.id, completed: index)
                 } else {
                     // Refused before starting — stop rather than spinning through
                     // permutations that produce no output.
@@ -12181,6 +12345,7 @@ struct ChatView: View {
                             self.chatModel.update(conversation)
                         }
                     }
+                    stoppedEarly = true
                     break
                 }
 
@@ -12191,10 +12356,24 @@ struct ChatView: View {
                 }
             }
 
+            // Decide the checkpoint's fate BEFORE the stop flag is cleared below:
+            // finished or deliberately stopped ends the batch; anything else
+            // (app closed or backgrounded, a prompt refused) leaves it to resume.
+            let listStopFlag = await MainActor.run {
+                stoppedBatchConversations.contains(targetConversation.id)
+                    && !interruptedBatchConversations.contains(targetConversation.id)
+            }
+            BatchCheckpointStore.shared.finish(
+                conversationID: targetConversation.id,
+                ranToEnd: !stoppedEarly,
+                userStopped: Task.isCancelled || listStopFlag
+            )
+
             await MainActor.run {
                 // Only clear shared state if it still belongs to this run —
                 // another conversation may have started a batch in the meantime.
                 stoppedBatchConversations.remove(targetConversation.id)
+                interruptedBatchConversations.remove(targetConversation.id)
                 if templateTargetConversationID == targetConversation.id {
                     isExecutingTemplate = false
                     templatePermutations = []
