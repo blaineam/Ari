@@ -408,7 +408,9 @@ public final class CheckpointPipeline: @unchecked Sendable {
     // MARK: Text
 
     struct Conditioning {
-        /// [batch, 77, context]: positive first, then negative when guided.
+        /// [batch, chunks × 77, context]: positive first, then negative when
+        /// guided. One 77-position window per `CLIPTokenizer.chunkLength`
+        /// prompt tokens, so a long prompt is read in full.
         var context: MLXArray
         /// SDXL only: pooled CLIP-G and the size/crop ids.
         var textTime: (MLXArray, MLXArray)?
@@ -416,11 +418,31 @@ public final class CheckpointPipeline: @unchecked Sendable {
 
     func encode(prompt: String, negative: String, guided: Bool, width: Int, height: Int) -> Conditioning {
         let texts = guided ? [prompt, negative] : [prompt]
+        // Tokenize once; the two SDXL encoders only differ in padding.
+        let bodies = texts.map { tokenizer.promptChunks($0) }
+        // Both sides of a guided batch need the same context length, so the
+        // shorter prompt is padded out with empty windows.
+        let chunks = bodies.map(\.count).max() ?? 1
+        let window = CLIPTokenizer.maximumLength
+
         func batch(_ padding: CLIPTokenizer.Padding) -> (MLXArray, MLXArray) {
-            let rows = texts.map { tokenizer.tokenize($0, padding: padding) }
-            let ids = MLXArray(rows.flatMap { $0 }).reshaped(rows.count, CLIPTokenizer.maximumLength)
+            let rows: [[Int32]] = bodies.flatMap { body in
+                (0 ..< chunks).map { tokenizer.window($0 < body.count ? body[$0] : [], padding: padding) }
+            }
+            let ids = MLXArray(rows.flatMap { $0 }).reshaped(rows.count, window)
             let ends = MLXArray(rows.map { Int32(CLIPTokenizer.endIndex(of: $0)) })
             return (ids, ends)
+        }
+        /// [texts × chunks, 77, D] → [texts, chunks × 77, D]: each text's
+        /// windows laid end to end along the sequence axis.
+        func joined(_ x: MLXArray) -> MLXArray {
+            x.reshaped(texts.count, chunks * window, x.dim(-1))
+        }
+        /// The pooled vector is the FIRST window's (as Automatic1111 does):
+        /// it summarises the prompt's opening, and the U-Net is conditioned
+        /// on one pooled vector per image.
+        func firstWindow(_ pooled: MLXArray) -> MLXArray {
+            pooled.reshaped(texts.count, chunks, pooled.dim(-1))[0..., 0]
         }
 
         switch checkpoint.family {
@@ -431,20 +453,20 @@ public final class CheckpointPipeline: @unchecked Sendable {
             let second = textEncoder2!(ids2, endIndices: ends2)
             // Both from the penultimate layer, without the final norm.
             let context = concatenated(
-                [first.hiddenStates[first.hiddenStates.count - 2],
-                 second.hiddenStates[second.hiddenStates.count - 2]],
+                [joined(first.hiddenStates[first.hiddenStates.count - 2]),
+                 joined(second.hiddenStates[second.hiddenStates.count - 2])],
                 axis: -1
             )
-            let pooled = second.pooledOutput
+            let pooled = firstWindow(second.pooledOutput)
             let ids: [Float] = [Float(height), Float(width), 0, 0, Float(height), Float(width)]
             let timeIds = repeated(MLXArray(ids).reshaped(1, 6), count: texts.count, axis: 0)
             return Conditioning(context: context, textTime: (pooled, timeIds))
         case .sd15:
             let (ids, ends) = batch(.endToken)
-            return Conditioning(context: textEncoder!(ids, endIndices: ends).lastHiddenState, textTime: nil)
+            return Conditioning(context: joined(textEncoder!(ids, endIndices: ends).lastHiddenState), textTime: nil)
         case .sd2:
             let (ids, ends) = batch(.zero)
-            return Conditioning(context: textEncoder!(ids, endIndices: ends).lastHiddenState, textTime: nil)
+            return Conditioning(context: joined(textEncoder!(ids, endIndices: ends).lastHiddenState), textTime: nil)
         }
     }
 

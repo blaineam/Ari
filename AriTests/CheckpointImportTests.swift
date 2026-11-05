@@ -372,6 +372,96 @@ final class CheckpointImportTests: XCTestCase {
         XCTAssertEqual(long.last, CLIPTokenizer.endToken, "a long prompt is cut but keeps its end token")
     }
 
+    // MARK: Prompts longer than 75 tokens
+
+    /// A prompt used to be cut at 75 tokens, silently dropping the back half of
+    /// a paragraph. It is now split into windows, each encoded separately.
+    func testAShortPromptIsStillOneUnchangedWindow() throws {
+        let tokenizer = try CLIPTokenizer.bundled()
+        for padding in [CLIPTokenizer.Padding.endToken, .zero] {
+            let windows = tokenizer.tokenizeChunks("a cat", padding: padding)
+            XCTAssertEqual(windows, [tokenizer.tokenize("a cat", padding: padding)],
+                           "a prompt that fits must encode exactly as before")
+        }
+        XCTAssertEqual(tokenizer.chunkCount(for: ""), 1)
+        XCTAssertEqual(tokenizer.chunkCount(for: String(repeating: "lighthouse ", count: 75)), 1)
+    }
+
+    func testALongPromptIsReadInFullAcrossWindows() throws {
+        let tokenizer = try CLIPTokenizer.bundled()
+        let text = String(repeating: "lighthouse ", count: 200)   // 200 tokens, no punctuation
+        let windows = tokenizer.tokenizeChunks(text, padding: .zero)
+        XCTAssertEqual(windows.count, 3, "75 + 75 + 50")
+        for window in windows {
+            XCTAssertEqual(window.count, 77)
+            XCTAssertEqual(window.first, CLIPTokenizer.startToken)
+            XCTAssertTrue(window.contains(CLIPTokenizer.endToken))
+        }
+        // Nothing lost: the windows' bodies are the whole prompt, in order.
+        let bodies = tokenizer.promptChunks(text)
+        XCTAssertEqual(bodies.flatMap { $0 }, tokenizer.encode(text))
+        XCTAssertEqual(bodies.map(\.count), [75, 75, 50])
+    }
+
+    func testAParagraphKeepsEveryTokenWhenItIsSplit() throws {
+        let tokenizer = try CLIPTokenizer.bundled()
+        let text = "A weathered lighthouse on a cliff at sunset, waves crashing against the rocks below, "
+            + "gulls wheeling in a copper sky. Inside the lantern room a keeper pours tea, steam curling "
+            + "past the old brass lens, while a storm gathers far out over the water, dark and slow, "
+            + "its lightning lighting the clouds from within. Painted in thick oil, warm light, grain. "
+            + "In the foreground a small wooden boat rocks beside a mossy jetty, a lantern swinging from "
+            + "its mast, and on the shore a dog waits, ears raised, watching the horizon for a sail."
+        let ids = tokenizer.encode(text)
+        XCTAssertGreaterThan(ids.count, 75, "the fixture must actually be longer than one window")
+        let bodies = tokenizer.promptChunks(text)
+        XCTAssertGreaterThan(bodies.count, 1)
+        XCTAssertEqual(bodies.flatMap { $0 }, ids, "splitting at punctuation must not drop or reorder tokens")
+        XCTAssertTrue(bodies.allSatisfy { $0.count <= CLIPTokenizer.chunkLength })
+    }
+
+    func testAWindowEndsAfterPunctuationRatherThanMidPhrase() {
+        // Ids 1…100, with 99 standing in for a comma at index 70 — inside the
+        // last 20 of the first 75.
+        var ids = Array(Int32(1)...Int32(100))
+        ids[70] = 99
+        let chunks = CLIPTokenizer.split(ids, boundaries: [99])
+        XCTAssertEqual(chunks[0].count, 71, "the window ends just after the comma")
+        XCTAssertEqual(chunks[0].last, 99)
+        XCTAssertEqual(chunks.flatMap { $0 }, ids)
+    }
+
+    func testAPunctuationMarkTooFarBackIsIgnored() {
+        var ids = Array(Int32(1)...Int32(100))
+        ids[10] = 99   // far from the window's end: cutting here would waste most of it
+        let chunks = CLIPTokenizer.split(ids, boundaries: [99])
+        XCTAssertEqual(chunks[0].count, 75)
+        XCTAssertEqual(chunks.flatMap { $0 }, ids)
+    }
+
+    func testPunctuationNeverStallsTheSplit() {
+        // Every id a boundary: each window must still advance.
+        let ids = Array(repeating: Int32(5), count: 400)
+        let chunks = CLIPTokenizer.split(ids, boundaries: [5])
+        XCTAssertEqual(chunks.flatMap { $0 }.count, ids.count)
+        XCTAssertTrue(chunks.allSatisfy { !$0.isEmpty })
+    }
+
+    func testThereIsACeilingOnHowManyWindowsOnePromptMakes() {
+        let ids = Array(repeating: Int32(5), count: 5_000)
+        let chunks = CLIPTokenizer.split(ids, boundaries: [])
+        XCTAssertEqual(chunks.count, CLIPTokenizer.maximumChunks)
+    }
+
+    func testAShortNegativePromptIsPaddedWithEmptyWindowsToMatch() throws {
+        let tokenizer = try CLIPTokenizer.bundled()
+        let windows = tokenizer.tokenizeChunks("blurry", padding: .endToken, chunks: 3)
+        XCTAssertEqual(windows.count, 3)
+        XCTAssertEqual(windows[1], tokenizer.tokenize("", padding: .endToken),
+                       "the padding windows are the encoding of an empty prompt")
+        XCTAssertEqual(windows[2], windows[1])
+        XCTAssertEqual(windows[0], tokenizer.tokenize("blurry", padding: .endToken))
+    }
+
     func testTextOutsideASCIIIsNotDropped() throws {
         let tokenizer = try CLIPTokenizer.bundled()
         XCTAssertFalse(tokenizer.encode("東京").isEmpty)

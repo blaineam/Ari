@@ -20,6 +20,15 @@ Ari Changelog
 * The model can look at an image file. A new view_image tool attaches any
   image on disk (HEIC, WebP, TIFF… converted and downsampled) so a vision
   model sees it directly, instead of opening it in the browser first.
+* Long prompts are read in full by the on-device Stable Diffusion models
+  (the in-app .safetensors SD 1.5 / SD 2 / SDXL models). They used to stop
+  listening after about 75 tokens (~55 words) — a paragraph's second half was
+  silently ignored, because the CLIP text encoder only reads 77 positions.
+  The prompt, and the negative prompt, are now split into 75-token windows
+  (breaking after a comma or full stop where there is one, so a phrase isn't
+  cut in two), each encoded on its own and joined into a longer context.
+  Prompts that already fit encode exactly as before. The downloaded Core ML
+  models have a fixed 77-position input and still stop at 75 tokens.
 * Auto-export pictures, per conversation, on iPhone, iPad and Mac. Pick a
   folder (Auto-Export Pictures… in the menu) and every picture is saved there
   as it is made — decrypted, including from private conversations (the screen

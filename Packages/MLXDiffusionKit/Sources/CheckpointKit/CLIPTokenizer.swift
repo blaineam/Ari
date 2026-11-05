@@ -39,6 +39,8 @@ public final class CLIPTokenizer: @unchecked Sendable {
     }
 
     private let ranks: [Pair: Int]
+    /// Token ids for `, . ; ! ?` — where a long prompt prefers to be split.
+    private let boundaryTokens: Set<Int32>
     public let vocabulary: [String: Int32]
     private let byteEncoder: [UInt8: Character]
     private var cache: [String: [String]] = [:]
@@ -95,6 +97,7 @@ public final class CLIPTokenizer: @unchecked Sendable {
         add("<|startoftext|>")
         add("<|endoftext|>")
         self.vocabulary = vocabulary
+        self.boundaryTokens = Set([",", ".", ";", "!", "?"].compactMap { vocabulary[$0 + "</w>"] })
     }
 
     /// GPT-2's reversible byte → printable character table, in CLIP's order.
@@ -169,7 +172,78 @@ public final class CLIPTokenizer: @unchecked Sendable {
         return ids
     }
 
+    // MARK: Prompts longer than one window
+
+    /// Prompt tokens that fit in one 77-id window, between its start and end.
+    public static let chunkLength = maximumLength - 2
+
+    /// The most windows one prompt is split into (16 × 75 = 1,200 tokens);
+    /// anything past that is dropped. A ceiling on cost, not a practical limit.
+    public static let maximumChunks = 16
+
+    /// A prompt's token ids split into windows of at most `chunkLength`.
+    ///
+    /// CLIP only ever reads 77 positions, but a Stable Diffusion U-Net's
+    /// cross-attention accepts a context of ANY length. So a long prompt is
+    /// encoded one window at a time and the windows are concatenated into a
+    /// longer context (Automatic1111's method) — instead of being cut off at
+    /// 75 tokens, which silently discarded the back half of a paragraph.
+    ///
+    /// A window that fills up with more to come ends just after the last
+    /// punctuation in its final `backtrack` ids when there is one, so a phrase
+    /// isn't sliced in two (the rest starts the next window). A prompt that
+    /// fits in one window comes back unchanged. Always at least one (possibly
+    /// empty) window.
+    public static func split(
+        _ ids: [Int32], boundaries: Set<Int32>,
+        length: Int = chunkLength, backtrack: Int = 20, limit: Int = maximumChunks
+    ) -> [[Int32]] {
+        guard !ids.isEmpty else { return [[]] }
+        var chunks: [[Int32]] = []
+        var start = 0
+        while start < ids.count, chunks.count < limit {
+            var end = min(start + length, ids.count)
+            if end < ids.count {
+                let lowest = max(start, end - backtrack)
+                if let cut = (lowest..<end).last(where: { boundaries.contains(ids[$0]) }) {
+                    end = cut + 1
+                }
+            }
+            chunks.append(Array(ids[start..<end]))
+            start = end
+        }
+        return chunks
+    }
+
+    /// The prompt's token ids, split into windows (see `split`).
+    public func promptChunks(_ text: String) -> [[Int32]] {
+        Self.split(encode(text), boundaries: boundaryTokens)
+    }
+
+    /// How many 77-id windows `text` needs.
+    public func chunkCount(for text: String) -> Int {
+        promptChunks(text).count
+    }
+
+    /// One window: start, `body`, end, then padding to exactly 77 ids.
+    public func window(_ body: [Int32], padding: Padding) -> [Int32] {
+        var ids = [Self.startToken] + body + [Self.endToken]
+        ids += Array(repeating: padding.value, count: Self.maximumLength - ids.count)
+        return ids
+    }
+
+    /// `text` as windows of exactly 77 ids, padded out to at least `chunks`
+    /// windows with empty ones (the encoding of an empty prompt). That is how
+    /// a short negative prompt is lined up against a long positive one: both
+    /// sides of the guided batch must have the same context length.
+    public func tokenizeChunks(_ text: String, padding: Padding, chunks minimum: Int = 1) -> [[Int32]] {
+        var windows = promptChunks(text).map { window($0, padding: padding) }
+        while windows.count < minimum { windows.append(window([], padding: padding)) }
+        return windows
+    }
+
     /// Exactly 77 ids: start, the prompt (truncated to fit), end, padding.
+    /// The first window only — see `tokenizeChunks` for the whole prompt.
     public func tokenize(_ text: String, padding: Padding) -> [Int32] {
         let body = encode(text).prefix(Self.maximumLength - 2)
         var ids = [Self.startToken] + body + [Self.endToken]
