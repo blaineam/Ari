@@ -373,31 +373,42 @@ struct AutoExportSettingsView: View {
                 }
 
                 Section {
-                    Button {
-                        showingPicker = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "folder")
-                            if let config {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: URL(fileURLWithPath: config.basePath).lastPathComponent)
-                                    Text(verbatim: config.basePath)
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                                Spacer()
-                                Text("Change").foregroundColor(.accentColor)
-                            } else {
-                                Text("Choose Folder…")
+                    HStack(spacing: 12) {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                        if let config {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: URL(fileURLWithPath: config.basePath).lastPathComponent)
+                                Text(verbatim: config.basePath)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
+                        } else {
+                            Text("No folder chosen")
+                                .foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 8)
+                        Button(config == nil ? "Choose Folder…" : "Change…") {
+                            showingPicker = true
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("autoexport.chooseFolder")
                     }
-                    .accessibilityIdentifier("autoexport.chooseFolder")
 
                     if config != nil {
-                        TextField("Subfolder (optional)", text: $subpath)
+                        // Same two-column rhythm as the folder row above, with no
+                        // label column (that would turn a Mac form into a grid).
+                        HStack(spacing: 12) {
+                            Image(systemName: "arrow.turn.down.right")
+                                .foregroundStyle(.secondary)
+                            TextField(
+                                "Subfolder",
+                                text: $subpath,
+                                prompt: Text("Subfolder (optional), e.g. Pictures/Ari")
+                            )
+                            .labelsHidden()
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -407,6 +418,7 @@ struct AutoExportSettingsView: View {
                                 persist()
                             }
                             .accessibilityIdentifier("autoexport.subfolder")
+                        }
                     }
                 } header: {
                     Text("Folder")
@@ -443,15 +455,21 @@ struct AutoExportSettingsView: View {
 
                 if config != nil {
                     Section {
-                        Button("Stop Exporting", role: .destructive) {
+                        Button(role: .destructive) {
                             store.set(nil, for: conversationID)
                             config = nil
                             subpath = ""
+                        } label: {
+                            Text("Stop Exporting")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.red)
                         .accessibilityIdentifier("autoexport.remove")
                     }
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle(Text("Auto-Export"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -470,7 +488,7 @@ struct AutoExportSettingsView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 420)
+        .frame(minWidth: 480, minHeight: 460)
         #endif
         .onAppear {
             config = store.config(for: conversationID)
