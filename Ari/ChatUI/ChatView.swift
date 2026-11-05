@@ -11923,6 +11923,11 @@ struct ChatView: View {
             print("   - provider: \(conversationProvider.rawValue)")
             print("   - model: \(conversationModel)")
 
+            // The negative prompt this batch was started with, held for every
+            // item. Each run used to read the composer's live field instead, so
+            // opening another conversation (which loads ITS negative prompt into
+            // the composer) silently dropped it for the rest of the batch.
+            let batchNegativePrompt = await MainActor.run { currentNegativePrompt }
             await MainActor.run {
                 isRepeating = true
                 shouldStopRepeating = false
@@ -11936,7 +11941,7 @@ struct ChatView: View {
                     conversationID: targetConversation.id, kind: .repeatPrompt,
                     isPrivate: targetConversation.isPrivate, repeatMessage: message.content,
                     repeatAsImageGeneration: asImageGeneration, total: count, completed: startIndex,
-                    negativePrompt: currentNegativePrompt
+                    negativePrompt: batchNegativePrompt
                 ))
                 print("🔒 Repeat progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
@@ -12034,7 +12039,8 @@ struct ChatView: View {
                     provider: conversationProvider,
                     model: conversationModel,
                     conversationID: targetConversation.id,
-                    forceImageGeneration: asImageGeneration
+                    forceImageGeneration: asImageGeneration,
+                    negativePrompt: batchNegativePrompt
                 )
                 if !ranIteration {
                     print("⚠️ Repeat iteration \(i) of \(count) could not be started — stopping")
@@ -12161,6 +12167,11 @@ struct ChatView: View {
             print("   - provider: \(conversationProvider.rawValue)")
             print("   - model: \(conversationModel)")
 
+            // The negative prompt this batch was started with, held for every
+            // item. Each run used to read the composer's live field instead, so
+            // opening another conversation (which loads ITS negative prompt into
+            // the composer) silently dropped it for the rest of the batch.
+            let batchNegativePrompt = await MainActor.run { currentNegativePrompt }
             await MainActor.run {
                 isExecutingTemplate = true
                 shouldStopTemplate = false
@@ -12176,7 +12187,7 @@ struct ChatView: View {
                     conversationID: targetConversation.id, kind: .templateList,
                     isPrivate: targetConversation.isPrivate, prompts: templatePermutations,
                     total: templatePermutations.count, completed: startIndex,
-                    negativePrompt: currentNegativePrompt, originalText: originalTemplateText
+                    negativePrompt: batchNegativePrompt, originalText: originalTemplateText
                 ))
                 print("🔒 Template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
@@ -12234,7 +12245,8 @@ struct ChatView: View {
                     permutation,
                     provider: conversationProvider,
                     model: conversationModel,
-                    conversationID: targetConversation.id
+                    conversationID: targetConversation.id,
+                    negativePrompt: batchNegativePrompt
                 )
                 if ranPermutation {
                     print("✅ Conversation finished processing permutation \(index + 1)")
@@ -12358,6 +12370,11 @@ struct ChatView: View {
             // Create lazy sequence
             let sequence = PromptTemplateParser.permutationSequence(template)
 
+            // The negative prompt this batch was started with, held for every
+            // item. Each run used to read the composer's live field instead, so
+            // opening another conversation (which loads ITS negative prompt into
+            // the composer) silently dropped it for the rest of the batch.
+            let batchNegativePrompt = await MainActor.run { currentNegativePrompt }
             await MainActor.run {
                 isExecutingTemplate = true
                 shouldStopTemplate = false
@@ -12372,7 +12389,7 @@ struct ChatView: View {
                     conversationID: targetConversation.id, kind: .templateLazy,
                     isPrivate: targetConversation.isPrivate, template: template,
                     total: 0, completed: startIndex,
-                    negativePrompt: currentNegativePrompt, originalText: originalTemplateText
+                    negativePrompt: batchNegativePrompt, originalText: originalTemplateText
                 ))
                 print("🔒 Lazy template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
@@ -12433,7 +12450,8 @@ struct ChatView: View {
                     permutation,
                     provider: conversationProvider,
                     model: conversationModel,
-                    conversationID: targetConversation.id
+                    conversationID: targetConversation.id,
+                    negativePrompt: batchNegativePrompt
                 )
 
                 if ranPermutation {
@@ -14801,7 +14819,8 @@ struct ChatView: View {
         provider: ModelProvider,
         model: String,
         conversationID: UUID,
-        forceImageGeneration: Bool = false
+        forceImageGeneration: Bool = false,
+        negativePrompt: String? = nil
     ) async -> Bool {
         // Never submit while this conversation is still busy. executeQuery
         // refuses an overlapping run outright ("already-loading"), and the log
@@ -14840,7 +14859,8 @@ struct ChatView: View {
                         overrideProvider: provider,
                         overrideModel: model,
                         forceImageGeneration: forceImageGeneration,
-                        targetConversationID: conversationID
+                        targetConversationID: conversationID,
+                        negativePromptOverride: negativePrompt
                     ) { didStart in
                         guard !resumed else { return }
                         resumed = true
