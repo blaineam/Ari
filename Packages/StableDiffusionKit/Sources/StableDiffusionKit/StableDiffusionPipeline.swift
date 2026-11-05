@@ -210,24 +210,43 @@ public struct StableDiffusionPipeline: StableDiffusionPipelineProtocol {
         progressHandler: (Progress) -> Bool = { _ in true }
     ) throws -> [CGImage?] {
 
-        // Encode the input prompt
-        var promptEmbedding = try textEncoder.encode(config.prompt)
+        // Encode the input prompt — one embedding per 75-token window. A prompt
+        // that fits in one window is the single embedding it always was; a
+        // longer one is read in full instead of being cut at 75 tokens (the
+        // U-Net runs once per window each step and the guided predictions are
+        // averaged — see PromptWindows).
+        let promptWindows = try textEncoder.encodeWindows(config.prompt)
+        let negativeWindows = config.guidanceScale >= 1.0 ? try textEncoder.encodeWindows(config.negativePrompt) : []
+        let windowCount = max(promptWindows.count, negativeWindows.count)
 
-        if config.guidanceScale >= 1.0 {
-            // Convert to Unet hidden state representation
-            // Concatenate the prompt and negative prompt embeddings
-            let negativePromptEmbedding = try textEncoder.encode(config.negativePrompt)
-            promptEmbedding = MLShapedArray<Float32>(
-                concatenating: [negativePromptEmbedding, promptEmbedding],
-                alongAxis: 0
-            )
+        // Pair them up. A negative prompt shorter than the prompt is padded with
+        // the empty prompt's embedding (the usual "no negative"); a prompt
+        // shorter than its negative reuses its first window so the extra
+        // negative windows still guide towards the prompt.
+        var emptyEmbedding: MLShapedArray<Float32>?
+        var windowEmbeddings: [MLShapedArray<Float32>] = []
+        for i in 0..<windowCount {
+            var embedding = i < promptWindows.count ? promptWindows[i] : promptWindows[0]
+            if config.guidanceScale >= 1.0 {
+                let negative: MLShapedArray<Float32>
+                if i < negativeWindows.count {
+                    negative = negativeWindows[i]
+                } else {
+                    if emptyEmbedding == nil { emptyEmbedding = try textEncoder.encode("") }
+                    negative = emptyEmbedding!
+                }
+                // Convert to Unet hidden state representation
+                // Concatenate the prompt and negative prompt embeddings
+                embedding = MLShapedArray<Float32>(concatenating: [negative, embedding], alongAxis: 0)
+            }
+            windowEmbeddings.append(embedding)
         }
 
         if reduceMemory {
             textEncoder.unloadResources()
         }
 
-        let hiddenStates = useMultilingualTextEncoder ? promptEmbedding : toHiddenStates(promptEmbedding)
+        let windowHiddenStates = windowEmbeddings.map { useMultilingualTextEncoder ? $0 : toHiddenStates($0) }
 
         /// Setup schedulers
         let scheduler: [Scheduler] = (0..<config.imageCount).map { _ in
@@ -273,51 +292,63 @@ public struct StableDiffusionPipeline: StableDiffusionPipelineProtocol {
                 latentUnetInput = latents
             }
 
-            // Before Unet, execute controlNet and add the output into Unet inputs
-            let additionalResiduals = try controlNet?.execute(
-                latents: latentUnetInput,
-                timeStep: t,
-                hiddenStates: hiddenStates,
-                images: controlNetConds
-            )
+            /// The (guided) noise prediction for ONE window's hidden states.
+            func guidedNoise(_ hiddenStates: MLShapedArray<Float32>) throws -> [MLShapedArray<Float32>] {
+                // Before Unet, execute controlNet and add the output into Unet inputs
+                let additionalResiduals = try controlNet?.execute(
+                    latents: latentUnetInput,
+                    timeStep: t,
+                    hiddenStates: hiddenStates,
+                    images: controlNetConds
+                )
             
-            // Predict noise residuals from latent samples
-            // and current time step conditioned on hidden states
-            var noise : [MLShapedArray<Float32>]
-            if unet.latentSampleShape[0] >= 2 || config.guidanceScale < 1.0 {
-                // One predict call from the uNet, using batching if needed
-                noise = try unet.predictNoise(
-                  latents: latentUnetInput,
-                  timeStep: t,
-                  hiddenStates: hiddenStates,
-                  additionalResiduals: additionalResiduals
-                )
-            } else {
-                // Serial predictions from uNet
-                var hidden0 = MLShapedArray<Float32>(converting: hiddenStates[0])
-                hidden0 = MLShapedArray(scalars: hidden0.scalars, shape: [1]+hidden0.shape)
-                let noise_pred_uncond = try unet.predictNoise(
-                  latents: latents,
-                  timeStep: t,
-                  hiddenStates: hidden0,
-                  additionalResiduals: additionalResiduals
-                )
+                // Predict noise residuals from latent samples
+                // and current time step conditioned on hidden states
+                var noise : [MLShapedArray<Float32>]
+                if unet.latentSampleShape[0] >= 2 || config.guidanceScale < 1.0 {
+                    // One predict call from the uNet, using batching if needed
+                    noise = try unet.predictNoise(
+                      latents: latentUnetInput,
+                      timeStep: t,
+                      hiddenStates: hiddenStates,
+                      additionalResiduals: additionalResiduals
+                    )
+                } else {
+                    // Serial predictions from uNet
+                    var hidden0 = MLShapedArray<Float32>(converting: hiddenStates[0])
+                    hidden0 = MLShapedArray(scalars: hidden0.scalars, shape: [1]+hidden0.shape)
+                    let noise_pred_uncond = try unet.predictNoise(
+                      latents: latents,
+                      timeStep: t,
+                      hiddenStates: hidden0,
+                      additionalResiduals: additionalResiduals
+                    )
 
-                var hidden1 = MLShapedArray<Float32>(converting: hiddenStates[1])
-                hidden1 = MLShapedArray(scalars: hidden1.scalars, shape: [1]+hidden1.shape)
-                let noise_pred_text = try unet.predictNoise(
-                  latents: latents,
-                  timeStep: t,
-                  hiddenStates: hidden1,
-                  additionalResiduals: additionalResiduals
-                )
+                    var hidden1 = MLShapedArray<Float32>(converting: hiddenStates[1])
+                    hidden1 = MLShapedArray(scalars: hidden1.scalars, shape: [1]+hidden1.shape)
+                    let noise_pred_text = try unet.predictNoise(
+                      latents: latents,
+                      timeStep: t,
+                      hiddenStates: hidden1,
+                      additionalResiduals: additionalResiduals
+                    )
 
-                noise = [MLShapedArray<Float32>(concatenating: [noise_pred_uncond[0], noise_pred_text[0]],
-                                                alongAxis: 0)]
+                    noise = [MLShapedArray<Float32>(concatenating: [noise_pred_uncond[0], noise_pred_text[0]],
+                                                    alongAxis: 0)]
+                }
+
+                if config.guidanceScale >= 1.0 {
+                    noise = performGuidance(noise, config.guidanceScale)
+                }
+                return noise
             }
 
-            if config.guidanceScale >= 1.0 {
-                noise = performGuidance(noise, config.guidanceScale)
+            // One window is the ordinary single pass; several are averaged.
+            let noise: [MLShapedArray<Float32>]
+            if windowHiddenStates.count == 1 {
+                noise = try guidedNoise(windowHiddenStates[0])
+            } else {
+                noise = PromptWindows.average(try windowHiddenStates.map(guidedNoise))
             }
 
             // Have the scheduler compute the previous (t-1) latent

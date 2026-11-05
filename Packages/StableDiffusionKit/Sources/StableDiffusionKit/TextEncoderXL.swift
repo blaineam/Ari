@@ -8,6 +8,16 @@ import CoreML
 public protocol TextEncoderXLModel: ResourceManaging {
     typealias TextEncoderXLOutput = (hiddenEmbeddings: MLShapedArray<Float32>, pooledOutputs: MLShapedArray<Float32>)
     func encode(_ text: String) throws -> TextEncoderXLOutput
+
+    /// One output per 75-token window of `text` — see `PromptWindows`.
+    func encodeWindows(_ text: String) throws -> [TextEncoderXLOutput]
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+public extension TextEncoderXLModel {
+    func encodeWindows(_ text: String) throws -> [TextEncoderXLOutput] {
+        [try encode(text)]
+    }
 }
 
 ///  A model for encoding text, suitable for SDXL
@@ -67,6 +77,13 @@ public struct TextEncoderXL: TextEncoderXLModel {
 
         // Use the model to generate the embedding
         return try encode(ids: ids)
+    }
+
+    /// One output per window of `text`; exactly `encode(text)` when it fits in one.
+    public func encodeWindows(_ text: String) throws -> [TextEncoderXLOutput] {
+        let inputLength = inputShape.last!
+        let windows = tokenizer.windowedTokenIDs(input: text, minCount: inputLength)
+        return try windows.map { try encode(ids: $0) }
     }
 
     func encode(ids: [Int]) throws -> TextEncoderXLOutput {

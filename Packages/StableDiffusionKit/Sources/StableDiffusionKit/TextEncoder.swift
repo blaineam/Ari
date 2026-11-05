@@ -8,6 +8,17 @@ import CoreML
 public protocol TextEncoderModel: ResourceManaging {
 
     func encode(_ text: String) throws -> MLShapedArray<Float32>
+
+    /// One embedding per 75-token window of `text` — see `PromptWindows`. An
+    /// encoder that can't window (the multilingual one) returns the one.
+    func encodeWindows(_ text: String) throws -> [MLShapedArray<Float32>]
+}
+
+@available(iOS 16.2, macOS 13.1, *)
+public extension TextEncoderModel {
+    func encodeWindows(_ text: String) throws -> [MLShapedArray<Float32>] {
+        [try encode(text)]
+    }
 }
 
 ///  A model for encoding text
@@ -67,6 +78,15 @@ public struct TextEncoder: TextEncoderModel {
 
         // Use the model to generate the embedding
         return try encode(ids: ids)
+    }
+
+    /// One embedding per window of `text`. A prompt that fits in one window
+    /// yields exactly `encode(text)`; a longer one is no longer cut at 75
+    /// tokens but encoded window by window (see `PromptWindows`).
+    public func encodeWindows(_ text: String) throws -> [MLShapedArray<Float32>] {
+        let inputLength = inputShape.last!
+        let windows = tokenizer.windowedTokenIDs(input: text, minCount: inputLength)
+        return try windows.map { try encode(ids: $0) }
     }
 
     /// Prediction queue

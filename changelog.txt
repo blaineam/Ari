@@ -28,7 +28,12 @@ Ari Changelog
   (breaking after a comma or full stop where there is one, so a phrase isn't
   cut in two), each encoded on its own and joined into a longer context.
   Prompts that already fit encode exactly as before. The downloaded Core ML
-  models have a fixed 77-position input and still stop at 75 tokens.
+  models can't take a longer context (their text input is one fixed shape),
+  so there each window is run through the model separately at every step and
+  the results averaged: every part of a long prompt steers the picture, a bit
+  more softly than in the SDXL models, and a prompt of two windows takes about
+  twice as long per step (up to four windows, ~300 tokens). Prompts that fit
+  in one window are exactly as before.
 * Auto-export pictures, per conversation, on iPhone, iPad and Mac. Pick a
   folder (Auto-Export Pictures… in the menu) and every picture is saved there
   as it is made — decrypted, including from private conversations (the screen

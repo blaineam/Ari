@@ -153,17 +153,19 @@ public struct StableDiffusionXLPipeline: StableDiffusionPipelineProtocol {
         let isRefiner = unet.latentTimeIdShape.last == 5
 
         // Setup geometry conditioning for base/refiner inputs
-        var baseInput: ModelInputs?
-        var refinerInput: ModelInputs?
+        // One set of inputs per 75-token window of the prompt (a prompt that fits
+        // in one window has exactly one, as before; see PromptWindows).
+        var baseInput: [ModelInputs]?
+        var refinerInput: [ModelInputs]?
 
         // Check if the first textEncoder is available, which is required for base models
         if textEncoder != nil {
-            baseInput = try generateConditioning(using: config, forRefiner: isRefiner)
+            baseInput = try generateConditioningWindows(using: config, forRefiner: isRefiner)
         }
 
         // Check if the refiner unet exists, or if the current unet is a refiner
         if unetRefiner != nil || isRefiner {
-            refinerInput = try generateConditioning(using: config, forRefiner: true)
+            refinerInput = try generateConditioningWindows(using: config, forRefiner: true)
         }
 
         if reduceMemory {
@@ -196,9 +198,7 @@ public struct StableDiffusionXLPipeline: StableDiffusionPipelineProtocol {
         var unetModel = unet
         var currentInput = baseInput ?? refinerInput
 
-        var unetHiddenStates = currentInput?.hiddenStates
-        var unetPooledStates = currentInput?.pooledStates
-        var unetGeometryConditioning = currentInput?.geometryConditioning
+        var unetInputs = currentInput
 
         let timeSteps: [Int] = scheduler[0].calculateTimesteps(strength: timestepStrength)
 
@@ -219,28 +219,33 @@ public struct StableDiffusionXLPipeline: StableDiffusionPipelineProtocol {
 
                 unetModel = refiner
                 currentInput = refinerInput
-                unetHiddenStates = currentInput?.hiddenStates
-                unetPooledStates = currentInput?.pooledStates
-                unetGeometryConditioning = currentInput?.geometryConditioning
+                unetInputs = currentInput
             }
 
-            guard let hiddenStates = unetHiddenStates,
-                  let pooledStates = unetPooledStates,
-                  let geometryConditioning = unetGeometryConditioning else {
+            guard let windowInputs = unetInputs, !windowInputs.isEmpty else {
                 throw PipelineError.missingUnetInputs
             }
 
-            // Predict noise residuals from latent samples
-            // and current time step conditioned on hidden states
-            var noise = try unetModel.predictNoise(
-                latents: latentUnetInput,
-                timeStep: t,
-                hiddenStates: hiddenStates,
-                pooledStates: pooledStates,
-                geometryConditioning: geometryConditioning
-            )
-
-            noise = performGuidance(noise, config.guidanceScale)
+            // Predict noise residuals from latent samples and current time step,
+            // conditioned on each window in turn, guided, then averaged (one
+            // window is the ordinary single pass).
+            let model = unetModel
+            func guidedNoise(_ inputs: ModelInputs) throws -> [MLShapedArray<Float32>] {
+                let noise = try model.predictNoise(
+                    latents: latentUnetInput,
+                    timeStep: t,
+                    hiddenStates: inputs.hiddenStates,
+                    pooledStates: inputs.pooledStates,
+                    geometryConditioning: inputs.geometryConditioning
+                )
+                return performGuidance(noise, config.guidanceScale)
+            }
+            let noise: [MLShapedArray<Float32>]
+            if windowInputs.count == 1 {
+                noise = try guidedNoise(windowInputs[0])
+            } else {
+                noise = PromptWindows.average(try windowInputs.map(guidedNoise))
+            }
 
             // Have the scheduler compute the previous (t-1) latent
             // sample given the predicted noise and current sample
@@ -312,11 +317,69 @@ public struct StableDiffusionXLPipeline: StableDiffusionPipelineProtocol {
         return (embeds, pooled)
     }
 
+    /// `encodePrompt`, one result per 75-token window of `prompt`. A prompt that
+    /// fits in one window is exactly `[encodePrompt(prompt)]`.
+    func encodePromptWindows(_ prompt: String, forRefiner: Bool = false) throws -> [(MLShapedArray<Float32>, MLShapedArray<Float32>)] {
+        if forRefiner {
+            // Refiner only takes textEncoder2 embeddings
+            return try textEncoder2.encodeWindows(prompt).map { ($0.hiddenEmbeddings, $0.pooledOutputs) }
+        }
+        guard let encoder = textEncoder else {
+            throw PipelineError.startingText2ImgWithoutTextEncoder
+        }
+        let first = try encoder.encodeWindows(prompt)
+        let second = try textEncoder2.encodeWindows(prompt)
+        // Both encoders tokenize with the same BPE, so the windows line up.
+        return zip(first, second).map { one, two in
+            // [1, 77, 768], [1, 77, 1280] -> [1, 77, 2048]
+            (MLShapedArray<Float32>(concatenating: [one.hiddenEmbeddings, two.hiddenEmbeddings], alongAxis: 2),
+             two.pooledOutputs)
+        }
+    }
+
+    /// Conditioning for every window of the prompt, paired with the same window
+    /// of the negative prompt (padded with the empty prompt when it is shorter;
+    /// a shorter prompt reuses its first window against extra negative ones).
+    /// The pooled vector is the FIRST window's for all of them: it summarises
+    /// the prompt's opening, and the U-Net takes one per image.
+    func generateConditioningWindows(using config: Configuration, forRefiner: Bool = false) throws -> [ModelInputs] {
+        let prompts = try encodePromptWindows(config.prompt, forRefiner: forRefiner)
+        let negatives = try encodePromptWindows(config.negativePrompt, forRefiner: forRefiner)
+        let count = max(prompts.count, negatives.count)
+        var empty: (MLShapedArray<Float32>, MLShapedArray<Float32>)?
+        return try (0..<count).map { i in
+            let prompt = i < prompts.count ? prompts[i] : prompts[0]
+            let negative: (MLShapedArray<Float32>, MLShapedArray<Float32>)
+            if i < negatives.count {
+                negative = negatives[i]
+            } else {
+                if empty == nil { empty = try encodePrompt("", forRefiner: forRefiner) }
+                negative = empty!
+            }
+            return makeInputs(
+                using: config, forRefiner: forRefiner,
+                promptEmbedding: prompt.0, pooled: prompts[0].1,
+                negativePromptEmbedding: negative.0, negativePooled: negatives[0].1
+            )
+        }
+    }
+
     func generateConditioning(using config: Configuration, forRefiner: Bool = false) throws -> ModelInputs {
         // Encode the input prompt and negative prompt
         let (promptEmbedding, pooled) = try encodePrompt(config.prompt, forRefiner: forRefiner)
         let (negativePromptEmbedding, negativePooled) = try encodePrompt(config.negativePrompt, forRefiner: forRefiner)
+        return makeInputs(
+            using: config, forRefiner: forRefiner,
+            promptEmbedding: promptEmbedding, pooled: pooled,
+            negativePromptEmbedding: negativePromptEmbedding, negativePooled: negativePooled
+        )
+    }
 
+    func makeInputs(
+        using config: Configuration, forRefiner: Bool,
+        promptEmbedding: MLShapedArray<Float32>, pooled: MLShapedArray<Float32>,
+        negativePromptEmbedding: MLShapedArray<Float32>, negativePooled: MLShapedArray<Float32>
+    ) -> ModelInputs {
         // Convert to Unet hidden state representation
         // Concatenate the prompt and negative prompt embeddings
         let hiddenStates = toHiddenStates(MLShapedArray(concatenating: [negativePromptEmbedding, promptEmbedding], alongAxis: 0))

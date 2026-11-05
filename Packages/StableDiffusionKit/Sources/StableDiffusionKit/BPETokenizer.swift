@@ -72,6 +72,24 @@ public struct BPETokenizer {
         return (tokens: tokens, tokenIDs: ids)
     }
 
+    /// The ids of `input` as one or more 77-position windows, padded to
+    /// `minCount`: start token, up to 75 prompt tokens, end token, padding.
+    ///
+    /// A prompt that fits is exactly `tokenize(input:minCount:).tokenIDs` — one
+    /// window, as before. Longer prompts become several (see `PromptWindows`).
+    func windowedTokenIDs(input: String, minCount: Int, maximumWindows: Int = PromptWindows.maximumWindows) -> [[Int]] {
+        let body = encode(input: input).map { vocabulary[$0, default: unknownTokenID] }
+        let boundaries = Set([",", ".", ";", "!", "?"].compactMap { vocabulary[$0 + "</w>"] })
+        let start = vocabulary[startToken, default: unknownTokenID]
+        let end = vocabulary[endToken, default: unknownTokenID]
+        let pad = vocabulary[padToken, default: unknownTokenID]
+        return PromptWindows.split(body, boundaries: boundaries, length: minCount - 2, limit: maximumWindows).map { window in
+            var ids = [start] + window + [end]
+            if minCount > ids.count { ids += Array(repeating: pad, count: minCount - ids.count) }
+            return ids
+        }
+    }
+
     /// Returns the token identifier for a token.
     public func tokenID(for token: String) -> Int? {
         vocabulary[token]
