@@ -11,13 +11,22 @@ Unreleased
 * Slideshow controls stay out of the way. They no longer reappear when the
   next slide arrives, show only on a single tap in the middle of the slide,
   and hide themselves after 10 seconds without interaction.
-* Negative prompt is a tab in the composer, beside Prompt, for Draw Things
-  and on-device picture models. It is remembered per conversation, recorded
+* Negative prompt is a tab in the composer, beside Prompt, shown only for
+  models that read one: Draw Things (not FLUX.1, which ignores it) and
+  on-device picture conversations — never an ordinary text chat or the hosted
+  image APIs. It is remembered per conversation, recorded
   on each message (tap "Negative prompt" under your message to see what was
   used), restored on Retry and Repeat, and sent along with remote dispatch.
 * The model can look at an image file. A new view_image tool attaches any
   image on disk (HEIC, WebP, TIFF… converted and downsampled) so a vision
   model sees it directly, instead of opening it in the browser first.
+* Auto-export pictures, per conversation, on iPhone, iPad and Mac. Pick a
+  folder (Auto-Export Pictures… in the menu) and every picture is saved there
+  as it is made — decrypted, including from private conversations (the screen
+  says so). Optional subfolder, e.g. Pictures/Ari: any folder that is missing,
+  including one you deleted later, is created again automatically. The setting
+  is per device. If the folder you picked itself is gone you are told to pick
+  it again rather than losing pictures silently. Pictures only for now.
 * Templated prompts confirm as an interactive tree. Each {a,b,c} section is a
   list of check-circles with nested choices indented beneath the option that
   contains them; toggle any option off and the permutation count updates

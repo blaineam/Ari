@@ -111,6 +111,12 @@ struct DrawThingsModelProfile: Sendable, Equatable {
     var imageRole: DrawThingsImageRole
     var refiner: DrawThingsRefinerPairing?
 
+    /// Whether the model actually reads a negative prompt. A model with real
+    /// classifier-free guidance does; a guidance-DISTILLED one (FLUX.1 takes a
+    /// guidance value but runs a single pass) has nothing to subtract a
+    /// negative prompt from, so offering one would be a field that does nothing.
+    var usesNegativePrompt: Bool = true
+
     func size(for aspect: DrawThingsAspect) -> DrawThingsSize {
         sizes[aspect] ?? sizes[defaultAspect] ?? DrawThingsSize(width: 1024, height: 1024)
     }
@@ -238,7 +244,8 @@ enum DrawThingsModelProfiles {
         defaultFrames: 1,
         framesPerSecond: 16,
         imageRole: .imageToImage(defaultStrength: 0.7),
-        refiner: nil
+        refiner: nil,
+        usesNegativePrompt: false
     )
 
     static let sdxl = DrawThingsModelProfile(

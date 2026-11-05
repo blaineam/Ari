@@ -13,28 +13,41 @@ import XCTest
 
 final class NegativePromptTests: XCTestCase {
 
-    // MARK: - Which engines can use one
+    // MARK: - Which models can use one
 
-    func testOnlyEnginesWithANegativePromptOfferTheTab() {
-        // Draw Things and on-device diffusion take one…
+    func testOnlyAModelThatReadsANegativePromptOffersTheTabs() {
+        // Draw Things reads one…
         XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .drawThings, makesPictures: false))
-        XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .local, makesPictures: false))
-        XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .appleIntelligence, makesPictures: false))
 
-        // …the hosted image APIs have no such parameter, so promising one
-        // would be a lie.
+        // …a text model has none, on-device and Apple Intelligence included:
+        // the tabs must not appear in an ordinary chat.
+        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .local, makesPictures: false))
+        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .appleIntelligence, makesPictures: false))
+        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .anthropic, makesPictures: false))
+        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .ollama, makesPictures: false))
+
+        // The hosted image APIs have no such parameter.
         XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .openai, makesPictures: false))
         XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .grok, makesPictures: false))
         XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .gemini, makesPictures: false))
-        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .anthropic, makesPictures: false))
-        XCTAssertFalse(NegativePromptPolicy.isSupported(provider: .ollama, makesPictures: false))
+    }
+
+    func testAGuidanceDistilledDrawThingsModelHasNoNegativePrompt() {
+        // FLUX.1 takes a guidance value but runs one pass: nothing to subtract
+        // a negative prompt from, so the field would do nothing.
+        XCTAssertFalse(NegativePromptPolicy.isSupported(
+            provider: .drawThings, makesPictures: false, drawThingsModelUsesNegativePrompt: false))
+        XCTAssertFalse(DrawThingsModelProfiles.flux.usesNegativePrompt)
+        // SDXL and 1.5 use real classifier-free guidance.
+        XCTAssertTrue(DrawThingsModelProfiles.sdxl.usesNegativePrompt)
+        XCTAssertTrue(DrawThingsModelProfiles.sd15.usesNegativePrompt)
     }
 
     func testAPictureConversationAlwaysOffersTheTab() {
         // A picture conversation runs an on-device picture model whatever its
         // text provider happens to say.
         XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .anthropic, makesPictures: true))
-        XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .openai, makesPictures: true))
+        XCTAssertTrue(NegativePromptPolicy.isSupported(provider: .appleIntelligence, makesPictures: true))
     }
 
     // MARK: - What gets sent and recorded

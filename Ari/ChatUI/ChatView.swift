@@ -175,17 +175,40 @@ enum ComposerField: String, CaseIterable, Identifiable {
 
 enum NegativePromptPolicy {
 
-    /// Whether the engine about to make the picture takes a negative prompt at
-    /// all. Draw Things and the on-device diffusion pipelines do; the hosted
-    /// image APIs (OpenAI, Grok, Gemini) have no such parameter, so offering
-    /// the tab there would promise something that cannot be sent.
-    static func isSupported(provider: ModelProvider, makesPictures: Bool) -> Bool {
-        if makesPictures { return true }   // a picture conversation runs an on-device model
+    /// Whether the model this conversation talks to takes a negative prompt —
+    /// and so whether the composer shows the Prompt / Negative tabs at all.
+    ///
+    /// Only a model that makes pictures AND reads one qualifies:
+    ///   - a picture conversation (an on-device picture model): yes;
+    ///   - Draw Things: yes, unless the selected model is guidance-distilled
+    ///     (FLUX.1) and ignores it — see `DrawThingsModelProfile.usesNegativePrompt`;
+    ///   - every text model, including on-device and Apple Intelligence chat,
+    ///     and the hosted image APIs (OpenAI, Grok, Gemini): no. A chat model
+    ///     has no negative prompt, and the hosted image APIs have no such
+    ///     parameter, so a tab there would promise something that cannot be sent.
+    static func isSupported(
+        provider: ModelProvider,
+        makesPictures: Bool,
+        drawThingsModelUsesNegativePrompt: Bool = true
+    ) -> Bool {
+        if makesPictures { return true }
         switch provider {
-        case .drawThings, .local, .appleIntelligence: return true
-        case .openai, .grok, .gemini, .anthropic, .claudeAgent, .ollama, .openAICompatible, .bedrock:
+        case .drawThings:
+            return drawThingsModelUsesNegativePrompt
+        case .local, .appleIntelligence, .openai, .grok, .gemini, .anthropic,
+             .claudeAgent, .ollama, .openAICompatible, .bedrock:
             return false
         }
+    }
+
+    /// Whether the Draw Things model named by `selection` reads a negative
+    /// prompt. An unrecognised model (not in the cached catalog yet) is given
+    /// the benefit of the doubt: hiding the field on a model that does use it
+    /// is the worse mistake.
+    static func drawThingsModelUsesNegativePrompt(selection: String?) -> Bool {
+        let catalog = DrawThingsGRPCClientV2.cachedCatalog()
+        let resolved = catalog?.resolve(selection)
+        return DrawThingsModelProfiles.profile(for: resolved)?.usesNegativePrompt ?? true
     }
 
     /// The value to SEND and record: trimmed, and nil rather than empty, so an
@@ -1065,6 +1088,7 @@ struct ChatView: View {
     @State private var attachedDocumentURLs: [URL] = []
     @State private var attachedDocumentContents: [(name: String, content: String)] = []
     @State private var showingExportFolderPicker = false
+    @State private var showingAutoExportSettings = false
     @State private var isExportingImages = false
     @State private var shareItemURL: URL?
     @State private var showingShareFormatDialog = false
@@ -2486,6 +2510,18 @@ struct ChatView: View {
             }
         }
         #endif
+        .sheet(isPresented: $showingAutoExportSettings) {
+            if let conversation = chatModel.current {
+                PrivacyBlurWrapper {
+                    AutoExportSettingsView(
+                        conversationID: conversation.id,
+                        conversationTitle: conversation.title,
+                        isPrivate: conversation.isPrivate,
+                        onDone: { showingAutoExportSettings = false }
+                    )
+                }
+            }
+        }
         // Code Session sheet — available on macOS and iOS. iOS uses native
         // file/git/browser tools only (no shell); see mobileCodeSessionBanner.
         .sheet(isPresented: $showingCodeSessionSheet) {
@@ -3185,6 +3221,16 @@ struct ChatView: View {
                 Label("Attach Document", systemImage: "doc.text.fill")
             }
                 }
+
+            // Auto-export is a setting for pictures yet to be made, so it is
+            // reachable from a brand-new conversation — not only once there is
+            // something to share.
+            Button(action: {
+                showingAutoExportSettings = true
+            }) {
+                Label("Auto-Export Pictures…", systemImage: "arrow.down.doc")
+            }
+            .accessibilityIdentifier("chat.menu.autoExportPictures")
 
             // Check if conversation has messages to share
             if let messages = chatModel.current?.messages, messages.count > 1 {
@@ -6201,7 +6247,7 @@ struct ChatView: View {
         // Add the original template text to conversation history
         if !originalTemplateText.isEmpty, var currentConversation = chatModel.current {
             var templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
-            templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+            templateMessage.negativePrompt = currentNegativePrompt
             currentConversation.messages.append(templateMessage)
 
             // CRITICAL: Clear draft after submission
@@ -6230,22 +6276,39 @@ struct ChatView: View {
         let provider = useSelectedModel ? selectedCloudProvider : conv.selectedProvider
         return NegativePromptPolicy.isSupported(
             provider: provider,
-            makesPictures: conv.makesPictures
+            makesPictures: conv.makesPictures,
+            drawThingsModelUsesNegativePrompt: provider != .drawThings
+                || NegativePromptPolicy.drawThingsModelUsesNegativePrompt(selection: selectedDrawThingsModel)
         )
+    }
+
+    /// The tab actually in effect. `composerField` can still say `.negative`
+    /// after the user switches to a model that has none (the tabs vanish with
+    /// it), and the field must not keep editing text nobody can see.
+    private var activeComposerField: ComposerField {
+        negativePromptAvailable ? composerField : .prompt
+    }
+
+    /// The negative prompt to SEND and RECORD: what is typed, but only when the
+    /// current model reads one. Typed text is kept, so switching back to a
+    /// model that does gets it back — it just isn't attached to a message a
+    /// text model will never use it for.
+    private var currentNegativePrompt: String? {
+        negativePromptAvailable ? NegativePromptPolicy.normalized(negativeInputText) : nil
     }
 
     /// The text the one input field is editing — the prompt, or the negative
     /// prompt. One field with two tabs rather than two boxes competing for the
     /// bottom of the screen.
     private var composerBinding: Binding<String> {
-        switch composerField {
+        switch activeComposerField {
         case .prompt: return $inputText
         case .negative: return $negativeInputText
         }
     }
 
     private var composerPlaceholder: String {
-        composerField == .negative
+        activeComposerField == .negative
             ? String(localized: "What to steer away from…")
             : codeSessionPlaceholder
     }
@@ -6254,7 +6317,7 @@ struct ChatView: View {
     private var composerFieldTabs: some View {
         HStack(spacing: 6) {
             ForEach(ComposerField.allCases) { field in
-                let isSelected = composerField == field
+                let isSelected = activeComposerField == field
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         composerField = field
@@ -12218,7 +12281,7 @@ struct ChatView: View {
         if isTemplate, prompts.count > 1 {
             var templateMessage = Message(content: inputText, isCurrentUser: true)
             templateMessage.timestamp = Date()
-            templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+            templateMessage.negativePrompt = currentNegativePrompt
             if let conv = chatModel.current {
                 // Written through `appendMessage`, which finds the conversation
                 // in whichever array actually holds it. Choosing the array from
@@ -12255,7 +12318,7 @@ struct ChatView: View {
             // It rides in the Draw Things settings, which is the field the
             // wire format already has for it; the executor applies it to
             // whichever engine makes the picture.
-            if let negative = NegativePromptPolicy.normalized(negativeInputText) {
+            if let negative = currentNegativePrompt {
                 var dtSettings = qp.drawThingsSettings ?? QueuedPrompt.DrawThingsSettings()
                 dtSettings.negativePrompt = negative
                 qp.drawThingsSettings = dtSettings
@@ -12299,7 +12362,7 @@ struct ChatView: View {
         // (don't wait for the round-trip through the remote device)
         if prompts.count == 1, var conv = chatModel.current {
             var userMessage = Message(content: prompts[0], isCurrentUser: true)
-            userMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+            userMessage.negativePrompt = currentNegativePrompt
             // Save attached images locally if any
             #if os(iOS)
             if let images = compressedImages, !images.isEmpty {
@@ -12327,7 +12390,7 @@ struct ChatView: View {
         } else if prompts.count > 1, var conv = chatModel.current {
             // For batch/template, show a summary message
             var batchMsg = Message(content: prompts[0], isCurrentUser: true)
-            batchMsg.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+            batchMsg.negativePrompt = currentNegativePrompt
             conv.messages.append(batchMsg)
             chatModel.update(conv)
             chatModel.current = conv
@@ -12352,7 +12415,7 @@ struct ChatView: View {
             conv.draftPrompt = nil
             // The negative prompt is sticky — it is not a draft, so it stays in
             // the field — but the conversation records what it now holds.
-            conv.negativePromptOverride = NegativePromptPolicy.normalized(negativeInputText)
+            conv.negativePromptOverride = currentNegativePrompt
             chatModel.update(conv)
         }
         print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
@@ -12494,7 +12557,7 @@ struct ChatView: View {
                 // Add the original template text to conversation history
                 if var currentConversation = chatModel.current {
                     var templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
-                    templateMessage.negativePrompt = NegativePromptPolicy.normalized(negativeInputText)
+                    templateMessage.negativePrompt = currentNegativePrompt
                     currentConversation.messages.append(templateMessage)
 
                     // CRITICAL: Clear draft after submission
@@ -12738,7 +12801,7 @@ struct ChatView: View {
         // The negative prompt in force for THIS run, captured before the Task
         // so a later edit of the composer can't change what was sent.
         let runNegativePrompt = NegativePromptPolicy.normalized(negativePromptOverride)
-            ?? NegativePromptPolicy.normalized(negativeInputText)
+            ?? currentNegativePrompt
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -13711,6 +13774,21 @@ struct ChatView: View {
                     }
                     await MainActor.run { self.loading = false }
                     return
+                }
+
+                // Optional auto-export to the folder the user chose for this
+                // conversation. `data` is the picture as generated — plaintext,
+                // before it is encrypted for storage — so a private
+                // conversation exports decrypted, which choosing a folder for
+                // it asks for. Off the main path: a slow or missing folder must
+                // never delay the picture appearing.
+                let exportConversationID = conversationID
+                Task.detached(priority: .utility) {
+                    AutoExporter.exportIfConfigured(
+                        data,
+                        extensionHint: imageURL.pathExtension.isEmpty ? "png" : imageURL.pathExtension,
+                        conversationID: exportConversationID
+                    )
                 }
 
                 let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(

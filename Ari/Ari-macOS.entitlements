@@ -47,6 +47,10 @@
 		     for the edits that invent content rather than adjust it. -->
 		<string>group.com.blainemiller.photostudio</string>
 	</array>
+	<!-- Auto-export keeps a security-scoped bookmark to the folder the user
+	     picked, so it can write there on later launches. -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(TeamIdentifierPrefix)com.blainemiller.Ari</string>
