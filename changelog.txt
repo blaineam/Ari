@@ -3,6 +3,11 @@ Ari Changelog
 
 7.1.8
 --------------------
+* Pin and archive conversations, regular and private separately. Pinned chats
+  sit right below the one you have open; archived chats collapse into an
+  "Archived" section below everything else. Touch and hold a conversation to
+  pin, unpin, archive or restore it. Pinning and archiving sync between
+  devices without a stale copy ever undoing your choice.
 * The slideshow keeps your place. A picture generated into the conversation
   while the slideshow is open no longer throws you to some other slide (it
   used to land on whatever index the conversation had last saved, e.g. #49).

@@ -125,6 +125,19 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
     /// Reconciled with the other picture fields on `pictureChoiceModified`.
     var picturesOnlyModelID: String? = nil
 
+    /// Pinned conversations are listed right below the open one, ahead of the
+    /// rest. Pinning and archiving are mutually exclusive.
+    var isPinned: Bool = false
+    /// Archived conversations leave the main list for a collapsed section at
+    /// the bottom of it. Nothing is deleted.
+    var isArchived: Bool = false
+    /// When `isPinned` / `isArchived` were last changed, on any device. They
+    /// are reconciled on this rather than on `lastModified`, for the reason
+    /// `pictureChoiceModified` exists: a stale snapshot (a generation that
+    /// captured the conversation when it started) is newer by `lastModified`
+    /// and would otherwise put the old state straight back.
+    var organizationModified: Date? = nil
+
     // Explicit memberwise initializer (needed because custom init(from:) suppresses the default one)
     init(
         id: UUID = UUID(),
@@ -186,6 +199,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         case remoteDispatchIsSticky, remoteDispatchTargetDeviceID, remoteDispatchWorkspacePath
         case pictureModelID, pictureOverrides, pictureChoiceModified
         case picturesOnlyModelID
+        case isPinned, isArchived, organizationModified
     }
 
     // Custom decoder to handle missing keys from older conversation files
@@ -231,6 +245,9 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         pictureOverrides = try? container.decodeIfPresent(PictureOverrides.self, forKey: .pictureOverrides)
         pictureChoiceModified = try? container.decodeIfPresent(Date.self, forKey: .pictureChoiceModified)
         picturesOnlyModelID = try? container.decodeIfPresent(String.self, forKey: .picturesOnlyModelID)
+        isPinned = (try? container.decodeIfPresent(Bool.self, forKey: .isPinned)) ?? false
+        isArchived = (try? container.decodeIfPresent(Bool.self, forKey: .isArchived)) ?? false
+        organizationModified = try? container.decodeIfPresent(Date.self, forKey: .organizationModified)
     }
 }
 
@@ -269,6 +286,76 @@ extension Conversation {
         pictureOverrides = other.overrides
         picturesOnlyModelID = other.picturesOnlyModelID
         pictureChoiceModified = other.modified
+    }
+}
+
+// MARK: - Pinning and archiving
+
+extension Conversation {
+    /// Whether a conversation is pinned or archived, with when it was set.
+    struct Organization: Equatable, Sendable {
+        var isPinned: Bool
+        var isArchived: Bool
+        var modified: Date
+    }
+
+    var organization: Organization? {
+        organizationModified.map { Organization(isPinned: isPinned, isArchived: isArchived, modified: $0) }
+    }
+
+    /// Takes `other`'s pin/archive state when it was set more recently than
+    /// this copy's. Never-set (nil date) loses to any choice.
+    mutating func adoptOrganization(from other: Organization?) {
+        guard let other else { return }
+        if let mine = organizationModified, mine >= other.modified { return }
+        isPinned = other.isPinned
+        isArchived = other.isArchived
+        organizationModified = other.modified
+    }
+
+    /// Pinning an archived conversation brings it back.
+    mutating func setPinned(_ pinned: Bool, at date: Date = Date()) {
+        isPinned = pinned
+        if pinned { isArchived = false }
+        organizationModified = date
+    }
+
+    /// Archiving a pinned conversation unpins it.
+    mutating func setArchived(_ archived: Bool, at date: Date = Date()) {
+        isArchived = archived
+        if archived { isPinned = false }
+        organizationModified = date
+    }
+}
+
+/// How a list of conversations is laid out in the drawer: the OPEN one first,
+/// then the pinned ones, then everything else, then the archived ones (which
+/// the view keeps collapsed).
+///
+/// The open conversation is always first, whatever its own state — you are
+/// looking at it, so it is never hidden in a collapsed section — and is not
+/// repeated below. Pinned ones keep the order they were pinned in (most
+/// recent first) so opening one doesn't make it jump; the rest stay in the
+/// order they came in (most recently used first).
+struct ConversationListLayout {
+    var current: Conversation?
+    var pinned: [Conversation]
+    var others: [Conversation]
+    var archived: [Conversation]
+
+    init(_ conversations: [Conversation], currentID: UUID?) {
+        current = currentID.flatMap { id in conversations.first { $0.id == id } }
+        let rest = conversations.filter { $0.id != currentID }
+        pinned = rest.filter { $0.isPinned && !$0.isArchived }
+            .enumerated()
+            .sorted { lhs, rhs in
+                let l = lhs.element.organizationModified ?? .distantPast
+                let r = rhs.element.organizationModified ?? .distantPast
+                return l != r ? l > r : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+        others = rest.filter { !$0.isPinned && !$0.isArchived }
+        archived = rest.filter { $0.isArchived }
     }
 }
 
@@ -396,6 +483,10 @@ class ChatModel: ObservableObject {
             if let id = current?.id, let choice = latestPictureChoices[id],
                (current?.pictureChoiceModified ?? .distantPast) < choice.modified {
                 current?.adoptPictureChoice(from: choice)
+            }
+            if let id = current?.id, let organization = latestOrganization[id],
+               (current?.organizationModified ?? .distantPast) < organization.modified {
+                current?.adoptOrganization(from: organization)
             }
             // Only run the heavy path when conversation actually changes (not during streaming updates)
             guard current?.id != oldValue?.id else { return }
@@ -1686,6 +1777,9 @@ class ChatModel: ObservableObject {
         var selectedModel: String
         var draftPrompt: String?
         var codeSessionIsActive: Bool
+        /// Optional so an index written before pinning existed still decodes.
+        var isPinned: Bool?
+        var isArchived: Bool?
 
         init(from conversation: Conversation) {
             self.id = conversation.id
@@ -1699,6 +1793,8 @@ class ChatModel: ObservableObject {
             self.selectedModel = conversation.selectedModel
             self.draftPrompt = conversation.draftPrompt
             self.codeSessionIsActive = conversation.codeSessionIsActive
+            self.isPinned = conversation.isPinned
+            self.isArchived = conversation.isArchived
         }
     }
 
@@ -1885,10 +1981,12 @@ class ChatModel: ObservableObject {
         for dirtyID in dirtyIDs {
             if var convo = conversations.first(where: { $0.id == dirtyID }) {
                 convo.adoptPictureChoice(from: latestPictureChoices[dirtyID])
+                convo.adoptOrganization(from: latestOrganization[dirtyID])
                 conversationsToSave.append(convo)
                 indexNeedsUpdate = true
             } else if var convo = privateConversations.first(where: { $0.id == dirtyID }) {
                 convo.adoptPictureChoice(from: latestPictureChoices[dirtyID])
+                convo.adoptOrganization(from: latestOrganization[dirtyID])
                 conversationsToSave.append(convo)
                 indexNeedsUpdate = true
             } else if deletedConversationIDs.contains(dirtyID) {
@@ -2277,6 +2375,9 @@ if let contents = contents {
         // A snapshot taken before the picture model was last chosen must not
         // put the old choice back.
         convo.adoptPictureChoice(from: latestPictureChoices[convo.id])
+        // …and the same for pin/archive: a snapshot captured before the user
+        // pinned this must not unpin it.
+        convo.adoptOrganization(from: latestOrganization[convo.id])
 
         // Update timestamp to track modification
         convo.lastModified = Date()
@@ -2301,6 +2402,32 @@ if let contents = contents {
         }
         dirtyConversationIDs.insert(convo.id)
         save()
+    }
+
+    // MARK: Pinning and archiving
+
+    /// The newest pin/archive change made on this device, per conversation —
+    /// what `update` and `current` reconcile against (see `latestPictureChoices`).
+    private(set) var latestOrganization: [UUID: Conversation.Organization] = [:]
+
+    func setPinned(_ pinned: Bool, for conversationID: UUID) {
+        changeOrganization(of: conversationID) { $0.setPinned(pinned) }
+    }
+
+    func setArchived(_ archived: Bool, for conversationID: UUID) {
+        changeOrganization(of: conversationID) { $0.setArchived(archived) }
+    }
+
+    private func changeOrganization(of conversationID: UUID, _ change: (inout Conversation) -> Void) {
+        // The STORED copy, so nothing else about the conversation goes back to
+        // an older snapshot.
+        guard var convo = privateConversations.first(where: { $0.id == conversationID })
+                ?? conversations.first(where: { $0.id == conversationID })
+                ?? (current?.id == conversationID ? current : nil)
+        else { return }
+        change(&convo)
+        if let organization = convo.organization { latestOrganization[conversationID] = organization }
+        update(convo)
     }
 
     // MARK: Picture model per conversation

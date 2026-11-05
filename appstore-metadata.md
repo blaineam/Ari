@@ -50,6 +50,7 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
+• Pin and archive conversations. Pin a chat and it sits right below the one you have open; archive one and it moves into a collapsed Archived section at the bottom of the list. Press and hold a conversation to pin, unpin, archive or restore it. Regular and private conversations are organized separately, and your pins sync between your devices.
 • Batches pick up where they left off. If Ari closes in the middle of a templated or repeated prompt, the conversation now offers to resume from the first prompt that had not finished, instead of the run vanishing. Prompts you had stacked while the model was answering come back too.
 • Long prompts are read in full. The on-device Stable Diffusion models used to stop listening after about 75 tokens (roughly 55 words), so the second half of a paragraph was silently ignored. Ari now reads the whole prompt and the whole negative prompt. The downloaded Core ML models read long prompts too, a little slower per step.
 • A Negative tab beside Prompt in the composer, for the models that use one. It is remembered for each conversation, shown under every message that used it (tap to expand), and restored when you retry.
@@ -59,6 +60,7 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • The slideshow keeps your place when new pictures arrive while it is open. Its controls no longer pop back on the next slide, show only when you tap the middle of the picture, and hide after 10 seconds.
 
 ## whats_new_macos
+• Pin and archive conversations. Pin a chat and it sits right below the one you have open; archive one and it moves into a collapsed Archived section at the bottom of the list. Press and hold a conversation to pin, unpin, archive or restore it. Regular and private conversations are organized separately, and your pins sync between your devices.
 • Batches pick up where they left off. If Ari closes in the middle of a templated or repeated prompt, the conversation now offers to resume from the first prompt that had not finished, instead of the run vanishing. Prompts you had stacked while the model was answering come back too.
 • A real terminal. Code Session terminal tabs now open your actual login shell inside a pseudo-terminal, rendered by a full xterm-256color emulator: prompt, colors, job control, vim, htop, REPLs and other full-screen programs all work.
 • Homebrew and other host tools are found on every Mac. Shell Helper v3 resolves PATH from your real login shell (zsh, bash or fish, .zshrc included), so brew, nvm, cargo and friends work for run_command and the Agent console. Existing helper installs upgrade in place.

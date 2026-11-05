@@ -987,6 +987,9 @@ struct ChatView: View {
     /// Conversations whose repeat loop was stopped only because the app went to
     /// the background — an interruption to resume from, not a Stop.
     @State private var interruptedBatchConversations: Set<UUID> = []
+    /// Whether the drawer's Archived section is open, for each list. Collapsed by default.
+    @State private var archivedExpandedRegular = false
+    @State private var archivedExpandedPrivate = false
 
     // Conversations whose in-flight run was started by the person at this
     // device — a direct submission, not a template/repeat permutation or a
@@ -7589,9 +7592,7 @@ struct ChatView: View {
                         .foregroundColor(.secondary)
                         .padding(.top, 20)
                 } else {
-                    ForEach(conversations, id: \.id) { conversation in
-                        conversationRow(conversation: conversation)
-                    }
+                    conversationSections(conversations, isPrivate: isPrivate)
                 }
             }
         }
@@ -7655,15 +7656,90 @@ struct ChatView: View {
                                 .foregroundColor(.secondary)
                                 .padding(.top, 20)
                         } else {
-                            ForEach(chatModel.privateConversations, id: \.id) { conversation in
-                                conversationRow(conversation: conversation)
-                            }
+                            conversationSections(chatModel.privateConversations, isPrivate: true)
                         }
                     }
                 }
                 .scrollIndicators(.hidden)
             }
         }
+    }
+
+    /// The drawer's list: the open conversation, then pinned, then the rest, then
+    /// a collapsed Archived section (see `ConversationListLayout`). Normal and
+    /// private conversations each get their own, because each list passes in
+    /// only its own conversations.
+    @ViewBuilder
+    private func conversationSections(_ conversations: [Conversation], isPrivate: Bool) -> some View {
+        let layout = ConversationListLayout(conversations, currentID: chatModel.current?.id)
+        let archivedOpen = isPrivate ? archivedExpandedPrivate : archivedExpandedRegular
+
+        if let current = layout.current {
+            conversationRow(conversation: current)
+        }
+
+        if !layout.pinned.isEmpty {
+            drawerSectionLabel(String(localized: "Pinned"), systemImage: "pin.fill")
+            ForEach(layout.pinned, id: \.id) { conversation in
+                conversationRow(conversation: conversation)
+            }
+            if !layout.others.isEmpty {
+                Divider()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+        }
+
+        ForEach(layout.others, id: \.id) { conversation in
+            conversationRow(conversation: conversation)
+        }
+
+        if !layout.archived.isEmpty {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if isPrivate { archivedExpandedPrivate.toggle() } else { archivedExpandedRegular.toggle() }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: archivedOpen ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .frame(width: 14)
+                    Image(systemName: "archivebox")
+                        .font(.caption)
+                    Text("Archived")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("\(layout.archived.count)")
+                        .font(.caption.monospacedDigit())
+                }
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier(isPrivate ? "chat.drawer.archivedToggle.private" : "chat.drawer.archivedToggle")
+
+            if archivedOpen {
+                ForEach(layout.archived, id: \.id) { conversation in
+                    conversationRow(conversation: conversation)
+                }
+            }
+        }
+    }
+
+    private func drawerSectionLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.caption2)
+            Text(title)
+                .font(.caption.weight(.semibold))
+            Spacer()
+        }
+        .foregroundColor(.secondary)
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
     }
 
     private func conversationRow(conversation: Conversation) -> some View {
@@ -7713,6 +7789,13 @@ struct ChatView: View {
                     }
                 }
                 Spacer()
+
+                // At the trailing edge, so pinned titles line up with the rest.
+                if conversation.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundColor(.orange)
+                }
 
                 // Show processing indicator if this conversation is loading
                 if conversationShowsSpinner(conversation.id) {
@@ -7849,6 +7932,32 @@ struct ChatView: View {
 
                 Divider()
             }
+
+            // Pin keeps a conversation right below the open one; Archive moves it
+            // to the collapsed section at the bottom of the list. Each undoes the
+            // other: pinning an archived conversation brings it back.
+            Button(action: {
+                withAnimation {
+                    chatModel.setPinned(!conversation.isPinned, for: conversation.id)
+                }
+            }) {
+                HStack {
+                    Image(systemName: conversation.isPinned ? "pin.slash" : "pin")
+                    Text(conversation.isPinned ? "Unpin" : "Pin")
+                }
+            }
+            Button(action: {
+                withAnimation {
+                    chatModel.setArchived(!conversation.isArchived, for: conversation.id)
+                }
+            }) {
+                HStack {
+                    Image(systemName: conversation.isArchived ? "tray.and.arrow.up" : "archivebox")
+                    Text(conversation.isArchived ? "Unarchive" : "Archive")
+                }
+            }
+
+            Divider()
 
             // Privacy toggle. Moving to Private purges the conversation's
             // Spotlight items immediately (ChatModel.setPrivacy); moving back
