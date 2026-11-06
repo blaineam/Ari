@@ -993,6 +993,9 @@ final class LocalDiffusion: ObservableObject {
         currentCancel = cancel
         currentRunUsesGPU = model.checkpoint != nil
         defer { stage = nil; progress = nil; currentCancel = nil; currentRunUsesGPU = false }
+        // Quitting waits for this run to leave MLX (see ActiveBotTracker).
+        ActiveBotTracker.shared.diffusionStarted()
+        defer { ActiveBotTracker.shared.diffusionFinished() }
 
         // conversation › model › architecture defaults.
         var effective = PictureSettingsResolution.effective(for: model, conversation: generationContext?.overrides).settings
@@ -1021,7 +1024,7 @@ final class LocalDiffusion: ObservableObject {
                 let snapshot = tracker.preview(png)
                 Task { @MainActor in self?.progressHandler?(snapshot) }
             },
-            shouldContinue: { !Task.isCancelled && !cancel.isSet }
+            shouldContinue: { !Task.isCancelled && !cancel.isSet && !ActiveBotTracker.shared.isTerminating }
         )
 
         let image: CGImage

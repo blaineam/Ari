@@ -2548,6 +2548,12 @@ struct ChatView: View {
         }
         #if os(macOS)
         .background(ShareSheetPresenter(item: $shareItemURL))
+        // "Export Generated Images" sets this flag; iOS answers it with a sheet,
+        // macOS with an open panel. The trigger was lost in a build fix, which
+        // left the menu item doing nothing.
+        .onChange(of: showingExportFolderPicker) { _, isShowing in
+            if isShowing { selectExportFolderOnMacOS() }
+        }
         #else
         .sheet(item: $shareItemURL) { url in
             PrivacyBlurWrapper {

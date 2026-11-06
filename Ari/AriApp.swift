@@ -28,6 +28,52 @@ class ActiveBotTracker {
 
     private init() {}
 
+    // MARK: Picture generation
+    //
+    // On-device picture models run MLX on a background thread, not through a
+    // Bot, so the Bot checks below never saw them. Quitting while one was
+    // mid-step let `exit()` tear down MLX's Metal state under the running
+    // `mlx_eval`, whose error handler is `fatalError` — a crash on every quit
+    // during generation, and the kind of crash App Review reports.
+
+    private let diffusionLock = NSLock()
+    private var diffusionRuns = 0
+    private var diffusionEverRan = false
+    private var terminating = false
+
+    func diffusionStarted() {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        diffusionRuns += 1
+        diffusionEverRan = true
+    }
+
+    func diffusionFinished() {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        diffusionRuns = max(0, diffusionRuns - 1)
+    }
+
+    var isDiffusionRunning: Bool {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        return diffusionRuns > 0
+    }
+
+    /// Whether a picture model has run (so MLX's Metal state exists) this session.
+    var hasEverRunDiffusion: Bool {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        return diffusionEverRan
+    }
+
+    /// The app is quitting: a picture run stops at its next step or decode tile.
+    var isTerminating: Bool {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        return terminating
+    }
+
+    func beginTermination() {
+        diffusionLock.lock(); defer { diffusionLock.unlock() }
+        terminating = true
+    }
+
     /// Register a bot instance for tracking
     func register(_ bot: Bot) {
         // Clean up nil references
@@ -152,9 +198,11 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
 
         // Check if any local model was ever loaded during this session
         // This MUST be checked BEFORE cleanup (which sets model to nil)
-        let needsForceExit = tracker.hasEverLoadedLocalModel || tracker.isAnyBotWorking
+        let diffusionRunning = tracker.isDiffusionRunning
+        if diffusionRunning { tracker.beginTermination() }
+        let needsForceExit = tracker.hasEverLoadedLocalModel || tracker.hasEverRunDiffusion || tracker.isAnyBotWorking
 
-        if tracker.isAnyBotWorking {
+        if tracker.isAnyBotWorking || diffusionRunning {
             print("🛑 Termination requested during active inference - stopping all bots...")
 
             // Schedule cleanup and force exit
@@ -164,6 +212,15 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
 
                 // Give inference and Metal resources time to be freed
                 try? await Task.sleep(nanoseconds: 300_000_000) // 300ms
+
+                // A picture run stops at its next step; let it get out of
+                // MLX before the process goes (a step can take a few seconds,
+                // so don't wait on it forever — `_exit` below is safe either way).
+                var waited = 0
+                while tracker.isDiffusionRunning && waited < 40 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    waited += 1
+                }
 
                 // Force immediate exit to skip C++ static destructors
                 // which cause crashes in ggml_metal_device cleanup
