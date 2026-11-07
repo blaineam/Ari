@@ -113,6 +113,38 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         item.tap()
     }
 
+    /// Scrolls the open menu until `item` is in the accessibility tree. The
+    /// menu renders only what is near the visible part, so an item far below
+    /// the fold does not exist yet — "absent" and "not scrolled to" look the
+    /// same until the menu has been scrolled.
+    @MainActor
+    private func scrollMenuUntilPresent(_ app: XCUIApplication, _ item: XCUIElement) {
+        let anchor = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Attach Document")).firstMatch
+        var drags = 0
+        while !item.exists, drags < 8 {
+            let from = anchor.isHittable
+                ? anchor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                : app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.45))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -240)))
+            drags += 1
+        }
+    }
+
+    /// Whether `item` exists once the whole menu has been scrolled through,
+    /// then scrolls back to the top. An absence assertion made without this
+    /// proves nothing about an item below the fold: it is not rendered, so it
+    /// is "absent" whether or not the app offers it.
+    @MainActor
+    private func menuItemExistsAfterScrolling(_ app: XCUIApplication, _ item: XCUIElement) -> Bool {
+        scrollMenuUntilPresent(app, item)
+        let found = item.exists
+        for _ in 0..<8 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3))
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 240)))
+        }
+        return found
+    }
+
     @MainActor
     private func dismissMenu(_ app: XCUIApplication) {
         // Tap a harmless empty region to close the menu without triggering an action.
@@ -156,7 +188,7 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         // GATE: the gallery-open action must be GONE while the cover is unrevealed.
         let galleryAction = app.buttons["chat.menu.viewMediaGallery"]
         let galleryByLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "View Media Gallery")).firstMatch
-        XCTAssertFalse(galleryAction.waitForExistence(timeout: 3),
+        XCTAssertFalse(menuItemExistsAfterScrolling(app, galleryAction),
                        "The 'View Media Gallery' action must be UNAVAILABLE while the sensitive cover is unrevealed (gallery bypass closed)")
         XCTAssertFalse(galleryByLabel.exists,
                        "No 'View Media Gallery' labeled action may be present while covered")
@@ -250,7 +282,7 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
                        "No 'Export Generated Images' labeled action may be present while covered")
 
         // The gallery action stays gated too (build 570) — proven here together.
-        XCTAssertFalse(app.buttons["chat.menu.viewMediaGallery"].exists,
+        XCTAssertFalse(menuItemExistsAfterScrolling(app, app.buttons["chat.menu.viewMediaGallery"]),
                        "'View Media Gallery' must remain gated while covered (build 570)")
 
         // NO REGRESSION: a non-exfiltration action remains reachable.
@@ -299,6 +331,7 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         // The gallery action must now be AVAILABLE in the cog menu again.
         XCTAssertTrue(openCogMenu(app), "Cog menu must reopen after reveal")
         let galleryAction = app.buttons["chat.menu.viewMediaGallery"]
+        scrollMenuUntilPresent(app, galleryAction)
         XCTAssertTrue(galleryAction.waitForExistence(timeout: 5),
                       "After revealing, the 'View Media Gallery' action must become available again")
         attach(app.screenshot(), "04-gallery-action-restored")
