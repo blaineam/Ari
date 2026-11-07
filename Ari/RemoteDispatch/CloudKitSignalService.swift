@@ -176,6 +176,11 @@ class CloudKitSignalService: ObservableObject {
     var onConversationSyncSignal: ((String?) -> Void)?
     /// Terminal mirror snapshot from an executing device (see TerminalMirrorSync).
     var onTerminalSnapshotSignal: ((Data?) -> Void)?
+    /// Pin/archive choices from another device, and a request for ours (see
+    /// `OrganizationSnapshot`). Pushed rather than left to the conversation
+    /// files, which wait in iCloud Drive's upload queue behind everything else.
+    var onOrganizationSignal: ((Data?) -> Void)?
+    var onOrganizationRequestSignal: (() -> Void)?
 
     // MARK: - Change Token Persistence
 
@@ -636,6 +641,10 @@ class CloudKitSignalService: ObservableObject {
                 onConversationSyncSignal?(signal.contextID)
             case "terminalSnapshot":
                 onTerminalSnapshotSignal?(signal.payload)
+            case "organization":
+                onOrganizationSignal?(signal.payload)
+            case "organizationRequest":
+                onOrganizationRequestSignal?()
             case "setup-test":
                 break // liveness probe from setup(); nothing to route
             default:

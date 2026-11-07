@@ -2069,6 +2069,7 @@ struct ChatView: View {
                 // Pins and archives made on another device while this one was
                 // away or open in the background.
                 chatModel.adoptOrganizationFromIndex()
+                ConversationOrganizationSync.shared.requestFromPeers()
                 // sca.reveal-reguard-on-return: returning to the foreground from
                 // a real background re-guards (re-blurs) all previously revealed
                 // sensitive content. The reveal does NOT survive backgrounding.

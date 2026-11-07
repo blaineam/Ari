@@ -931,6 +931,7 @@ class ChatModel: ObservableObject {
             }
             self.privateConversations = rescuedPrivate + result.private_
             if !rescuedPrivate.isEmpty { save() }
+            reapplyLatestOrganization()
             // ari.nav.conversation-jumping — PRESERVE the user's active selection.
             // This load can fire SECONDS after launch (iCloud URL resolution →
             // reloadFromiCloudIfNeeded re-runs the whole load). If the user has
@@ -2422,8 +2423,9 @@ if let contents = contents {
 
     // MARK: Pinning and archiving
 
-    /// The newest pin/archive change made on this device, per conversation —
-    /// what `update` and `current` reconcile against (see `latestPictureChoices`).
+    /// The newest pin/archive choice this device knows of, per conversation,
+    /// whether made here or adopted from another device — what `update`,
+    /// `current` and every load reconcile against (see `latestPictureChoices`).
     private(set) var latestOrganization: [UUID: Conversation.Organization] = [:]
 
     func setPinned(_ pinned: Bool, for conversationID: UUID) {
@@ -2444,6 +2446,24 @@ if let contents = contents {
         change(&convo)
         if let organization = convo.organization { latestOrganization[conversationID] = organization }
         update(convo)
+        // Straight to the other devices, not left to the conversation file:
+        // see `OrganizationSnapshot`.
+        ConversationOrganizationSync.shared.publish()
+    }
+
+    /// Puts the newest choice this device knows of back on every conversation
+    /// after a load. A load replaces the lists with whatever the files say, and
+    /// a file written before the choice was made (or one still queued in iCloud
+    /// on the other device) would otherwise undo it.
+    func reapplyLatestOrganization() {
+        guard !latestOrganization.isEmpty else { return }
+        var regular = conversations
+        var privates = privateConversations
+        for index in regular.indices { regular[index].adoptOrganization(from: latestOrganization[regular[index].id]) }
+        for index in privates.indices { privates[index].adoptOrganization(from: latestOrganization[privates[index].id]) }
+        conversations = regular
+        privateConversations = privates
+        if let id = current?.id { current?.adoptOrganization(from: latestOrganization[id]) }
     }
 
     /// Takes pin/archive choices made on another device into the running app.
@@ -2487,6 +2507,12 @@ if let contents = contents {
     @discardableResult
     func applyRemoteOrganization(_ found: [UUID: Conversation.Organization]) -> Int {
         guard !found.isEmpty else { return 0 }
+        // Remembered even for conversations not loaded yet (a snapshot can
+        // arrive during launch), so the load that follows picks them up.
+        for (id, organization) in found
+        where (latestOrganization[id]?.modified ?? .distantPast) < organization.modified {
+            latestOrganization[id] = organization
+        }
         var changed = 0
 
         func adopt(into list: inout [Conversation]) {

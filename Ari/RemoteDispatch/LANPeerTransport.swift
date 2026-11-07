@@ -316,6 +316,10 @@ final class LANPeerTransport {
                 )
             case "conversationPayload":
                 ConversationPayloadSync.shared.applyRemote(payload)
+            case ConversationOrganizationSync.snapshotType:
+                ConversationOrganizationSync.shared.applyRemote(payload)
+            case ConversationOrganizationSync.requestType:
+                ConversationOrganizationSync.shared.respondToRequest()
             case "codeSession":
                 var userInfo: [String: Any] = [:]
                 if let payload { userInfo["payloadData"] = payload }
@@ -538,7 +542,13 @@ final class LANPeerTransport {
                 // device has already offered. Watching a peer COUNT would miss
                 // a reconnect — 1 → 0 → 1 leaves it where it started — so the
                 // connection itself is what says "offer it all again".
-                if self.isAppInstance { AttachmentLANSync.shared.peerConnected() }
+                if self.isAppInstance {
+                    AttachmentLANSync.shared.peerConnected()
+                    // Pins and archives go over first and are asked for back:
+                    // they are a few kilobytes, and the one thing a phone is
+                    // missing when the Mac's files are still queued in iCloud.
+                    Task { @MainActor in ConversationOrganizationSync.shared.peerConnected() }
+                }
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")

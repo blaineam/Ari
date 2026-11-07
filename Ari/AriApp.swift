@@ -604,6 +604,16 @@ struct AriApp: App {
                 RemoteTerminalDirectory.shared.applyRemote(type: TerminalMirrorSettings.snapshotType, payload: payloadData)
             }
         }
+        signalService.onOrganizationSignal = { payloadData in
+            Task { @MainActor in
+                ConversationOrganizationSync.shared.applyRemote(payloadData)
+            }
+        }
+        signalService.onOrganizationRequestSignal = {
+            Task { @MainActor in
+                ConversationOrganizationSync.shared.respondToRequest()
+            }
+        }
         signalService.onConversationSyncSignal = { contextID in
             var userInfo: [String: Any] = [:]
             if let ctx = contextID { userInfo["contextID"] = ctx }
@@ -630,6 +640,10 @@ struct AriApp: App {
 
         // Setup after callbacks are wired so no signals are missed
         await signalService.setup()
+
+        // Now that signals can be sent: ask the other devices for their pins
+        // and archives, which will not have been waiting for us.
+        ConversationOrganizationSync.shared.requestFromPeers()
     }
 
     /// The picture Luma handed over, observed so the sheet actually appears.

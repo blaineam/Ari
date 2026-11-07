@@ -510,3 +510,196 @@ final class ConversationPayloadSync {
         )
     }
 }
+
+// MARK: - Pin and archive snapshots
+
+/// Pin and archive choices, carried straight between a person's devices.
+///
+/// WHY THIS IS NOT LEFT TO THE CONVERSATION FILES
+/// A choice lives in the conversation's own file in iCloud Drive, and Drive
+/// uploads in one queue. On 2026-11-07 that queue held 5 GB of private
+/// pictures, and the Mac's conversation files — every pin and archive made
+/// since November 5 among them — sat behind it for two days, so the phone
+/// never saw one. A choice is a few dozen bytes. It should not wait behind a
+/// picture library, so it travels as its own small message: over the LAN when
+/// a peer is connected, and as a CloudKit signal otherwise.
+///
+/// Receivers reconcile on each choice's own timestamp (`adoptOrganization`),
+/// so a snapshot may arrive twice, late, out of order, or alongside the file
+/// itself, and the newest choice still wins.
+///
+/// Private conversations' entries are encrypted with the same key their files
+/// use, and are left out entirely when no key is available. A conversation id
+/// is not a secret, but which private ones are pinned is nobody's business.
+struct OrganizationSnapshot: Codable, Equatable {
+
+    struct Entry: Codable, Equatable {
+        var id: UUID
+        var pinned: Bool
+        var archived: Bool
+        /// Seconds since 1970. A number rather than a formatted date, so no
+        /// precision is lost on the way: a truncated time would read as older
+        /// than the original it came from.
+        var modified: Double
+
+        init(id: UUID, organization: Conversation.Organization) {
+            self.id = id
+            pinned = organization.isPinned
+            archived = organization.isArchived
+            modified = organization.modified.timeIntervalSince1970
+        }
+
+        var organization: Conversation.Organization {
+            Conversation.Organization(
+                isPinned: pinned, isArchived: archived,
+                modified: Date(timeIntervalSince1970: modified))
+        }
+    }
+
+    var sourceDeviceID: String
+    /// Regular conversations, in the clear.
+    var entries: [Entry]
+    /// JSON `[Entry]` for private conversations, encrypted.
+    var privateBlob: Data?
+
+    /// Entries per message, sized so a message stays far under
+    /// `CloudKitSignalService.maxPayloadSize` (about 100 bytes an entry).
+    static let entriesPerMessage = 300
+
+    /// Every recorded choice, split into messages of bounded size. A
+    /// conversation nobody ever pinned or archived carries no entry. An
+    /// entry for one that was un-pinned does, because that has to travel too.
+    static func messages(
+        regular: [Conversation],
+        privates: [Conversation],
+        sourceDeviceID: String,
+        encrypt: (Data) throws -> Data,
+        entriesPerMessage: Int = OrganizationSnapshot.entriesPerMessage
+    ) -> [OrganizationSnapshot] {
+        func entries(_ list: [Conversation]) -> [Entry] {
+            list.compactMap { c in c.organization.map { Entry(id: c.id, organization: $0) } }
+                .sorted { $0.id.uuidString < $1.id.uuidString }
+        }
+        func slices(_ all: [Entry]) -> [[Entry]] {
+            stride(from: 0, to: all.count, by: max(1, entriesPerMessage)).map {
+                Array(all[$0..<min($0 + max(1, entriesPerMessage), all.count)])
+            }
+        }
+
+        var out: [OrganizationSnapshot] = slices(entries(regular)).map {
+            OrganizationSnapshot(sourceDeviceID: sourceDeviceID, entries: $0, privateBlob: nil)
+        }
+        let encoder = JSONEncoder()
+        for slice in slices(entries(privates)) {
+            guard let json = try? encoder.encode(slice), let blob = try? encrypt(json) else { continue }
+            out.append(OrganizationSnapshot(sourceDeviceID: sourceDeviceID, entries: [], privateBlob: blob))
+        }
+        return out
+    }
+
+    /// The choices this message carries, keyed by conversation.
+    func organizations(decrypt: (Data) throws -> Data) -> [UUID: Conversation.Organization] {
+        var found: [UUID: Conversation.Organization] = [:]
+        for entry in entries { found[entry.id] = entry.organization }
+        if let privateBlob,
+           let json = try? decrypt(privateBlob),
+           let more = try? JSONDecoder().decode([Entry].self, from: json) {
+            for entry in more { found[entry.id] = entry.organization }
+        }
+        return found
+    }
+}
+
+/// Publishes this device's pin/archive choices and applies the ones its other
+/// devices publish. See `OrganizationSnapshot`.
+@MainActor
+final class ConversationOrganizationSync {
+
+    static let shared = ConversationOrganizationSync()
+
+    /// Wire names, shared by the LAN frame and the CloudKit signal.
+    static let snapshotType = "organization"
+    static let requestType = "organizationRequest"
+
+    private let log = Logger(subsystem: "com.blaineam.Ari", category: "organization-sync")
+
+    /// A device that opens Ari asks the others for their choices rather than
+    /// waiting to be told: a signal is deleted an hour after it is sent, so
+    /// anything published while this device was closed is already gone.
+    private var lastRequestAt = Date.distantPast
+    private var lastReplyAt = Date.distantPast
+    private let requestInterval: TimeInterval = 20
+    private let replyInterval: TimeInterval = 10
+
+    private init() {}
+
+    private func messages() -> [Data] {
+        let model = ChatModel.shared
+        let encoder = JSONEncoder()
+        return OrganizationSnapshot.messages(
+            regular: model.conversations,
+            privates: model.privateConversations,
+            sourceDeviceID: DeviceIdentification.deviceID,
+            encrypt: { try EncryptionManager.shared.encrypt($0) }
+        )
+        .compactMap { try? encoder.encode($0) }
+        .filter { $0.count <= CloudKitSignalService.maxPayloadSize }
+    }
+
+    /// Everything this device has recorded, to every other device, both ways.
+    /// Called when a choice is made here.
+    func publish() {
+        if AriScreenshotMode.skipsLaunchServices { return }
+        for data in messages() {
+            LANPeerTransport.shared.broadcast(type: Self.snapshotType, payload: data)
+            CloudKitSignalService.shared.sendSignal(type: Self.snapshotType, payloadJSON: data)
+        }
+    }
+
+    /// A peer just connected over the LAN: hand it everything straight away,
+    /// and ask for its own. The connection is the cheap path, so CloudKit is
+    /// left out.
+    func peerConnected() {
+        if AriScreenshotMode.skipsLaunchServices { return }
+        for data in messages() {
+            LANPeerTransport.shared.broadcast(type: Self.snapshotType, payload: data)
+        }
+        LANPeerTransport.shared.broadcast(type: Self.requestType, payload: nil)
+    }
+
+    /// Ask the other devices for their choices. Called when Ari comes to the
+    /// front, and once the signal services are up.
+    func requestFromPeers() {
+        if AriScreenshotMode.skipsLaunchServices { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastRequestAt) >= requestInterval else { return }
+        lastRequestAt = now
+        LANPeerTransport.shared.broadcast(type: Self.requestType, payload: nil)
+        CloudKitSignalService.shared.sendSignal(type: Self.requestType)
+    }
+
+    /// Another device asked. Answered at most once in a short window, so two
+    /// devices opening together do not trade snapshots for ever.
+    func respondToRequest() {
+        let now = Date()
+        guard now.timeIntervalSince(lastReplyAt) >= replyInterval else { return }
+        lastReplyAt = now
+        publish()
+    }
+
+    /// Apply a snapshot a peer published. Returns how many conversations on
+    /// this device changed.
+    @discardableResult
+    func applyRemote(_ data: Data?) -> Int {
+        guard let data,
+              let snapshot = try? JSONDecoder().decode(OrganizationSnapshot.self, from: data),
+              snapshot.sourceDeviceID != DeviceIdentification.deviceID else { return 0 }
+        let found = snapshot.organizations(decrypt: { try EncryptionManager.shared.decrypt($0) })
+        let changed = ChatModel.shared.applyRemoteOrganization(found)
+        if changed > 0 {
+            log.notice("APPLIED \(changed, privacy: .public) of \(found.count, privacy: .public) choices from=\(snapshot.sourceDeviceID.prefix(8), privacy: .public)")
+            DispatchDiagnosticLog.log("organization snapshot APPLIED \(changed) of \(found.count) choices from=\(snapshot.sourceDeviceID.prefix(8))")
+        }
+        return changed
+    }
+}

@@ -322,6 +322,108 @@ final class ConversationOrganizationTests: XCTestCase {
         XCTAssertEqual(written.first?.isArchived, true)
         XCTAssertEqual(written.first?.isPinned, false)
     }
+
+    // MARK: - Snapshots between devices
+
+    /// Stands in for the AES-GCM the app uses: reversible, and visibly not the
+    /// plaintext, so a test can tell encrypted from clear.
+    private let seal: (Data) throws -> Data = { Data("sealed:".utf8) + $0 }
+    private let unseal: (Data) throws -> Data = { Data($0.dropFirst("sealed:".utf8.count)) }
+
+    private func organized(_ title: String, pinned: Bool? = nil, archived: Bool? = nil,
+                           at seconds: TimeInterval = 100, isPrivate: Bool = false) -> Conversation {
+        var c = Conversation(title: title, isPrivate: isPrivate)
+        if let pinned { c.setPinned(pinned, at: Date(timeIntervalSince1970: seconds)) }
+        if let archived { c.setArchived(archived, at: Date(timeIntervalSince1970: seconds)) }
+        return c
+    }
+
+    func testASnapshotCarriesEveryChoiceAndNothingElse() throws {
+        let pinned = organized("pinned", pinned: true)
+        let archived = organized("archived", archived: true)
+        let unpinned = organized("unpinned", pinned: false)        // a choice, and one that must travel
+        let untouched = convo("untouched")                          // never organized
+
+        let messages = OrganizationSnapshot.messages(
+            regular: [pinned, archived, unpinned, untouched], privates: [],
+            sourceDeviceID: "mac", encrypt: seal)
+        XCTAssertEqual(messages.count, 1)
+        let found = messages[0].organizations(decrypt: unseal)
+        XCTAssertEqual(found[pinned.id]?.isPinned, true)
+        XCTAssertEqual(found[archived.id]?.isArchived, true)
+        XCTAssertEqual(found[unpinned.id]?.isPinned, false)
+        XCTAssertNotNil(found[unpinned.id], "an un-pin has to reach the other device too")
+        XCTAssertNil(found[untouched.id])
+    }
+
+    func testTheTimeOfAChoiceSurvivesTheTripExactly() throws {
+        var c = convo("precise")
+        let when = Date(timeIntervalSince1970: 1_793_912_242.123456)
+        c.setPinned(true, at: when)
+        let message = OrganizationSnapshot.messages(
+            regular: [c], privates: [], sourceDeviceID: "mac", encrypt: seal)[0]
+        let data = try JSONEncoder().encode(message)
+        let back = try JSONDecoder().decode(OrganizationSnapshot.self, from: data)
+        XCTAssertEqual(back.organizations(decrypt: unseal)[c.id]?.modified, when,
+                       "a truncated time would read as older than the choice it came from")
+    }
+
+    func testPrivateChoicesTravelOnlyEncrypted() throws {
+        let secret = organized("secret", pinned: true, isPrivate: true)
+        let messages = OrganizationSnapshot.messages(
+            regular: [], privates: [secret], sourceDeviceID: "mac", encrypt: seal)
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertTrue(messages[0].entries.isEmpty, "no private entry may sit in the clear")
+        let wire = try JSONEncoder().encode(messages[0])
+        XCTAssertNil(String(data: wire, encoding: .utf8)?.range(of: secret.id.uuidString),
+                     "a private conversation's id must not appear in the message")
+        XCTAssertEqual(messages[0].organizations(decrypt: unseal)[secret.id]?.isPinned, true)
+    }
+
+    func testPrivateChoicesAreLeftOutWhenThereIsNoKey() {
+        struct NoKey: Error {}
+        let secret = organized("secret", pinned: true, isPrivate: true)
+        let plain = organized("plain", pinned: true)
+        let messages = OrganizationSnapshot.messages(
+            regular: [plain], privates: [secret], sourceDeviceID: "mac",
+            encrypt: { _ in throw NoKey() })
+        XCTAssertEqual(messages.count, 1, "only the regular entries go out")
+        XCTAssertNil(messages[0].privateBlob)
+    }
+
+    func testAMessageThatCannotBeDecryptedStillGivesTheRegularChoices() {
+        struct WrongKey: Error {}
+        let plain = organized("plain", pinned: true)
+        let secret = organized("secret", pinned: true, isPrivate: true)
+        let all = OrganizationSnapshot.messages(
+            regular: [plain], privates: [secret], sourceDeviceID: "mac", encrypt: seal)
+        var found: [UUID: Conversation.Organization] = [:]
+        for m in all { found.merge(m.organizations(decrypt: { _ in throw WrongKey() })) { $1 } }
+        XCTAssertEqual(found[plain.id]?.isPinned, true)
+        XCTAssertNil(found[secret.id], "a device without the key just doesn't learn private choices")
+    }
+
+    func testALargeLibraryIsSplitAndEveryMessageFitsTheCloudKitBudget() throws {
+        let regular = (0..<650).map { organized("r\($0)", archived: true) }
+        let privates = (0..<650).map { organized("p\($0)", pinned: true, isPrivate: true) }
+        let messages = OrganizationSnapshot.messages(
+            regular: regular, privates: privates, sourceDeviceID: "mac", encrypt: seal)
+
+        XCTAssertEqual(messages.count, 6, "three of regular, three of private")
+        var all: [UUID: Conversation.Organization] = [:]
+        for message in messages {
+            let size = try JSONEncoder().encode(message).count
+            XCTAssertLessThan(size, CloudKitSignalService.maxPayloadSize,
+                              "one message must fit a CloudKit record, got \(size) bytes")
+            all.merge(message.organizations(decrypt: unseal)) { $1 }
+        }
+        XCTAssertEqual(all.count, 1300, "nothing is lost to the split")
+    }
+
+    func testAnEmptyLibraryPublishesNothing() {
+        XCTAssertTrue(OrganizationSnapshot.messages(
+            regular: [convo("a")], privates: [], sourceDeviceID: "mac", encrypt: seal).isEmpty)
+    }
 }
 
 @MainActor
@@ -399,5 +501,51 @@ final class ConversationOrganizationStoreTests: XCTestCase {
         let stored = model.conversations.first { $0.id == c.id }
         XCTAssertEqual(stored?.isArchived, true)
         XCTAssertEqual(stored?.isPinned, false)
+    }
+
+    func testAChoiceForAConversationNotLoadedYetIsAppliedWhenItLoads() {
+        let model = ChatModel.shared
+        let id = UUID()
+        // A snapshot arrives during launch, before the conversation is in memory.
+        let changed = model.applyRemoteOrganization([
+            id: Conversation.Organization(isPinned: true, isArchived: false,
+                                          modified: Date().addingTimeInterval(60))
+        ])
+        XCTAssertEqual(changed, 0, "nothing to change yet")
+
+        // The load then brings the conversation in, as the file had it.
+        var c = Conversation(id: id, title: "late \(UUID().uuidString.prefix(6))")
+        c.messages = [Message(content: "hello", isCurrentUser: true)]
+        model.conversations.append(c)
+        defer { if let stored = model.conversations.first(where: { $0.id == id }) { model.remove(stored) } }
+
+        model.reapplyLatestOrganization()
+        XCTAssertEqual(model.conversations.first { $0.id == id }?.isPinned, true)
+    }
+
+    func testASnapshotFromAnotherDeviceIsAppliedAndYourOwnIsIgnored() throws {
+        let model = ChatModel.shared
+        let c = Conversation(title: "snapshot \(UUID().uuidString.prefix(6))")
+        model.conversations.append(c)
+        defer { if let stored = model.conversations.first(where: { $0.id == c.id }) { model.remove(stored) } }
+
+        var choice = c
+        choice.setPinned(true, at: Date().addingTimeInterval(60))
+        let encode: (String) throws -> Data = { source in
+            var message = OrganizationSnapshot.messages(
+                regular: [choice], privates: [], sourceDeviceID: source,
+                encrypt: { $0 })[0]
+            message.sourceDeviceID = source
+            return try JSONEncoder().encode(message)
+        }
+
+        XCTAssertEqual(ConversationOrganizationSync.shared.applyRemote(try encode(DeviceIdentification.deviceID)), 0,
+                       "this device's own snapshot coming back changes nothing")
+        XCTAssertEqual(model.conversations.first { $0.id == c.id }?.isPinned, false)
+
+        XCTAssertEqual(ConversationOrganizationSync.shared.applyRemote(try encode("some-other-device")), 1)
+        XCTAssertEqual(model.conversations.first { $0.id == c.id }?.isPinned, true)
+        XCTAssertEqual(ConversationOrganizationSync.shared.applyRemote(Data("not json".utf8)), 0)
+        XCTAssertEqual(ConversationOrganizationSync.shared.applyRemote(nil), 0)
     }
 }
