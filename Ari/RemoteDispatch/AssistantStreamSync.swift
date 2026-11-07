@@ -102,6 +102,14 @@ enum ConversationMerge {
         result.pictureChoiceModified = local.pictureChoiceModified
         result.adoptPictureChoice(from: incoming.pictureChoice)
 
+        // Pin and archive go the same way, for the same reason: to whichever
+        // copy was set last. Taking the snapshot's would let a dispatch that
+        // started before the user pinned this put it straight back.
+        result.isPinned = local.isPinned
+        result.isArchived = local.isArchived
+        result.organizationModified = local.organizationModified
+        result.adoptOrganization(from: incoming.organization)
+
         return changed(from: local, to: result) ? result : nil
     }
 
@@ -143,6 +151,10 @@ enum ConversationMerge {
     static func significance(from old: Conversation, to new: Conversation) -> Significance {
         if old.messages.count != new.messages.count { return .structural }
         if old.title != new.title { return .structural }
+        // Pinned or archived on another device. Without this a pin-only
+        // snapshot compared as "nothing new" and was thrown away, so the
+        // choice never reached a running copy.
+        if old.isPinned != new.isPinned || old.isArchived != new.isArchived { return .structural }
         // Picture model and settings chosen on another device travel too.
         if old.pictureModelID != new.pictureModelID || old.pictureOverrides != new.pictureOverrides
             || old.picturesOnlyModelID != new.picturesOnlyModelID { return .structural }

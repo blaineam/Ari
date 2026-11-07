@@ -193,6 +193,135 @@ final class ConversationOrganizationTests: XCTestCase {
         XCTAssertEqual(entry.isArchived, true)
         XCTAssertEqual(entry.isPinned, false)
     }
+
+    // MARK: - Reaching a running copy on another device
+
+    private func withMessage(_ c: Conversation) -> Conversation {
+        var c = c
+        c.messages = [Message(content: "hello", isCurrentUser: true)]
+        return c
+    }
+
+    func testAPinOnAnotherDeviceIsNotThrownAwayAsNothingNew() {
+        let local = withMessage(convo("chat"))
+        var incoming = local
+        incoming.setPinned(true, at: Date(timeIntervalSince1970: 100))
+
+        let merged = ConversationMerge.merged(incoming: incoming, into: local)
+        XCTAssertEqual(merged?.isPinned, true, "a pin-only snapshot used to compare as unchanged")
+        XCTAssertEqual(ConversationMerge.significance(from: local, to: incoming), .structural)
+    }
+
+    func testAnArchiveOnAnotherDeviceArrives() {
+        let local = withMessage(convo("chat"))
+        var incoming = local
+        incoming.setArchived(true, at: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(ConversationMerge.merged(incoming: incoming, into: local)?.isArchived, true)
+    }
+
+    func testASnapshotCannotUndoAPinMadeHere() {
+        var local = withMessage(convo("chat"))
+        local.setPinned(true, at: Date(timeIntervalSince1970: 200))
+        // A dispatch snapshot from before the pin, with a new message.
+        var incoming = withMessage(convo("chat"))
+        incoming.id = local.id
+        incoming.messages = local.messages + [Message(content: "answer", isCurrentUser: false)]
+        incoming.setPinned(false, at: Date(timeIntervalSince1970: 100))
+
+        let merged = ConversationMerge.merged(incoming: incoming, into: local)
+        XCTAssertEqual(merged?.isPinned, true)
+        XCTAssertEqual(merged?.messages.count, 2)
+    }
+
+    func testAPayloadOlderForMessagesStillCarriesTheNewerPin() {
+        var local = withMessage(convo("chat"))
+        local.lastModified = Date(timeIntervalSince1970: 500)
+        var incoming = local
+        incoming.lastModified = Date(timeIntervalSince1970: 400)   // older by lastModified
+        incoming.setPinned(true, at: Date(timeIntervalSince1970: 300))
+
+        let outcome = ConversationPayloadMerge.resolve(
+            incoming: incoming, isPartial: false, into: local, isDeletedLocally: false)
+        guard case .apply(let applied) = outcome else {
+            return XCTFail("a pin newer than the local copy's must be applied, got \(outcome)")
+        }
+        XCTAssertTrue(applied.isPinned)
+        XCTAssertEqual(applied.lastModified, local.lastModified, "local scalars still stand")
+    }
+
+    func testAnOlderPayloadWithNothingNewIsStillIgnored() {
+        var local = withMessage(convo("chat"))
+        local.setPinned(true, at: Date(timeIntervalSince1970: 300))
+        local.lastModified = Date(timeIntervalSince1970: 500)
+        var incoming = local
+        incoming.lastModified = Date(timeIntervalSince1970: 400)
+        incoming.setPinned(false, at: Date(timeIntervalSince1970: 200))
+
+        let outcome = ConversationPayloadMerge.resolve(
+            incoming: incoming, isPartial: false, into: local, isDeletedLocally: false)
+        guard case .ignoredStale = outcome else { return XCTFail("expected ignoredStale, got \(outcome)") }
+    }
+
+    // MARK: - The index
+
+    func testTheIndexRecordsWhenTheChoiceWasMade() {
+        var c = convo("chat")
+        c.setPinned(true, at: Date(timeIntervalSince1970: 123))
+        let entry = ChatModel.ConversationIndexEntry(from: c)
+        XCTAssertEqual(entry.organizationModified, Date(timeIntervalSince1970: 123))
+        XCTAssertEqual(entry.organization?.isPinned, true)
+    }
+
+    func testAnIndexEntryFromBuilds747To753StandsInLastModifiedForTheTime() {
+        var c = convo("chat", pinned: true)
+        c.lastModified = Date(timeIntervalSince1970: 77)
+        var entry = ChatModel.ConversationIndexEntry(from: c)
+        entry.organizationModified = nil   // written before the time was recorded
+        XCTAssertEqual(entry.organization?.modified, Date(timeIntervalSince1970: 77))
+
+        entry.isPinned = false
+        XCTAssertNil(entry.organization, "an entry that was never organized has no choice to adopt")
+    }
+
+    func testWritingTheIndexDoesNotLetAnOlderAnswerBeatANewerOne() throws {
+        var theirs = convo("chat")
+        theirs.setPinned(true, at: Date(timeIntervalSince1970: 900))
+        var mine = theirs                     // this device's stale copy of the same conversation
+        mine.isPinned = false
+        mine.organizationModified = Date(timeIntervalSince1970: 100)
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("org-index-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let written = ConversationStoreRepair.preservingIndex(
+            [ChatModel.ConversationIndexEntry(from: mine)],
+            existing: [ChatModel.ConversationIndexEntry(from: theirs)],
+            directory: dir, held: [mine.id], deleted: [])
+        XCTAssertEqual(written.count, 1)
+        XCTAssertEqual(written.first?.isPinned, true)
+        XCTAssertEqual(written.first?.organizationModified, Date(timeIntervalSince1970: 900))
+    }
+
+    func testWritingTheIndexKeepsThisDevicesNewerChoice() throws {
+        var theirs = convo("chat")
+        theirs.setPinned(true, at: Date(timeIntervalSince1970: 100))
+        var mine = theirs
+        mine.setArchived(true, at: Date(timeIntervalSince1970: 900))
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("org-index-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let written = ConversationStoreRepair.preservingIndex(
+            [ChatModel.ConversationIndexEntry(from: mine)],
+            existing: [ChatModel.ConversationIndexEntry(from: theirs)],
+            directory: dir, held: [mine.id], deleted: [])
+        XCTAssertEqual(written.first?.isArchived, true)
+        XCTAssertEqual(written.first?.isPinned, false)
+    }
 }
 
 @MainActor
@@ -233,5 +362,42 @@ final class ConversationOrganizationStoreTests: XCTestCase {
         let stored = model.conversations.first { $0.id == c.id }
         XCTAssertEqual(stored?.isPinned, true)
         XCTAssertEqual(stored?.isArchived, false)
+    }
+
+    func testAChoiceFromAnotherDeviceReachesTheRunningApp() {
+        let model = ChatModel.shared
+        let c = Conversation(title: "remote pin \(UUID().uuidString.prefix(6))")
+        model.conversations.append(c)
+        defer { if let stored = model.conversations.first(where: { $0.id == c.id }) { model.remove(stored) } }
+
+        let changed = model.applyRemoteOrganization([
+            c.id: Conversation.Organization(isPinned: true, isArchived: false,
+                                            modified: Date().addingTimeInterval(60))
+        ])
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(model.conversations.first { $0.id == c.id }?.isPinned, true)
+
+        // A snapshot taken before it arrived must not put the old state back.
+        var stale = c
+        stale.messages.append(Message(content: "later", isCurrentUser: true))
+        model.update(stale)
+        XCTAssertEqual(model.conversations.first { $0.id == c.id }?.isPinned, true)
+    }
+
+    func testAnOlderChoiceFromTheIndexDoesNotOverrideALocalOne() {
+        let model = ChatModel.shared
+        let c = Conversation(title: "local wins \(UUID().uuidString.prefix(6))")
+        model.conversations.append(c)
+        defer { if let stored = model.conversations.first(where: { $0.id == c.id }) { model.remove(stored) } }
+
+        model.setArchived(true, for: c.id)
+        let changed = model.applyRemoteOrganization([
+            c.id: Conversation.Organization(isPinned: true, isArchived: false,
+                                            modified: Date().addingTimeInterval(-3600))
+        ])
+        XCTAssertEqual(changed, 0)
+        let stored = model.conversations.first { $0.id == c.id }
+        XCTAssertEqual(stored?.isArchived, true)
+        XCTAssertEqual(stored?.isPinned, false)
     }
 }

@@ -1780,6 +1780,21 @@ class ChatModel: ObservableObject {
         /// Optional so an index written before pinning existed still decodes.
         var isPinned: Bool?
         var isArchived: Bool?
+        /// When they were set, so a device can tell whether the index knows
+        /// of a choice newer than its own copy.
+        var organizationModified: Date?
+
+        /// The pin/archive choice this entry records, if one was ever made.
+        ///
+        /// Builds 747 to 753 wrote the choice without its time. For a pinned or
+        /// archived entry like that, `lastModified` stands in: setting the
+        /// choice bumps it, so it is the nearest thing the entry records.
+        var organization: Conversation.Organization? {
+            let set = (isPinned ?? false) || (isArchived ?? false)
+            guard let modified = organizationModified ?? (set ? lastModified : nil) else { return nil }
+            return Conversation.Organization(
+                isPinned: isPinned ?? false, isArchived: isArchived ?? false, modified: modified)
+        }
 
         init(from conversation: Conversation) {
             self.id = conversation.id
@@ -1795,6 +1810,7 @@ class ChatModel: ObservableObject {
             self.codeSessionIsActive = conversation.codeSessionIsActive
             self.isPinned = conversation.isPinned
             self.isArchived = conversation.isArchived
+            self.organizationModified = conversation.organizationModified
         }
     }
 
@@ -2428,6 +2444,75 @@ if let contents = contents {
         change(&convo)
         if let organization = convo.organization { latestOrganization[conversationID] = organization }
         update(convo)
+    }
+
+    /// Takes pin/archive choices made on another device into the running app.
+    ///
+    /// A device only reads the conversation files at launch (and when iCloud
+    /// first resolves), so a choice made elsewhere while this one was open
+    /// never arrived: the file was updated, the copy in memory was not. The
+    /// index is small and records every choice with its time, which is enough
+    /// to reconcile without opening a single conversation.
+    ///
+    /// iCloud may not have delivered the newest index yet when this is called,
+    /// so it asks for it and looks again a little later.
+    func adoptOrganizationFromIndex(retryAfter delays: [TimeInterval] = [6, 25]) {
+        if AriScreenshotMode.isActive { return }
+        fileIOQueue.async { [weak self] in
+            guard let self else { return }
+            let directory = iCloudManager.shared.getDocumentsDirectory()
+                .appendingPathComponent("conversations", isDirectory: true)
+            ConversationStoreRepair.requestDownloads(in: directory)
+            let entries = ConversationStoreRepair.readIndex(
+                at: directory.appendingPathComponent("index.json"))
+            var found: [UUID: Conversation.Organization] = [:]
+            for entry in entries {
+                if let organization = entry.organization { found[entry.id] = organization }
+            }
+            DispatchQueue.main.async {
+                self.applyRemoteOrganization(found)
+                if let next = delays.first {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + next) {
+                        self.adoptOrganizationFromIndex(retryAfter: Array(delays.dropFirst()))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Adopts whichever recorded choices are newer than this device's copies.
+    /// Returns how many conversations changed. Nothing is saved: the choice
+    /// is already in the shared store, and rewriting a file for it would only
+    /// bump `lastModified` on every device.
+    @discardableResult
+    func applyRemoteOrganization(_ found: [UUID: Conversation.Organization]) -> Int {
+        guard !found.isEmpty else { return 0 }
+        var changed = 0
+
+        func adopt(into list: inout [Conversation]) {
+            for index in list.indices {
+                let id = list[index].id
+                guard let organization = found[id],
+                      (list[index].organizationModified ?? .distantPast) < organization.modified else { continue }
+                list[index].adoptOrganization(from: organization)
+                // Remembered like a local choice, so a stale snapshot taken
+                // before this arrived cannot undo it.
+                latestOrganization[id] = organization
+                changed += 1
+            }
+        }
+        var regular = conversations
+        adopt(into: &regular)
+        var privates = privateConversations
+        adopt(into: &privates)
+        guard changed > 0 else { return 0 }
+
+        conversations = regular
+        privateConversations = privates
+        if let id = current?.id, let organization = found[id] {
+            current?.adoptOrganization(from: organization)
+        }
+        return changed
     }
 
     // MARK: Picture model per conversation

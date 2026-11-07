@@ -195,9 +195,15 @@ enum ConversationPayloadMerge {
         // this device has genuinely never seen.
         let localIDs = Set(local.messages.map(\.id))
         let unseen = incoming.messages.filter { !localIDs.contains($0.id) }
-        guard !unseen.isEmpty else { return .ignoredStale }
 
+        // Pin and archive are reconciled on their own timestamp, so a snapshot
+        // that is stale for messages can still carry the newer choice.
         var result = local
+        result.adoptOrganization(from: incoming.organization)
+        let organizationChanged = result.isPinned != local.isPinned
+            || result.isArchived != local.isArchived
+        guard !unseen.isEmpty || organizationChanged else { return .ignoredStale }
+
         result.messages.append(contentsOf: unseen)
         result.messages.sort { $0.timestamp < $1.timestamp }
         return .apply(preservingDeviceLocalState(result, from: local))

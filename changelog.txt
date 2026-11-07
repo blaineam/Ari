@@ -1,6 +1,35 @@
 Ari Changelog
 =============
 
+7.1.11
+--------------------
+* Pins and archives reach your other devices while Ari is open. A chat pinned
+  or archived on one device used to appear on the others only after Ari was
+  relaunched, and not always then: a pin-only change compared as "nothing
+  new" and was thrown away, and a running copy never re-read the shared
+  store. It now arrives straight away over your network, and shortly after you
+  open Ari otherwise (the shared index records when each choice was made, so
+  the newest wins). An older copy of a chat can no longer undo a pin or
+  archive you have just made, and an older device writing the index cannot
+  overwrite a newer choice.
+
+7.1.10
+--------------------
+* Every picture Ari generates carries its invisible mark, whatever made it.
+  Only Draw Things pictures were marked; the on-device models, OpenAI,
+  Gemini, Grok, Shortcuts and the agentic image tool all missed it.
+* Pictures you already have are marked on their way out. Exporting, sharing
+  or dragging a generated picture out of Ari marks that copy as it leaves.
+  What is stored is never rewritten.
+* The mark is written only where a picture has enough detail to hide it and
+  leaves flat colour untouched, byte for byte. An earlier build spread it
+  evenly and left visible blotching across areas of solid colour.
+* The mark carries a checksum, so a reading either verifies or is discarded.
+  Checking a picture tells you whether it has been cropped since it was made.
+  Marks written by earlier versions are still recognised.
+* The slideshow no longer strands you with no controls after Reveal All on
+  the sensitive-content warning: the controls' idle countdown restarts.
+
 7.1.8
 --------------------
 * Pin and archive conversations, regular and private separately. Pinned chats

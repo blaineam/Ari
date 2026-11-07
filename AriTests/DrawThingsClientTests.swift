@@ -1227,7 +1227,7 @@ final class InvisibleWatermarkTests: XCTestCase {
     /// Data that is not a picture at all — an mp4 from a video model reaching
     /// a shared path, say — comes back untouched rather than lost.
     func testMarkingLeavesNonPicturesAlone() throws {
-        try withMarkingEnabled {
+        withMarkingEnabled {
             let notAPicture = Data("ftypisomnot a picture at all".utf8)
             XCTAssertEqual(InvisibleWatermark.markIfEnabled(notAPicture), notAPicture)
         }

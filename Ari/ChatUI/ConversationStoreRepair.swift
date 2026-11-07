@@ -203,6 +203,20 @@ enum ConversationStoreRepair {
         deleted: Set<UUID>
     ) -> [ChatModel.ConversationIndexEntry] {
         let written = Set(entries.map(\.id))
+        // This device's entries win for the conversations it holds, except for
+        // a pin/archive choice the index already records as newer: another
+        // device made it, and this one has not seen it yet. Writing its own
+        // older answer over it would carry that to every device.
+        let recorded = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = entries.map { entry -> ChatModel.ConversationIndexEntry in
+            guard let theirs = recorded[entry.id]?.organization,
+                  (entry.organizationModified ?? .distantPast) < theirs.modified else { return entry }
+            var entry = entry
+            entry.isPinned = theirs.isPinned
+            entry.isArchived = theirs.isArchived
+            entry.organizationModified = theirs.modified
+            return entry
+        }
         let kept = existing.filter { entry in
             guard !written.contains(entry.id), !held.contains(entry.id), !deleted.contains(entry.id) else {
                 return false
