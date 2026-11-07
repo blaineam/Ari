@@ -1116,7 +1116,11 @@ final class LocalDiffusion: ObservableObject {
             guard let data = LocalDiffusion.pngData(image) else {
                 throw LocalDiffusionError.noImage
             }
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            // Marked here, as the Draw Things path marks its own result: a
+            // picture made on this device is as generated as one made on a
+            // server, and the file the chat previews and exports is this one.
+            try InvisibleWatermark.markIfEnabled(data)
+                .write(to: url, options: [.atomic, .completeFileProtection])
         }.value
         return url
     }

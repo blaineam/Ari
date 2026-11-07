@@ -817,79 +817,348 @@ final class DeinterlacerTests: XCTestCase {
 
 final class InvisibleWatermarkTests: XCTestCase {
 
-    /// A picture with enough structure that a mark has somewhere to hide, and
-    /// enough blocks to carry the payload many times over.
-    private func testImage(width: Int = 256, height: Int = 256) -> CGImage {
+    // MARK: Fixtures
+
+    /// Detail everywhere, so blocks have something to hide a change behind.
+    /// The mark is only written where there is texture, so a smooth fixture
+    /// tests the refusal path rather than the carrying path.
+    private func texturedImage(width: Int = 256, height: Int = 256) -> CGImage {
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                let a = sin(Double(x) * 0.31) * cos(Double(y) * 0.27)
+                let b = sin(Double(x &+ y) * 0.43)
+                rgba[i] = UInt8(max(0, min(255, 128 + 95 * a)))
+                rgba[i + 1] = UInt8(max(0, min(255, 124 + 88 * b)))
+                rgba[i + 2] = UInt8(max(0, min(255, 140 + 70 * (a * b))))
+                rgba[i + 3] = 255
+            }
+        }
+        return makeImage(from: &rgba, width, height)
+    }
+
+    /// Smooth gradients: almost no block has enough detail to carry anything.
+    private func smoothImage(width: Int = 256, height: Int = 256) -> CGImage {
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
             for x in 0..<width {
                 let i = (y * width + x) * 4
                 rgba[i] = UInt8((x * 255) / max(1, width - 1))
                 rgba[i + 1] = UInt8((y * 255) / max(1, height - 1))
-                rgba[i + 2] = UInt8(((x ^ y) % 256))
+                rgba[i + 2] = 128
                 rgba[i + 3] = 255
             }
         }
-        return CGContext(
+        return makeImage(from: &rgba, width, height)
+    }
+
+    private func makeImage(from rgba: inout [UInt8], _ width: Int, _ height: Int) -> CGImage {
+        CGContext(
             data: &rgba, width: width, height: height, bitsPerComponent: 8,
             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!.makeImage()!
     }
 
+    private func encoded(_ image: CGImage, as type: UTType = .png, quality: CGFloat? = nil) throws -> Data {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+            data, type.identifier as CFString, 1, nil
+        ))
+        CGImageDestinationAddImage(destination, image, quality.map {
+            [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary
+        })
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private func reread(_ data: Data) throws -> WatermarkReading? {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        return InvisibleWatermark.detect(in: try XCTUnwrap(
+            CGImageSourceCreateImageAtIndex(source, 0, nil)
+        ))
+    }
+
+    private func cropped(_ image: CGImage, _ x: Int, _ y: Int, _ w: Int, _ h: Int) throws -> CGImage {
+        try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: w, height: h)))
+    }
+
+    private func samples(_ image: CGImage) -> [UInt8] {
+        var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        CGContext(
+            data: &rgba, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return rgba
+    }
+
+    private func withMarkingEnabled(_ body: () throws -> Void) rethrows {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: InvisibleWatermark.settingsKey)
+        defaults.set(true, forKey: InvisibleWatermark.settingsKey)
+        defer {
+            if let previous { defaults.set(previous, forKey: InvisibleWatermark.settingsKey) }
+            else { defaults.removeObject(forKey: InvisibleWatermark.settingsKey) }
+        }
+        try body()
+    }
+
+    // MARK: The payload proves itself
+
+    /// The whole reason the payload carries a checksum. Before it did, a
+    /// marginal reading returned a plausible wrong identifier at a confidence
+    /// indistinguishable from a correct one, and no threshold separated them.
+    func testEverySingleBitCorruptionIsRejected() {
+        let bits = WatermarkPayload(identifier: 0xA11C).bits
+        for index in 0..<64 {
+            var corrupted = bits
+            corrupted[index].toggle()
+            XCTAssertNil(
+                WatermarkPayload.from(bits: corrupted),
+                "a payload with bit \(index) flipped was accepted"
+            )
+        }
+    }
+
+    /// The detector tries thousands of geometric hypotheses, so the payload
+    /// has to reject noise essentially always or it would call every picture
+    /// generated.
+    func testNoiseIsNotMistakenForAPayload() {
+        var accepted = 0
+        for _ in 0..<50_000 {
+            let bits = (0..<64).map { _ in Bool.random() }
+            if WatermarkPayload.from(bits: bits) != nil { accepted += 1 }
+        }
+        XCTAssertEqual(accepted, 0, "random bit patterns were read as a payload")
+    }
+
+    func testPayloadRoundTrips() throws {
+        for identifier: UInt32 in [0, 1, 0xFFFF, 0x8000, 0x1234] {
+            let payload = WatermarkPayload(identifier: identifier)
+            XCTAssertEqual(WatermarkPayload.from(bits: payload.bits), payload)
+        }
+    }
+
+    // MARK: Carrying the mark
+
     func testTheMarkComesBackOut() throws {
-        let payload = WatermarkPayload(identifier: 0x0123_4567)
-        let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
+        let payload = WatermarkPayload(identifier: 0x0123)
+        let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: texturedImage()))
         let found = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
         XCTAssertEqual(found.payload, payload)
-        XCTAssertGreaterThan(found.confidence, 0.9)
+        XCTAssertEqual(found.kind, .tiled)
+        XCTAssertGreaterThan(found.confidence, 0.6)
     }
 
-    /// The magic word is what stops a detector reporting a mark in every
-    /// picture that happens to correlate. Without it this is a coin toss per
-    /// bit, which is worse than useless.
-    func testUnmarkedPicturesReportNothing() {
-        XCTAssertNil(InvisibleWatermark.detect(in: testImage()))
-        XCTAssertNil(InvisibleWatermark.detect(in: testImage(width: 128, height: 96)))
-    }
-
-    /// The mark must survive being re-encoded, which is the entire reason it
-    /// lives in the frequency domain rather than in metadata.
-    func testTheMarkSurvivesJPEG() throws {
-        let payload = WatermarkPayload(identifier: 0xDEAD_BEEF)
-        let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
-
-        for quality in [0.9, 0.75, 0.6] {
-            let data = NSMutableData()
-            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
-                data, UTType.jpeg.identifier as CFString, 1, nil
-            ))
-            CGImageDestinationAddImage(
-                destination, marked,
-                [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+    func testIdentifiersRoundTripExactly() throws {
+        for identifier: UInt32 in [0, 1, 0xFFFF, 0x8000, 0x1234] {
+            let payload = WatermarkPayload(identifier: identifier)
+            let marked = try XCTUnwrap(
+                InvisibleWatermark.embed(payload, into: texturedImage(width: 320, height: 320))
             )
-            XCTAssertTrue(CGImageDestinationFinalize(destination))
+            let found = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
+            XCTAssertEqual(found.payload.identifier, identifier)
+        }
+    }
 
-            let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
-            let reloaded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    /// The point of the whole redesign: a block with nothing to hide a change
+    /// behind is left alone, byte for byte. Earlier schemes wrote into those
+    /// blocks anyway and put up to 52 levels of visible blotching on flat art.
+    func testFlatBlocksAreNotTouchedAtAll() throws {
+        let plain = texturedImage(width: 256, height: 256)
+        // Paint a flat patch into the middle of an otherwise textured picture.
+        var rgba = samples(plain)
+        for y in 96..<160 {
+            for x in 96..<160 {
+                let i = (y * 256 + x) * 4
+                rgba[i] = 90; rgba[i + 1] = 120; rgba[i + 2] = 160
+            }
+        }
+        let withFlatPatch = makeImage(from: &rgba, 256, 256)
+        let marked = try XCTUnwrap(
+            InvisibleWatermark.embed(WatermarkPayload(identifier: 0x0444), into: withFlatPatch)
+        )
+        let before = samples(withFlatPatch), after = samples(marked)
+        // Interior of the patch, away from its edges.
+        for y in 104..<152 {
+            for x in 104..<152 {
+                let i = (y * 256 + x) * 4
+                for channel in 0..<3 {
+                    XCTAssertEqual(
+                        before[i + channel], after[i + channel],
+                        "a flat pixel at \(x),\(y) was altered"
+                    )
+                }
+            }
+        }
+        XCTAssertNotNil(InvisibleWatermark.detect(in: marked), "the textured part still carries it")
+    }
+
+    /// Best effort has to include admitting when the effort is futile: a
+    /// picture of almost entirely flat colour is left exactly as it was rather
+    /// than altered for a mark that could never be read.
+    func testAPictureWithNoTextureIsLeftAlone() throws {
+        XCTAssertNil(InvisibleWatermark.embed(
+            WatermarkPayload(identifier: 1), into: smoothImage(width: 512, height: 512)
+        ))
+        try withMarkingEnabled {
+            let original = try encoded(smoothImage(width: 512, height: 512))
+            XCTAssertEqual(InvisibleWatermark.markIfEnabled(original), original)
+        }
+    }
+
+    // MARK: Surviving what happens to pictures
+
+    /// A crop renumbers every block. The bit a block carries comes from its
+    /// coordinates, so a crop only shifts the payload's phase — and the
+    /// detector searches for it. The identifier is asserted, not merely that
+    /// something was found: an earlier search took the first alignment that
+    /// spelled the magic word and read one bit of the identifier wrong.
+    func testTheMarkSurvivesCropping() throws {
+        let payload = WatermarkPayload(identifier: 0x0123)
+        let marked = try XCTUnwrap(
+            InvisibleWatermark.embed(payload, into: texturedImage(width: 512, height: 512))
+        )
+        for (x, y, width, height) in [
+            (1, 1, 511, 511), (3, 5, 504, 496), (17, 23, 472, 462), (37, 61, 256, 256),
+        ] {
             let found = try XCTUnwrap(
-                InvisibleWatermark.detect(in: reloaded),
+                InvisibleWatermark.detect(in: try cropped(marked, x, y, width, height)),
+                "lost the mark cropping \(x),\(y) to \(width)x\(height)"
+            )
+            XCTAssertEqual(found.payload, payload, "wrong identifier after crop \(x),\(y)")
+        }
+    }
+
+    /// The amplitude is a fraction of JPEG's own quantisation table, so the
+    /// mark and the compression are measured against the same ruler.
+    func testTheMarkSurvivesJPEG() throws {
+        let payload = WatermarkPayload(identifier: 0x00CE)
+        let marked = try XCTUnwrap(
+            InvisibleWatermark.embed(payload, into: texturedImage(width: 512, height: 512))
+        )
+        for quality in [0.8, 0.6, 0.5] {
+            let found = try XCTUnwrap(
+                try reread(try encoded(marked, as: .jpeg, quality: quality)),
                 "lost the mark at JPEG quality \(Int(quality * 100))"
             )
             XCTAssertEqual(found.payload, payload)
         }
     }
 
-    /// Identifiers have to survive intact, not just the magic word — a
-    /// detector that reports the wrong id is worse than one that reports none.
-    func testIdentifiersRoundTripExactly() throws {
-        for identifier: UInt32 in [0, 1, 0xFFFF_FFFF, 0x8000_0000, 0x1234_5678] {
-            let payload = WatermarkPayload(identifier: identifier)
-            let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
-            let found = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
-            XCTAssertEqual(found.payload.identifier, identifier)
-        }
+    func testTheMarkSurvivesCroppingThenJPEG() throws {
+        let payload = WatermarkPayload(identifier: 0x0CFE)
+        let marked = try XCTUnwrap(
+            InvisibleWatermark.embed(payload, into: texturedImage(width: 512, height: 512))
+        )
+        let found = try XCTUnwrap(
+            try reread(try encoded(try cropped(marked, 17, 23, 472, 462), as: .jpeg, quality: 0.6))
+        )
+        XCTAssertEqual(found.payload, payload)
     }
+
+    // MARK: Not crying wolf
+
+    /// The detector tries 64 grid alignments and 16 tile phases each, so it
+    /// gets a thousand chances to find a mark that is not there.
+    func testSearchingDoesNotInventMarks() throws {
+        for (width, height) in [(256, 256), (128, 96), (512, 512), (320, 240)] {
+            XCTAssertNil(
+                InvisibleWatermark.detect(in: texturedImage(width: width, height: height)),
+                "invented a mark in an unmarked \(width)x\(height) picture"
+            )
+            XCTAssertNil(InvisibleWatermark.detect(in: smoothImage(width: width, height: height)))
+        }
+        let plain = texturedImage(width: 512, height: 512)
+        XCTAssertNil(InvisibleWatermark.detect(in: try cropped(plain, 17, 23, 472, 462)))
+    }
+
+    // MARK: Marks written by earlier builds
+
+    /// Writes the mark the way 7.1.9 and earlier did, numbered by raster order.
+    private func embedLegacyRasterMark(
+        _ payload: WatermarkPayload, into image: CGImage, byCoordinates: Bool = false
+    ) throws -> CGImage {
+        let width = image.width, height = image.height
+        var rgba = samples(image)
+        func luma(_ index: Int) -> Float {
+            0.299 * Float(rgba[index * 4]) + 0.587 * Float(rgba[index * 4 + 1])
+                + 0.114 * Float(rgba[index * 4 + 2])
+        }
+        let bits = payload.legacyBits
+        var index = 0
+        for blockY in stride(from: 0, to: height - 7, by: 8) {
+            for blockX in stride(from: 0, to: width - 7, by: 8) {
+                let bit = byCoordinates
+                    ? bits[((blockY / 8) % 8) * 8 + ((blockX / 8) % 8)]
+                    : bits[index % bits.count]
+                index += 1
+                var patch = [Float](repeating: 0, count: 64)
+                for row in 0..<8 {
+                    for column in 0..<8 {
+                        patch[row * 8 + column] = luma((blockY + row) * width + blockX + column)
+                    }
+                }
+                var coefficients = InvisibleWatermark.dct(patch)
+                let mean = (coefficients[1 * 8 + 3] + coefficients[3 * 8 + 1]) / 2
+                let half: Float = 8
+                coefficients[1 * 8 + 3] = bit ? mean + half : mean - half
+                coefficients[3 * 8 + 1] = bit ? mean - half : mean + half
+                let updated = InvisibleWatermark.inverseDCT(coefficients)
+                for row in 0..<8 {
+                    for column in 0..<8 {
+                        let pixel = (blockY + row) * width + blockX + column
+                        let delta = updated[row * 8 + column] - patch[row * 8 + column]
+                        for channel in 0..<3 {
+                            let value = Float(rgba[pixel * 4 + channel]) + delta
+                            rgba[pixel * 4 + channel] = UInt8(max(0, min(255, value.rounded())))
+                        }
+                    }
+                }
+            }
+        }
+        return makeImage(from: &rgba, width, height)
+    }
+
+    /// Pictures marked by earlier builds are already out there, and a detector
+    /// that stopped recognising them would break the one promise this feature
+    /// makes. Both earlier numbering schemes are still read.
+    func testPicturesMarkedByEarlierBuildsStillRead() throws {
+        let payload = WatermarkPayload(identifier: 0x7777_8888)
+        let source = texturedImage(width: 512, height: 512)
+
+        let raster = try embedLegacyRasterMark(payload, into: source)
+        let fromRaster = try XCTUnwrap(InvisibleWatermark.detect(in: raster))
+        XCTAssertEqual(fromRaster.payload, payload)
+        XCTAssertEqual(fromRaster.kind, .legacyRaster)
+
+        let byCoordinates = try embedLegacyRasterMark(payload, into: source, byCoordinates: true)
+        let fromBlock = try XCTUnwrap(InvisibleWatermark.detect(in: byCoordinates))
+        XCTAssertEqual(fromBlock.payload, payload)
+        XCTAssertEqual(fromBlock.kind, .legacyBlock)
+    }
+
+    // MARK: What the reading says
+
+    func testTheReadingSaysHowItWasFound() throws {
+        let payload = WatermarkPayload(identifier: 0x0304)
+        let marked = try XCTUnwrap(
+            InvisibleWatermark.embed(payload, into: texturedImage(width: 512, height: 512))
+        )
+        let untouched = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
+        XCTAssertEqual(untouched.kind, .tiled)
+        XCTAssertFalse(untouched.wasRealigned, "an untouched picture needs no re-alignment")
+        XCTAssertEqual(untouched.coverage, 1, accuracy: 0.05)
+
+        let crop = try XCTUnwrap(
+            InvisibleWatermark.detect(in: try cropped(marked, 17, 23, 472, 462))
+        )
+        XCTAssertTrue(crop.wasRealigned, "a cropped picture has to be re-aligned to read")
+    }
+
+    // MARK: Mechanics
 
     /// The transform the scheme is built on has to be its own inverse, or a
     /// mark written in one basis is read in another.
@@ -902,13 +1171,69 @@ final class InvisibleWatermarkTests: XCTestCase {
         }
     }
 
-    /// A picture smaller than one block carries nothing, and must say so
-    /// rather than crashing on the way to finding out.
     func testPicturesTooSmallToCarryAMark() {
-        XCTAssertNil(InvisibleWatermark.embed(WatermarkPayload(identifier: 1), into: testImage(width: 4, height: 4)))
-        XCTAssertNil(InvisibleWatermark.detect(in: testImage(width: 4, height: 4)))
+        XCTAssertNil(InvisibleWatermark.embed(
+            WatermarkPayload(identifier: 1), into: texturedImage(width: 4, height: 4)
+        ))
+        XCTAssertNil(InvisibleWatermark.detect(in: texturedImage(width: 4, height: 4)))
+    }
+
+    // MARK: Marking encoded data
+
+    func testMarkingEncodedDataPutsTheMarkIn() throws {
+        try withMarkingEnabled {
+            let marked = InvisibleWatermark.markIfEnabled(
+                try encoded(texturedImage(width: 320, height: 320)), identifier: 0x00CE
+            )
+            let found = try XCTUnwrap(try reread(marked), "nothing marked the encoded picture")
+            XCTAssertEqual(found.payload.identifier, 0x00CE)
+        }
+    }
+
+    /// Several paths mark, and two can meet on one picture — the generator's
+    /// own temp file and the copy on its way to storage. The second call has
+    /// to leave the first one's identifier alone.
+    func testMarkingIsIdempotent() throws {
+        try withMarkingEnabled {
+            let once = InvisibleWatermark.markIfEnabled(
+                try encoded(texturedImage(width: 320, height: 320)), identifier: 0x0F0D
+            )
+            let twice = InvisibleWatermark.markIfEnabled(once, identifier: 0x1111)
+            XCTAssertEqual(twice, once, "a second pass rewrote an already-marked picture")
+            XCTAssertEqual(try XCTUnwrap(try reread(twice)).payload.identifier, 0x0F0D)
+        }
+    }
+
+    func testMarkingReportsPNGBytes() throws {
+        try withMarkingEnabled {
+            let jpeg = try encoded(texturedImage(width: 320, height: 320), as: .jpeg, quality: 0.9)
+            XCTAssertFalse(InvisibleWatermark.isPNG(jpeg))
+            XCTAssertTrue(InvisibleWatermark.isPNG(InvisibleWatermark.markIfEnabled(jpeg)))
+        }
+    }
+
+    func testMarkingHonoursTheSetting() throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: InvisibleWatermark.settingsKey)
+        defaults.set(false, forKey: InvisibleWatermark.settingsKey)
+        defer {
+            if let previous { defaults.set(previous, forKey: InvisibleWatermark.settingsKey) }
+            else { defaults.removeObject(forKey: InvisibleWatermark.settingsKey) }
+        }
+        let original = try encoded(texturedImage(width: 320, height: 320))
+        XCTAssertEqual(InvisibleWatermark.markIfEnabled(original), original)
+    }
+
+    /// Data that is not a picture at all — an mp4 from a video model reaching
+    /// a shared path, say — comes back untouched rather than lost.
+    func testMarkingLeavesNonPicturesAlone() throws {
+        try withMarkingEnabled {
+            let notAPicture = Data("ftypisomnot a picture at all".utf8)
+            XCTAssertEqual(InvisibleWatermark.markIfEnabled(notAPicture), notAPicture)
+        }
     }
 }
+
 
 final class ColorizerTests: XCTestCase {
 

@@ -422,7 +422,11 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
             // For non-private images, copy to temp and share the file
             if !isPrivate {
                 let data = try Data(contentsOf: fileURL)
-                try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                // Marked on the way out, so a generated picture shared from the
+                // gallery carries its provenance even when it was stored before
+                // marking existed. A user's own photo is left untouched.
+                try (isUserImage ? data : InvisibleWatermark.markIfEnabled(data))
+                    .write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 // Verify the file was written
                 guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -442,8 +446,10 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
                 return nil
             }
 
-            // Write the decrypted data to temporary file
-            try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+            // Write the decrypted data to temporary file, marked unless this
+            // is one of the user's own pictures.
+            try (isUserImage ? decryptedData : InvisibleWatermark.markIfEnabled(decryptedData))
+                .write(to: tempURL, options: [.atomic, .completeFileProtection])
 
             // Verify the file was written
             guard FileManager.default.fileExists(atPath: tempURL.path) else {

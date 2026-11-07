@@ -537,7 +537,11 @@ struct AriMessageMediaItem: MediaItem {
             // For non-private images, copy to temp and share the file
             if !isPrivate {
                 let data = try Data(contentsOf: fileURL)
-                try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                // Marked on the way out, so a generated picture shared from the
+                // gallery carries its provenance even when it was stored before
+                // marking existed. A user's own photo is left untouched.
+                try (isUserImage ? data : InvisibleWatermark.markIfEnabled(data))
+                    .write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 // Verify the file was written
                 guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -557,8 +561,10 @@ struct AriMessageMediaItem: MediaItem {
                 return nil
             }
 
-            // Write the decrypted data to temporary file
-            try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+            // Write the decrypted data to temporary file, marked unless this
+            // is one of the user's own pictures.
+            try (isUserImage ? decryptedData : InvisibleWatermark.markIfEnabled(decryptedData))
+                .write(to: tempURL, options: [.atomic, .completeFileProtection])
 
             // Verify the file was written
             guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -14094,17 +14100,24 @@ struct ChatView: View {
                 // conversation exports decrypted, which choosing a folder for
                 // it asks for. Off the main path: a slow or missing folder must
                 // never delay the picture appearing.
+                // Marked before either copy is written, so the auto-exported
+                // file carries the same mark the stored one does — an export
+                // is the copy most likely to be the one somebody checks.
+                // Idempotent: a provider that marked its own temp file already
+                // is left as it is.
+                let marked = InvisibleWatermark.markIfEnabled(data)
                 let exportConversationID = conversationID
                 Task.detached(priority: .utility) {
                     AutoExporter.exportIfConfigured(
-                        data,
-                        extensionHint: imageURL.pathExtension.isEmpty ? "png" : imageURL.pathExtension,
+                        marked,
+                        extensionHint: InvisibleWatermark.isPNG(marked) ? "png"
+                            : (imageURL.pathExtension.isEmpty ? "png" : imageURL.pathExtension),
                         conversationID: exportConversationID
                     )
                 }
 
                 let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(
-                    data: data,
+                    data: marked,
                     isPrivate: isPrivate,
                     userPrompt: prompt,
                     modelName: imageModel
@@ -15740,8 +15753,11 @@ struct ChatView: View {
                 let originalFilename = message.imageFilename ?? "image_\(index + 1).png"
                 let exportURL = folderURL.appendingPathComponent("exported_\(exportedCount + 1)_\(originalFilename)")
 
-                // Write data directly to URL (respects security-scoped access)
-                try imageData.write(to: exportURL, options: [.atomic])
+                // Write data directly to URL (respects security-scoped access).
+                // Marked here too: every picture in this loop is a generated
+                // one, and most of them predate the mark.
+                try InvisibleWatermark.markIfEnabled(imageData)
+                    .write(to: exportURL, options: [.atomic])
                 exportedCount += 1
                 print("Exported image \(exportedCount) to: \(exportURL.path)")
 

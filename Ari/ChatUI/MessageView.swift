@@ -934,12 +934,16 @@ struct MessageView: View {
                                    let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
                                     let tempURL = FileManager.default.temporaryDirectory
                                         .appendingPathComponent("drag_\(UUID().uuidString).png")
-                                    try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                                    try? InvisibleWatermark.markIfEnabled(decryptedData)
+                                        .write(to: tempURL, options: [.atomic, .completeFileProtection])
                                     return NSItemProvider(object: tempURL as NSURL)
                                 }
                                 return NSItemProvider()
                             } else {
-                                return NSItemProvider(object: imageURL as NSURL)
+                                // Dragged out of the app is an export like any
+                                // other, so the copy that leaves carries the mark.
+                                let dragged = InvisibleWatermark.markedCopyForExport(of: imageURL) ?? imageURL
+                                return NSItemProvider(object: dragged as NSURL)
                             }
                         }
                         #endif
@@ -1268,7 +1272,8 @@ struct MessageView: View {
                 // Save to temporary file
                 let tempDir = FileManager.default.temporaryDirectory
                 let tempURL = tempDir.appendingPathComponent("share_\(UUID().uuidString).png")
-                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                try InvisibleWatermark.markIfEnabled(decryptedData)
+                    .write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 shareItem = tempURL
                 showShareSheet = true
@@ -1278,7 +1283,9 @@ struct MessageView: View {
         } else {
             // Not encrypted, check if file exists
             if FileManager.default.fileExists(atPath: imageURL.path) {
-                shareItem = imageURL
+                // A marked copy when the stored one carries no mark, which is
+                // every picture generated before the feature shipped.
+                shareItem = InvisibleWatermark.markedCopyForExport(of: imageURL) ?? imageURL
                 showShareSheet = true
             } else {
                 // Try to download from iCloud first
@@ -1289,7 +1296,7 @@ struct MessageView: View {
                     try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
 
                     if FileManager.default.fileExists(atPath: imageURL.path) {
-                        shareItem = imageURL
+                        shareItem = InvisibleWatermark.markedCopyForExport(of: imageURL) ?? imageURL
                         showShareSheet = true
                     } else {
                         print("⚠️ Image file not available for sharing after iCloud download attempt")
@@ -1449,10 +1456,13 @@ struct MessageView: View {
 
     /// Reports whether a picture carries Ari's invisible mark.
     ///
-    /// Deliberately says what a negative means: the mark is lost by heavy
-    /// re-compression and by cropping, so "not found" is not the same as
-    /// "definitely not generated", and a tool that blurred those two would be
-    /// worse than none.
+    /// Deliberately says what a negative means: a picture that has been both
+    /// cropped and resized, or shrunk very far, loses the mark, so "not found"
+    /// is not the same as "definitely not generated", and a tool that blurred
+    /// those two would be worse than none.
+    ///
+    /// Which of the two marks answered is worth showing rather than hiding: it
+    /// says what has been done to the picture since Ari made it.
     private func checkWatermark(_ url: URL) {
         Task {
             guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
@@ -1464,13 +1474,36 @@ struct MessageView: View {
             let found = InvisibleWatermark.detect(in: image)
             await MainActor.run {
                 if let found {
+                    let history: String
+                    switch found.kind {
+                    case .tiled:
+                        history = found.wasRealigned
+                            ? " It has been cropped since it was made." : ""
+                    case .legacyScale:
+                        history = " It has been resized, and was marked by an earlier "
+                            + "version of Ari."
+                    case .legacyBlock, .legacyRaster:
+                        history = " It was marked by an earlier version of Ari."
+                    }
+                    // Coverage is only worth mentioning when it was thin: it is
+                    // how much of the picture had enough detail to carry the
+                    // mark at all, and a low number is the honest reason a
+                    // reading is less certain than usual.
+                    let thin = found.coverage < 0.9
+                        ? String(format: " Only %.0f%% of the mark had enough detail to "
+                                 + "carry it.", found.coverage * 100)
+                        : ""
+                    // %04X is a minimum width, not a maximum: a current
+                    // 16-bit identifier prints as four digits and an older
+                    // 32-bit one prints in full, which is what both want.
                     upscaleError = String(
-                        format: "Ari's mark is present (id %08X, %.0f%% of blocks agree).",
+                        format: "Ari's mark is present (id %04X, %.0f%% agreement).",
                         found.payload.identifier, found.confidence * 100
-                    )
+                    ) + history + thin
                 } else {
-                    upscaleError = "No mark found. Heavy compression or cropping removes it, "
-                        + "so this doesn't prove the picture wasn't generated."
+                    upscaleError = "No mark found. Resizing removes it, and a picture with "
+                        + "large areas of flat colour may never have carried one, so this "
+                        + "doesn't prove the picture wasn't generated."
                 }
             }
         }

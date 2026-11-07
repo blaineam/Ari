@@ -3107,9 +3107,13 @@ extension CloudModelClient {
                             print("Failed to decode base64 image data from Gemini for model \(model)")
                             return nil
                         }
-                        let ext = mimeType == "image/jpeg" ? "jpg" : "png"
+                        // Marking re-encodes as PNG, so the extension follows
+                        // what the bytes are now rather than what Gemini sent.
+                        let marked = InvisibleWatermark.markIfEnabled(imageData)
+                        let ext = InvisibleWatermark.isPNG(marked) ? "png"
+                            : (mimeType == "image/jpeg" ? "jpg" : "png")
                         let tempURL = TempFileManager.shared.createTempURL(filename: "gemini_generated", ext: ext)
-                        try imageData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                        try marked.write(to: tempURL, options: [.atomic, .completeFileProtection])
                         return tempURL
                     }
                 }
@@ -3140,7 +3144,8 @@ extension CloudModelClient {
                 }
                 // Save base64 image to temporary file (with tracking prefix for cleanup)
                 let tempURL = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
-                try imageData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+                try InvisibleWatermark.markIfEnabled(imageData)
+                    .write(to: tempURL, options: [.atomic, .completeFileProtection])
                 return tempURL
             } else {
                 print("No valid image URL or base64 data in response for model \(model)")

@@ -178,12 +178,19 @@ class ImageEncryptionHelper {
             withIntermediateDirectories: true
         )
 
+        // The backstop for the invisible mark. The providers that hand back a
+        // remote URL, the Shortcuts intent and the agentic image tool share no
+        // earlier step with each other — storage is the one place they all
+        // reach — so marking only at the generators keeps missing some of them.
+        // Idempotent, so a path that already marked its own file is left alone.
+        let marked = InvisibleWatermark.markIfEnabled(data)
+
         // Add EXIF metadata if user prompt is provided
         let imageDataWithMetadata: Data
         if let userPrompt = userPrompt {
-            imageDataWithMetadata = addEXIFMetadata(to: data, userPrompt: userPrompt, modelName: modelName) ?? data
+            imageDataWithMetadata = addEXIFMetadata(to: marked, userPrompt: userPrompt, modelName: modelName) ?? marked
         } else {
-            imageDataWithMetadata = data
+            imageDataWithMetadata = marked
         }
 
         if isPrivate {
