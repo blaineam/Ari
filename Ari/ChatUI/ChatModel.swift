@@ -558,6 +558,9 @@ class ChatModel: ObservableObject {
     @Published var repeatExecutionProgress: [UUID: (current: Int, total: Int)] = [:]
     @Published var pausedRepeatExecutions: Set<UUID> = []
     @Published var repeatExecutionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Conversations whose running repeat-style queue is a retry of failed or
+    /// cancelled prompts, so the progress banner can say so (PromptRetry.swift).
+    @Published var retryQueueConversations: Set<UUID> = []
 
     /// Returns true if any prompt queue (template or repeat) is actively running and not paused
     /// Used to prevent display sleep on iOS during active generation
@@ -720,6 +723,21 @@ class ChatModel: ObservableObject {
                 Message(content: "This is NavTest message number \(n).", isCurrentUser: true),
                 botReply
             ]
+            // PromptRetryUITests: one conversation holding each kind of unfinished
+            // prompt, so the cog menu's retry can be driven for real.
+            if n == 1, ProcessInfo.processInfo.arguments.contains("-AriPromptRetryTest") {
+                let tmpError = "❌ Failed to generate image.\n\nYou don’t have permission to save the file “ari_drawthings_image.png” in the folder “tmp”."
+                convo.messages += [
+                    Message(content: "Retry prompt alpha", isCurrentUser: true),
+                    Message(content: tmpError, isCurrentUser: false),
+                    Message(content: "Retry prompt beta", isCurrentUser: true),
+                    Message(content: tmpError, isCurrentUser: false),
+                    Message(content: "Stopped prompt gamma", isCurrentUser: true),
+                    Message(content: "❌ Failed to generate image.\n\nGeneration was cancelled.", isCurrentUser: false),
+                    Message(content: "Finished prompt delta", isCurrentUser: true),
+                    Message(content: "Acknowledged: delta.", isCurrentUser: false)
+                ]
+            }
             convo.lastAccessed = Date().addingTimeInterval(Double(-n))
             convo.lastModified = convo.lastAccessed
             seeded.append(convo)
@@ -3060,6 +3078,21 @@ if let contents = contents {
             return true
         }
         return false
+    }
+
+    /// Take out the messages a retried prompt replaces, whichever list holds the
+    /// conversation. Returns the messages removed.
+    @discardableResult
+    func removeMessages(replacedBy item: PromptRetry.Item, fromConversationID id: UUID) -> [Message] {
+        guard var conversation = privateConversations.first(where: { $0.id == id })
+                ?? conversations.first(where: { $0.id == id }) else { return [] }
+        let kept = PromptRetry.messages(conversation.messages, removing: item)
+        guard kept.count != conversation.messages.count else { return [] }
+        let keptIDs = Set(kept.map(\.id))
+        let removed = conversation.messages.filter { !keptIDs.contains($0.id) }
+        conversation.messages = kept
+        update(conversation)
+        return removed
     }
 
     /// Move any conversation whose `isPrivate` flag disagrees with the array

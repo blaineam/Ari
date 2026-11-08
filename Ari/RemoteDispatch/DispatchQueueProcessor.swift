@@ -892,6 +892,20 @@ class DispatchQueueProcessor: ObservableObject {
         publish(changed)
     }
 
+    /// Drop finished prompts that have been queued again, so they aren't offered
+    /// twice. Deletes only the files named, and only if they really are finished;
+    /// see `pruneTerminalPrompts` for why this never goes through `saveQueue`.
+    func forgetFinishedPrompts(_ promptIDs: [UUID]) {
+        guard !promptIDs.isEmpty else { return }
+        let ids = Set(promptIDs)
+        for prompt in queueItems where ids.contains(prompt.id) {
+            guard prompt.status == .failed || prompt.status == .cancelled,
+                  let url = promptURL(for: prompt.id) else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+        queueItems.removeAll { ids.contains($0.id) && ($0.status == .failed || $0.status == .cancelled) }
+    }
+
     /// Get prompts for a specific conversation
     func getPrompts(for conversationID: UUID) -> [QueuedPrompt] {
         loadQueue().filter { $0.conversationID == conversationID }

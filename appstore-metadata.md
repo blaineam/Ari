@@ -50,10 +50,10 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• Pins and archives now reach your other devices while Ari is open. A chat pinned or archived on one device used to show up on the others only after Ari was relaunched, and not always then. It now arrives straight away when your devices share a network, and shortly after you open Ari otherwise. An older copy of a chat can no longer undo a pin or archive you have just made.
+• Retry Failed Prompts, in the conversation's cog menu. When a batch loses a lot of prompts to one problem, they can now all run again at once with the model you have selected, in a queue of their own with progress, pause and stop. Cancelled prompts are offered as a separate choice, including whatever a stopped batch hadn't reached yet.
 
 ## whats_new_macos
-• Pins and archives now reach your other devices while Ari is open. A chat pinned or archived on one device used to show up on the others only after Ari was relaunched, and not always then. It now arrives straight away when your devices share a network, and shortly after you open Ari otherwise. An older copy of a chat can no longer undo a pin or archive you have just made.
+• Retry Failed Prompts, in the conversation's cog menu. When a batch loses a lot of prompts to one problem, they can now all run again at once with the model you have selected, in a queue of their own with progress, pause and stop. Cancelled prompts are offered as a separate choice, including whatever a stopped batch hadn't reached yet.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

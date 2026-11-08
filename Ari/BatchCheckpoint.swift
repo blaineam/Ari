@@ -46,6 +46,8 @@ struct PendingBatch: Codable, Equatable, Identifiable {
         case templateLazy
         /// One message sent N times.
         case repeatPrompt
+        /// Failed or cancelled prompts running again (PromptRetry.swift).
+        case promptRetry
     }
 
     var id = UUID()
@@ -66,6 +68,8 @@ struct PendingBatch: Codable, Equatable, Identifiable {
     /// The negative prompt the batch was started with, so resuming steers the same way.
     var negativePrompt: String?
     var originalText: String?
+    /// `.promptRetry`: every prompt, in run order.
+    var retryItems: [PromptRetry.Item]?
     var startedAt = Date()
     var updatedAt = Date()
 
@@ -75,6 +79,7 @@ struct PendingBatch: Codable, Equatable, Identifiable {
         case .templateList: return completed < prompts.count
         case .templateLazy: return template?.isEmpty == false
         case .repeatPrompt: return (repeatMessage?.isEmpty == false) && completed < total
+        case .promptRetry: return completed < (retryItems?.count ?? 0)
         }
     }
 }
@@ -125,6 +130,10 @@ final class BatchCheckpointStore {
         directory.appendingPathComponent("\(conversationID.uuidString).batch")
     }
 
+    private func stoppedURL(_ conversationID: UUID) -> URL {
+        directory.appendingPathComponent("\(conversationID.uuidString).stopped")
+    }
+
     private func stackedURL(_ conversationID: UUID) -> URL {
         directory.appendingPathComponent("\(conversationID.uuidString).stacked")
     }
@@ -155,9 +164,59 @@ final class BatchCheckpointStore {
     }
 
     /// The loop ended: remove the checkpoint unless it was merely interrupted.
+    /// A batch the user stopped leaves what it never ran for "Retry Failed Prompts…".
     func finish(conversationID: UUID, ranToEnd: Bool, userStopped: Bool) {
-        if !BatchCheckpointPolicy.shouldKeep(ranToEnd: ranToEnd, userStopped: userStopped) {
+        if ranToEnd {
             clear(conversationID: conversationID)
+        } else if userStopped {
+            recordStop(conversationID: conversationID)
+        }
+    }
+
+    // MARK: Stopped batches
+    //
+    // Stopping a batch ends it, so nothing offers to resume it. But the prompts it
+    // never reached are the very ones "Retry Failed Prompts…" offers as cancelled,
+    // and they exist nowhere else: they never reached the conversation.
+
+    private struct StoppedFile: Codable {
+        var isPrivate: Bool
+        var batches: [PendingBatch]
+    }
+
+    /// The batch was stopped: end it, keeping whatever it hadn't run yet.
+    func recordStop(conversationID: UUID) {
+        guard let batch = load(conversationID: conversationID) else { return }
+        clear(conversationID: conversationID)
+        guard !batch.remainingRetryItems().isEmpty else { return }
+        let earlier = stoppedBatches(conversationID: conversationID)
+        write(
+            StoppedFile(isPrivate: batch.isPrivate, batches: earlier + [batch]),
+            to: stoppedURL(conversationID),
+            isPrivate: batch.isPrivate
+        )
+    }
+
+    /// Stopped batches whose remaining prompts haven't been retried, oldest first.
+    func stoppedBatches(conversationID: UUID) -> [PendingBatch] {
+        read(StoppedFile.self, from: stoppedURL(conversationID))?.batches ?? []
+    }
+
+    func clearStopped(conversationID: UUID) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: stoppedURL(conversationID))
+    }
+
+    /// A retry queue is about to start. Prompts that never reached the conversation
+    /// live in these records, and a queue holds one checkpoint per conversation, so
+    /// an interrupted batch is settled now: run with this selection, or kept for a
+    /// later one.
+    func settleForRetry(conversationID: UUID, selection: PromptRetry.Selection, hasInterruptedBatch: Bool) {
+        if selection == .failed {
+            if hasInterruptedBatch { recordStop(conversationID: conversationID) }
+        } else {
+            clearStopped(conversationID: conversationID)
+            if hasInterruptedBatch { clear(conversationID: conversationID) }
         }
     }
 
@@ -253,6 +312,7 @@ struct InterruptedBatchBanner: View {
         switch batch.kind {
         case .templateList, .templateLazy: return String(localized: "Template run interrupted")
         case .repeatPrompt: return String(localized: "Repeat interrupted")
+        case .promptRetry: return String(localized: "Retry interrupted")
         }
     }
 

@@ -1,6 +1,22 @@
 Ari Changelog
 =============
 
+7.2.0
+--------------------
+* Retry Failed Prompts in the conversation's cog menu. When a batch loses a lot
+  of prompts to one problem, they can now all run again at once instead of one
+  message at a time. They use the model you have selected now and run in a queue
+  of their own, one at a time, with progress, pause and stop, and they pick up
+  where they left off if Ari closes.
+* Cancelled prompts are offered as well, as a separate choice: stopped replies,
+  prompts that never got a reply, and whatever a stopped batch hadn't reached yet.
+  Those remaining prompts used to be lost when you pressed Stop.
+* A retried prompt moves to the end of the conversation with its new result, and
+  its old error goes away once the new run has gone ahead. Anything that fails
+  again can be retried again.
+* A prompt that fails on another device now appears with its error. The error
+  used to arrive alone, with nothing saying which prompt it belonged to.
+
 7.1.11
 --------------------
 * Pins and archives reach your other devices while Ari is open. A chat pinned

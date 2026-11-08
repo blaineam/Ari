@@ -119,6 +119,35 @@ final class ChatViewRemoteCompletionTests: XCTestCase {
         XCTAssertEqual(last.generatedByModel, "gpt-5.5")
     }
 
+    func testAFailedBatchMemberBringsItsPromptSoItCanBeRetried() async throws {
+        let convo = Conversation(title: "remote")
+        try await show(convo)
+        // Only the first prompt of a dispatched batch is posted up front, so this
+        // one's error would otherwise land with nothing saying what failed.
+        var failed = completed(convo, prompt: "a later batch member", result: nil, status: .failed)
+        failed.error = "The Mac went to sleep"
+        try complete(failed)
+
+        let messages = try stored(convo).messages
+        let prompt = try XCTUnwrap(messages.first { $0.isCurrentUser && $0.content == "a later batch member" })
+        XCTAssertEqual(prompt.dispatchPromptID, failed.id)
+        XCTAssertEqual(messages.last?.content, "❌ The Mac went to sleep")
+        XCTAssertEqual(messages.last?.dispatchPromptID, failed.id)
+        XCTAssertEqual(PromptRetry.plan(messages: messages).items(for: .failed).map(\.prompt), ["a later batch member"])
+    }
+
+    func testAFailedPromptAlreadyWaitingForItsReplyIsNotPostedTwice() async throws {
+        var convo = Conversation(title: "remote")
+        convo.messages.append(Message(content: "already here", isCurrentUser: true))
+        try await show(convo)
+
+        try complete(completed(convo, prompt: "already here", result: nil, status: .failed))
+
+        let messages = try stored(convo).messages
+        XCTAssertEqual(messages.filter { $0.isCurrentUser && $0.content == "already here" }.count, 1)
+        XCTAssertEqual(PromptRetry.plan(messages: messages).items(for: .failed).count, 1)
+    }
+
     func testAFailureWithNoReasonStillSaysSomethingWentWrong() async throws {
         let convo = Conversation(title: "remote", isPrivate: true)
         try await show(convo)

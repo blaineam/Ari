@@ -990,6 +990,11 @@ struct ChatView: View {
     /// A batch this conversation was running when the app closed, offered for
     /// resuming (see BatchCheckpoint.swift).
     @State private var interruptedBatch: PendingBatch?
+    /// A stopped batch left prompts it never ran (`BatchCheckpointStore.recordStop`).
+    @State private var hasStoppedBatchPrompts = false
+    /// What "Retry Failed Prompts…" found, while its dialog is up.
+    @State private var promptRetryPlan: PromptRetry.Plan?
+    @State private var showingPromptRetryDialog = false
     /// Conversations whose repeat loop was stopped only because the app went to
     /// the background — an interruption to resume from, not a Stop.
     @State private var interruptedBatchConversations: Set<UUID> = []
@@ -1595,13 +1600,22 @@ struct ChatView: View {
                         failure.generatedByProvider = provider
                     }
                     failure.generatedByModel = completedPrompt.selectedModel
-                    if let idx = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
-                        chatModel.conversations[idx].messages.append(failure)
-                        chatModel.update(chatModel.conversations[idx])
-                    } else if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
-                        chatModel.privateConversations[idx].messages.append(failure)
-                        chatModel.update(chatModel.privateConversations[idx])
+                    failure.dispatchPromptID = completedPrompt.id
+                    // The prompt itself goes in too unless it is already waiting
+                    // for this reply. Only the first prompt of a dispatched batch
+                    // is posted up front, so the error used to land with nothing
+                    // saying what had failed, and nothing to retry it from.
+                    let stored = (chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }))?.messages ?? []
+                    let promptIsWaiting = stored.last.map { $0.isCurrentUser && $0.content == completedPrompt.prompt } ?? false
+                    if !promptIsWaiting,
+                       !stored.contains(where: { $0.isCurrentUser && $0.dispatchPromptID == completedPrompt.id }) {
+                        var promptMessage = Message(content: completedPrompt.prompt, isCurrentUser: true)
+                        promptMessage.dispatchPromptID = completedPrompt.id
+                        promptMessage.negativePrompt = completedPrompt.drawThingsSettings?.negativePrompt
+                        chatModel.appendMessage(promptMessage, toConversationID: conversationID)
                     }
+                    chatModel.appendMessage(failure, toConversationID: conversationID)
                     return
                 }
 
@@ -2584,6 +2598,12 @@ struct ChatView: View {
             shareSelectedMedia: shareSelectedMedia,
             deleteSelectedMedia: deleteSelectedMedia
         ))
+        .modifier(PromptRetryDialogModifier(
+            isPresented: $showingPromptRetryDialog,
+            plan: promptRetryPlan,
+            modelName: promptRetryModelName,
+            onRetry: startPromptRetry
+        ))
         .confirmationDialog("Choose Share Format", isPresented: $showingShareFormatDialog, titleVisibility: .visible) {
             Button("HTML File") {
                 Task {
@@ -3336,6 +3356,13 @@ struct ChatView: View {
                         Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
                     }
                     .accessibilityIdentifier("chat.menu.viewMediaGallery")
+                }
+
+                if canOfferPromptRetry {
+                    Button(action: preparePromptRetry) {
+                        Label("Retry Failed Prompts…", systemImage: "arrow.clockwise")
+                    }
+                    .accessibilityIdentifier("chat.menu.retryFailedPrompts")
                 }
             }
 
@@ -6307,8 +6334,10 @@ struct ChatView: View {
     private func refreshInterruptedBatch() {
         guard let conversation = chatModel.current else {
             interruptedBatch = nil
+            hasStoppedBatchPrompts = false
             return
         }
+        hasStoppedBatchPrompts = !BatchCheckpointStore.shared.stoppedBatches(conversationID: conversation.id).isEmpty
         let running = chatModel.templateExecutionProgress[conversation.id] != nil
             || chatModel.repeatExecutionProgress[conversation.id] != nil
         guard !running,
@@ -6339,6 +6368,8 @@ struct ChatView: View {
         case .repeatPrompt:
             repeatPromptMessage = Message(content: batch.repeatMessage ?? "", isCurrentUser: true)
             repeatPrompt(count: batch.total, asImageGeneration: batch.repeatAsImageGeneration, startingAt: batch.completed)
+        case .promptRetry:
+            runPromptRetryQueue(batch.retryItems ?? [], conversationID: batch.conversationID, startingAt: batch.completed)
         }
     }
 
@@ -6612,7 +6643,7 @@ struct ChatView: View {
                         Button(action: {
                             print("🛑 User clicked STOP button for template queue in conversation: \(currentConv.id)")
                             stoppedBatchConversations.insert(currentConv.id)
-                            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
+                            BatchCheckpointStore.shared.recordStop(conversationID: currentConv.id)
                             chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
                             chatModel.pausedTemplateExecutions.remove(currentConv.id)
                             conversationsLoading.remove(currentConv.id)
@@ -6639,12 +6670,19 @@ struct ChatView: View {
                 // Repeat execution progress
                 if let progress = chatModel.repeatExecutionProgress[currentConv.id] {
                     HStack(spacing: 12) {
-                        Image(systemName: "repeat")
+                        let isRetryQueue = chatModel.retryQueueConversations.contains(currentConv.id)
+                        Image(systemName: isRetryQueue ? "arrow.clockwise" : "repeat")
                             .foregroundColor(.blue)
 
-                        Text("Repeat: \(progress.current)/\(progress.total)")
-                            .font(.caption)
-                            .foregroundColor(.primary)
+                        Group {
+                            if isRetryQueue {
+                                Text("Retrying: \(progress.current)/\(progress.total)")
+                            } else {
+                                Text("Repeat: \(progress.current)/\(progress.total)")
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundColor(.primary)
 
                         Spacer()
 
@@ -6668,7 +6706,7 @@ struct ChatView: View {
                         Button(action: {
                             print("🛑 User clicked STOP button for repeat queue in conversation: \(currentConv.id)")
                             stoppedBatchConversations.insert(currentConv.id)
-                            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
+                            BatchCheckpointStore.shared.recordStop(conversationID: currentConv.id)
                             // Cancel the task
                             if let task = chatModel.repeatExecutionTasks[currentConv.id] {
                                 task.cancel()
@@ -7798,9 +7836,15 @@ struct ChatView: View {
                             .foregroundColor(isPaused ? .gray : .orange)
                     } else if let repeatProgress = chatModel.repeatExecutionProgress[conversation.id] {
                         let isPaused = chatModel.pausedRepeatExecutions.contains(conversation.id)
-                        Text("Repeat: \(repeatProgress.current)/\(repeatProgress.total)\(isPaused ? " (Paused)" : "")")
-                            .font(.caption2)
-                            .foregroundColor(isPaused ? .gray : .orange)
+                        Group {
+                            if chatModel.retryQueueConversations.contains(conversation.id) {
+                                Text("Retrying: \(repeatProgress.current)/\(repeatProgress.total)\(isPaused ? " (Paused)" : "")")
+                            } else {
+                                Text("Repeat: \(repeatProgress.current)/\(repeatProgress.total)\(isPaused ? " (Paused)" : "")")
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundColor(isPaused ? .gray : .orange)
                     }
                 }
                 Spacer()
@@ -7875,7 +7919,7 @@ struct ChatView: View {
                     if templateTargetConversationID == conversation.id {
                         stoppedBatchConversations.insert(conversation.id)
                     }
-                    BatchCheckpointStore.shared.clear(conversationID: conversation.id)
+                    BatchCheckpointStore.shared.recordStop(conversationID: conversation.id)
                     chatModel.templateExecutionProgress.removeValue(forKey: conversation.id)
                     chatModel.pausedTemplateExecutions.remove(conversation.id)
                     conversationsLoading.remove(conversation.id)
@@ -7925,7 +7969,7 @@ struct ChatView: View {
                     if repeatTargetConversationID == conversation.id {
                         stoppedBatchConversations.insert(conversation.id)
                     }
-                    BatchCheckpointStore.shared.clear(conversationID: conversation.id)
+                    BatchCheckpointStore.shared.recordStop(conversationID: conversation.id)
                     // Cancel the task
                     if let task = chatModel.repeatExecutionTasks[conversation.id] {
                         task.cancel()
@@ -10797,7 +10841,7 @@ struct ChatView: View {
         stoppedBatchConversations.formUnion(chatModel.templateExecutionProgress.keys)
         stoppedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
         for id in Set(chatModel.templateExecutionProgress.keys).union(chatModel.repeatExecutionProgress.keys) {
-            BatchCheckpointStore.shared.clear(conversationID: id)
+            BatchCheckpointStore.shared.recordStop(conversationID: id)
         }
         // Cancel all template tasks
         for (convID, task) in chatModel.templateExecutionTasks {
@@ -11531,7 +11575,7 @@ struct ChatView: View {
 
             // Stop any running queues (template or repeat) for the current conversation
             stoppedBatchConversations.insert(currentConv.id)
-            BatchCheckpointStore.shared.clear(conversationID: currentConv.id)
+            BatchCheckpointStore.shared.recordStop(conversationID: currentConv.id)
 
             // Cancel and clean up template tasks
             if let templateTask = chatModel.templateExecutionTasks[currentConv.id] {
@@ -12536,6 +12580,238 @@ struct ChatView: View {
         // Store the task immediately after creation so it can be cancelled if needed
         chatModel.templateExecutionTasks[targetConvID] = task
         print("📝 Stored lazy template task for conversation: \(targetConvID)")
+    }
+
+    // MARK: - Retrying failed and cancelled prompts (PromptRetry.swift)
+
+    /// Nothing is offered while the conversation is busy: a prompt still waiting
+    /// on its reply looks exactly like one that was cancelled.
+    private var canOfferPromptRetry: Bool {
+        guard let conversation = chatModel.current else { return false }
+        let id = conversation.id
+        if chatModel.templateExecutionProgress[id] != nil
+            || chatModel.repeatExecutionProgress[id] != nil
+            || conversationsLoading.contains(id)
+            || conversationsAwaitingDispatch.contains(id)
+            || chatModel.retryQueueConversations.contains(id) {
+            return false
+        }
+        return hasStoppedBatchPrompts
+            || interruptedBatch?.conversationID == id
+            || dispatchProcessor.queueItems.contains {
+                $0.conversationID == id && ($0.status == .failed || $0.status == .cancelled)
+            }
+            || PromptRetry.hasCandidates(in: conversation.messages)
+    }
+
+    /// Named in the dialog, because the selected model is what these will run on.
+    private var promptRetryModelName: String {
+        if let conversation = chatModel.current, conversation.makesPictures,
+           let pictureModel = conversation.picturesOnlyModelID {
+            return PictureConversationRouter.displayName(for: pictureModel)
+        }
+        let info = getCurrentModelInfo()
+        return getModelDisplayName(provider: info.provider, model: info.model)
+    }
+
+    private func preparePromptRetry() {
+        guard let conversation = chatModel.current else { return }
+        var stopped = BatchCheckpointStore.shared.stoppedBatches(conversationID: conversation.id)
+        if let interruptedBatch, interruptedBatch.conversationID == conversation.id {
+            stopped.append(interruptedBatch)
+        }
+        let plan = PromptRetry.plan(
+            messages: conversation.messages,
+            stoppedBatches: stopped,
+            dispatchPrompts: dispatchProcessor.queueItems.filter { $0.conversationID == conversation.id }
+        )
+        guard !plan.items.isEmpty else { return }
+        promptRetryPlan = plan
+        showingPromptRetryDialog = true
+    }
+
+    private func startPromptRetry(_ selection: PromptRetry.Selection) {
+        defer { promptRetryPlan = nil }
+        guard let conversation = chatModel.current, let plan = promptRetryPlan else { return }
+        var items = plan.items(for: selection)
+        guard !items.isEmpty else { return }
+
+        let hasInterruptedBatch = interruptedBatch?.conversationID == conversation.id
+        BatchCheckpointStore.shared.settleForRetry(
+            conversationID: conversation.id, selection: selection, hasInterruptedBatch: hasInterruptedBatch
+        )
+        if hasInterruptedBatch { interruptedBatch = nil }
+        if selection != .failed { hasStoppedBatchPrompts = false }
+        dispatchProcessor.forgetFinishedPrompts(items.compactMap(\.dispatchPromptID))
+
+        // A stopped prompt doesn't say what it was making. Read it the way a
+        // send would, against the model it is about to run on.
+        let info = getCurrentModelInfo()
+        var selected = conversation
+        selected.selectedProvider = info.provider
+        selected.selectedModel = info.model
+        for index in items.indices where items[index].outcome == .cancelled && !items[index].forceImage {
+            items[index].forceImage = isImageGenerationRequest(items[index].prompt, conversation: selected)
+        }
+
+        if conversation.makesPictures,
+           case .remote(let deviceID, let modelID) = PictureConversationRouter.route(for: conversation, hasAttachments: false) {
+            enqueuePromptRetryForDispatch(
+                items, conversation: conversation, deviceID: deviceID,
+                provider: conversation.selectedProvider.rawValue, model: conversation.selectedModel,
+                pictureModelID: modelID
+            )
+        } else if conversation.remoteDispatchIsSticky,
+                  let deviceID = conversation.remoteDispatchTargetDeviceID {
+            enqueuePromptRetryForDispatch(
+                items, conversation: conversation, deviceID: deviceID,
+                provider: info.provider.rawValue, model: info.model, pictureModelID: nil
+            )
+        } else {
+            runPromptRetryQueue(items, conversationID: conversation.id)
+        }
+    }
+
+    /// The queue itself: one prompt at a time on the selected model, waiting its
+    /// turn with other conversations, with the same pause, stop and resume as a
+    /// repeat. It has its own loop and list rather than sharing a template's
+    /// `templatePermutations`, which is one slot across the whole view.
+    private func runPromptRetryQueue(_ items: [PromptRetry.Item], conversationID: UUID, startingAt startIndex: Int = 0) {
+        guard !items.isEmpty else { return }
+
+        let task = Task {
+            let setup: (provider: ModelProvider, model: String, isPrivate: Bool)? = await MainActor.run {
+                guard var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) else { return nil }
+                conversation.selectedProvider = useSelectedModel ? selectedCloudProvider : .local
+                conversation.selectedModel = modelSelections.model(for: conversation.selectedProvider)
+                chatModel.update(conversation)
+
+                stoppedBatchConversations.remove(conversationID)
+                chatModel.retryQueueConversations.insert(conversationID)
+                chatModel.repeatExecutionProgress[conversationID] = (startIndex, items.count)
+                LocalRunScheduler.shared.declareRemaining(
+                    provider: conversation.selectedProvider, conversationID: conversationID, count: items.count - startIndex
+                )
+                BatchCheckpointStore.shared.begin(PendingBatch(
+                    conversationID: conversationID, kind: .promptRetry,
+                    isPrivate: conversation.isPrivate, total: items.count, completed: startIndex,
+                    retryItems: items
+                ))
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
+                return (conversation.selectedProvider, conversation.selectedModel, conversation.isPrivate)
+            }
+            guard let setup else { return }
+
+            var completed = startIndex
+            for (index, item) in items.enumerated() where index >= startIndex {
+                if Task.isCancelled { break }
+                while await MainActor.run(body: {
+                    chatModel.pausedRepeatExecutions.contains(conversationID) && !stoppedBatchConversations.contains(conversationID)
+                }) {
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+                let stopped = await MainActor.run { stoppedBatchConversations.contains(conversationID) }
+                if stopped || Task.isCancelled { break }
+
+                let attachments: PromptRetry.Attachments? = await MainActor.run {
+                    chatModel.repeatExecutionProgress[conversationID] = (index + 1, items.count)
+                    guard let conversation = chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) else { return nil }
+                    let attachments = PromptRetry.attachments(of: item, in: conversation)
+                    // A run picks up whatever is in the composer unless told
+                    // otherwise, so this prompt's attachments are all it may see.
+                    selectedImages.removeAll()
+                    attachedDocumentURLs = []
+                    attachedDocumentContents = attachments?.documents ?? []
+                    return attachments
+                }
+                // Leave it where it is, error and all, and carry on with the rest.
+                guard let attachments else {
+                    print("⚠️ Retry \(index + 1) of \(items.count) skipped: its attachments are no longer available")
+                    completed = index + 1
+                    BatchCheckpointStore.shared.markCompleted(conversationID: conversationID, completed: completed)
+                    continue
+                }
+
+                let ran = await runBatchPrompt(
+                    item.prompt,
+                    provider: setup.provider,
+                    model: setup.model,
+                    conversationID: conversationID,
+                    forceImageGeneration: item.forceImage,
+                    negativePrompt: item.negativePrompt,
+                    imageData: attachments.images.isEmpty ? nil : attachments.images
+                )
+                // Refused before it started: the old messages are still the only
+                // record of this prompt, and the checkpoint keeps the rest.
+                if !ran { break }
+
+                await MainActor.run {
+                    attachedDocumentContents = []
+                    let removed = chatModel.removeMessages(replacedBy: item, fromConversationID: conversationID)
+                    // The new run saved its own copies of anything attached.
+                    for message in removed {
+                        ImageEncryptionHelper.shared.cleanupMessageImages(message: message, isPrivate: setup.isPrivate)
+                    }
+                }
+                completed = index + 1
+                BatchCheckpointStore.shared.markCompleted(conversationID: conversationID, completed: completed)
+
+                let stoppedAfterRun = await MainActor.run { stoppedBatchConversations.contains(conversationID) }
+                if !stoppedAfterRun, index < items.count - 1 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+
+            let userStopped = await MainActor.run {
+                stoppedBatchConversations.contains(conversationID)
+                    && !interruptedBatchConversations.contains(conversationID)
+            }
+            BatchCheckpointStore.shared.finish(
+                conversationID: conversationID,
+                ranToEnd: completed >= items.count,
+                userStopped: Task.isCancelled || userStopped
+            )
+            await MainActor.run {
+                LocalRunScheduler.shared.declareRemaining(provider: setup.provider, conversationID: conversationID, count: 0)
+                stoppedBatchConversations.remove(conversationID)
+                interruptedBatchConversations.remove(conversationID)
+                chatModel.retryQueueConversations.remove(conversationID)
+                chatModel.repeatExecutionProgress.removeValue(forKey: conversationID)
+                chatModel.repeatExecutionTasks.removeValue(forKey: conversationID)
+                refreshInterruptedBatch()
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
+            }
+        }
+        chatModel.repeatExecutionTasks[conversationID] = task
+    }
+
+    /// In a remote session the executing device works the batch, so a retry is
+    /// queued there. Its queue file is the record from here on, so the old
+    /// messages go now. Their prompts and results come back tagged to the new
+    /// prompts, like any dispatched batch.
+    private func enqueuePromptRetryForDispatch(
+        _ items: [PromptRetry.Item],
+        conversation: Conversation,
+        deviceID: String?,
+        provider: String,
+        model: String,
+        pictureModelID: String?
+    ) {
+        let batch = PromptRetry.dispatchBatch(
+            items, conversation: conversation, deviceID: deviceID,
+            provider: provider, model: model, pictureModelID: pictureModelID
+        )
+        batch.prompts.forEach(dispatchProcessor.enqueue)
+        for item in batch.sent {
+            chatModel.removeMessages(replacedBy: item, fromConversationID: conversation.id)
+        }
+        if !batch.sent.isEmpty { conversationsAwaitingDispatch.insert(conversation.id) }
     }
 
     // MARK: - Remote Dispatch
@@ -14842,7 +15118,8 @@ struct ChatView: View {
         model: String,
         conversationID: UUID,
         forceImageGeneration: Bool = false,
-        negativePrompt: String? = nil
+        negativePrompt: String? = nil,
+        imageData: [Data]? = nil
     ) async -> Bool {
         // Never submit while this conversation is still busy. executeQuery
         // refuses an overlapping run outright ("already-loading"), and the log
@@ -14880,6 +15157,7 @@ struct ChatView: View {
                         message: prompt,
                         overrideProvider: provider,
                         overrideModel: model,
+                        imageData: imageData,
                         forceImageGeneration: forceImageGeneration,
                         targetConversationID: conversationID,
                         negativePromptOverride: negativePrompt
