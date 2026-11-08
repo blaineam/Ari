@@ -990,11 +990,10 @@ struct ChatView: View {
     /// A batch this conversation was running when the app closed, offered for
     /// resuming (see BatchCheckpoint.swift).
     @State private var interruptedBatch: PendingBatch?
-    /// A stopped batch left prompts it never ran (`BatchCheckpointStore.recordStop`).
-    @State private var hasStoppedBatchPrompts = false
     /// What "Retry Failed Prompts…" found, while its dialog is up.
     @State private var promptRetryPlan: PromptRetry.Plan?
     @State private var showingPromptRetryDialog = false
+    @State private var promptRetryNotice: PromptRetry.Notice?
     /// Conversations whose repeat loop was stopped only because the app went to
     /// the background — an interruption to resume from, not a Stop.
     @State private var interruptedBatchConversations: Set<UUID> = []
@@ -2600,6 +2599,7 @@ struct ChatView: View {
         ))
         .modifier(PromptRetryDialogModifier(
             isPresented: $showingPromptRetryDialog,
+            notice: $promptRetryNotice,
             plan: promptRetryPlan,
             modelName: promptRetryModelName,
             onRetry: startPromptRetry
@@ -3358,12 +3358,13 @@ struct ChatView: View {
                     .accessibilityIdentifier("chat.menu.viewMediaGallery")
                 }
 
-                if canOfferPromptRetry {
-                    Button(action: preparePromptRetry) {
-                        Label("Retry Failed Prompts…", systemImage: "arrow.clockwise")
-                    }
-                    .accessibilityIdentifier("chat.menu.retryFailedPrompts")
+                // Always here, and answered when tapped. It used to hide while the
+                // conversation looked busy or when nothing looked retryable, which
+                // from the outside is just a menu item that isn't there.
+                Button(action: preparePromptRetry) {
+                    Label("Retry Failed Prompts…", systemImage: "arrow.clockwise")
                 }
+                .accessibilityIdentifier("chat.menu.retryFailedPrompts")
             }
 
             if chatModel.current?.remoteDispatchIsSticky == true {
@@ -6334,10 +6335,8 @@ struct ChatView: View {
     private func refreshInterruptedBatch() {
         guard let conversation = chatModel.current else {
             interruptedBatch = nil
-            hasStoppedBatchPrompts = false
             return
         }
-        hasStoppedBatchPrompts = !BatchCheckpointStore.shared.stoppedBatches(conversationID: conversation.id).isEmpty
         let running = chatModel.templateExecutionProgress[conversation.id] != nil
             || chatModel.repeatExecutionProgress[conversation.id] != nil
         guard !running,
@@ -12584,26 +12583,6 @@ struct ChatView: View {
 
     // MARK: - Retrying failed and cancelled prompts (PromptRetry.swift)
 
-    /// Nothing is offered while the conversation is busy: a prompt still waiting
-    /// on its reply looks exactly like one that was cancelled.
-    private var canOfferPromptRetry: Bool {
-        guard let conversation = chatModel.current else { return false }
-        let id = conversation.id
-        if chatModel.templateExecutionProgress[id] != nil
-            || chatModel.repeatExecutionProgress[id] != nil
-            || conversationsLoading.contains(id)
-            || conversationsAwaitingDispatch.contains(id)
-            || chatModel.retryQueueConversations.contains(id) {
-            return false
-        }
-        return hasStoppedBatchPrompts
-            || interruptedBatch?.conversationID == id
-            || dispatchProcessor.queueItems.contains {
-                $0.conversationID == id && ($0.status == .failed || $0.status == .cancelled)
-            }
-            || PromptRetry.hasCandidates(in: conversation.messages)
-    }
-
     /// Named in the dialog, because the selected model is what these will run on.
     private var promptRetryModelName: String {
         if let conversation = chatModel.current, conversation.makesPictures,
@@ -12616,6 +12595,14 @@ struct ChatView: View {
 
     private func preparePromptRetry() {
         guard let conversation = chatModel.current else { return }
+        // A conversation holds one local batch at a time. Anything else that is
+        // running can carry on: the retries wait their turn behind it.
+        if chatModel.templateExecutionProgress[conversation.id] != nil
+            || chatModel.repeatExecutionProgress[conversation.id] != nil
+            || chatModel.retryQueueConversations.contains(conversation.id) {
+            promptRetryNotice = .queueRunning
+            return
+        }
         var stopped = BatchCheckpointStore.shared.stoppedBatches(conversationID: conversation.id)
         if let interruptedBatch, interruptedBatch.conversationID == conversation.id {
             stopped.append(interruptedBatch)
@@ -12623,9 +12610,13 @@ struct ChatView: View {
         let plan = PromptRetry.plan(
             messages: conversation.messages,
             stoppedBatches: stopped,
-            dispatchPrompts: dispatchProcessor.queueItems.filter { $0.conversationID == conversation.id }
+            dispatchPrompts: dispatchProcessor.queueItems.filter { $0.conversationID == conversation.id },
+            isAwaitingReply: conversationsLoading.contains(conversation.id)
         )
-        guard !plan.items.isEmpty else { return }
+        guard !plan.items.isEmpty else {
+            promptRetryNotice = .nothingToRetry
+            return
+        }
         promptRetryPlan = plan
         showingPromptRetryDialog = true
     }
@@ -12641,7 +12632,6 @@ struct ChatView: View {
             conversationID: conversation.id, selection: selection, hasInterruptedBatch: hasInterruptedBatch
         )
         if hasInterruptedBatch { interruptedBatch = nil }
-        if selection != .failed { hasStoppedBatchPrompts = false }
         dispatchProcessor.forgetFinishedPrompts(items.compactMap(\.dispatchPromptID))
 
         // A stopped prompt doesn't say what it was making. Read it the way a

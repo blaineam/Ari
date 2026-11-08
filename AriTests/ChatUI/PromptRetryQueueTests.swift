@@ -180,7 +180,7 @@ final class PromptRetryQueueTests: XCTestCase {
                        "each prompt appears once, after what was already fine")
         XCTAssertTrue(messages.contains { $0.id == keptPrompt.id })
         XCTAssertTrue(messages.contains { $0.id == keptReply.id })
-        XCTAssertFalse(PromptRetry.hasCandidates(in: messages), "nothing is left to retry")
+        XCTAssertTrue(PromptRetry.plan(messages: messages).items.isEmpty, "nothing is left to retry")
         XCTAssertNil(BatchCheckpointStore.shared.load(conversationID: convo.id), "a finished queue leaves no checkpoint")
         XCTAssertEqual(try stored(convo).selectedProvider, .openai, "it ran on the selected model")
         XCTAssertEqual(try stored(convo).selectedModel, "gpt-5.5")
@@ -381,11 +381,12 @@ final class PromptRetryQueueTests: XCTestCase {
     private func hostDialog(_ plan: PromptRetry.Plan, onRetry: @escaping (PromptRetry.Selection) -> Void) throws -> ChatUIHost {
         struct Dialog: View {
             @State var isPresented = false
+            @State var notice: PromptRetry.Notice?
             let plan: PromptRetry.Plan
             let onRetry: (PromptRetry.Selection) -> Void
             var body: some View {
                 Color.clear
-                    .modifier(PromptRetryDialogModifier(isPresented: $isPresented, plan: plan, modelName: "GPT-5.5", onRetry: onRetry))
+                    .modifier(PromptRetryDialogModifier(isPresented: $isPresented, notice: $notice, plan: plan, modelName: "GPT-5.5", onRetry: onRetry))
                     .onAppear { isPresented = true }
             }
         }
@@ -414,6 +415,28 @@ final class PromptRetryQueueTests: XCTestCase {
 
         XCTAssertTrue(host.tapAlertAction(titled: "Retry 5 Failed and Cancelled"))
         XCTAssertEqual(chosen, .all)
+    }
+
+    func testNoticesExplainWhyNothingStarted() async throws {
+        struct Noticed: View {
+            @State var isPresented = false
+            @State var notice: PromptRetry.Notice?
+            let show: PromptRetry.Notice
+            var body: some View {
+                Color.clear
+                    .modifier(PromptRetryDialogModifier(isPresented: $isPresented, notice: $notice, plan: nil, modelName: "x", onRetry: { _ in }))
+                    .onAppear { notice = show }
+            }
+        }
+        for (show, title) in [(PromptRetry.Notice.queueRunning, "A Queue Is Running"), (.nothingToRetry, "Nothing to Retry")] {
+            let host = try XCTUnwrap(ChatUIHost(Noticed(show: show)))
+            self.host = host
+            let shown = await spinUntil(timeout: 10) { host.presentedAlert != nil }
+            XCTAssertTrue(shown, "\(title) should appear")
+            XCTAssertEqual(host.presentedAlert?.title, title)
+            host.presentedAlert?.dismiss(animated: false)
+            self.host = nil
+        }
     }
 
     func testDialogOnlyOffersWhatThereIs() async throws {

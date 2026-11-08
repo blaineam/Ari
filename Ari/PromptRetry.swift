@@ -42,6 +42,13 @@ enum PromptRetry {
         case all
     }
 
+    /// Why tapping the menu item can't lead to a queue.
+    enum Notice: Identifiable {
+        case queueRunning
+        case nothingToRetry
+        var id: Self { self }
+    }
+
     /// One prompt to run again.
     struct Item: Codable, Equatable, Identifiable {
         var id = UUID()
@@ -143,25 +150,18 @@ enum PromptRetry {
 
     // MARK: Planning
 
-    /// Cheap enough to decide whether the menu item appears. Stops at the first hit.
-    static func hasCandidates(in messages: [Message]) -> Bool {
-        for (index, message) in messages.enumerated() where isRetryablePrompt(message) {
-            guard messages.indices.contains(index + 1) else { return true }
-            let next = messages[index + 1]
-            if next.isCurrentUser || outcome(ofReply: next) != nil { return true }
-        }
-        return false
-    }
-
     /// - Parameters:
     ///   - messages: the conversation.
     ///   - stoppedBatches: batches that were stopped or interrupted before
     ///     finishing, whose remaining prompts never reached the conversation.
     ///   - dispatchPrompts: this conversation's dispatched prompts, any status.
+    ///   - isAwaitingReply: a run is in progress here, so the newest prompt may
+    ///     simply not have its reply yet.
     static func plan(
         messages: [Message],
         stoppedBatches: [PendingBatch] = [],
-        dispatchPrompts: [QueuedPrompt] = []
+        dispatchPrompts: [QueuedPrompt] = [],
+        isAwaitingReply: Bool = false
     ) -> Plan {
         var plan = Plan()
         var currentPrompt: Message?
@@ -201,6 +201,8 @@ enum PromptRetry {
         }
         if currentPrompt != nil || !replies.isEmpty { closeGroup() }
 
+        dropPromptsStillRunning(dispatchPrompts, messages: messages, isAwaitingReply: isAwaitingReply, from: &plan)
+
         // The prompt running when a batch stopped is already in the conversation
         // with no reply, and is still "next" in the checkpoint. Count it once.
         let inConversation = Set(plan.items.map(\.prompt))
@@ -214,6 +216,23 @@ enum PromptRetry {
 
         appendDispatched(dispatchPrompts, messages: messages, to: &plan)
         return plan
+    }
+
+    /// A prompt that hasn't had its reply yet looks exactly like a cancelled one,
+    /// whether it is running here or waiting in the dispatch queue.
+    private static func dropPromptsStillRunning(_ prompts: [QueuedPrompt], messages: [Message], isAwaitingReply: Bool, from plan: inout Plan) {
+        if isAwaitingReply, let newest = messages.last(where: \.isCurrentUser) {
+            plan.items.removeAll { $0.userMessageID == newest.id && $0.outcome == .cancelled }
+        }
+        var live: [String: Int] = [:]
+        for prompt in prompts where prompt.status == .queued || prompt.status == .assigned || prompt.status == .processing {
+            live[prompt.prompt, default: 0] += 1
+        }
+        plan.items.removeAll { item in
+            guard item.outcome == .cancelled, let count = live[item.prompt], count > 0 else { return false }
+            live[item.prompt] = count - 1
+            return true
+        }
     }
 
     /// A dispatched prompt that failed or was cancelled in the queue may have
@@ -380,6 +399,7 @@ extension PendingBatch {
 /// on purpose.
 struct PromptRetryDialogModifier: ViewModifier {
     @Binding var isPresented: Bool
+    @Binding var notice: PromptRetry.Notice?
     let plan: PromptRetry.Plan?
     let modelName: String
     let onRetry: (PromptRetry.Selection) -> Void
@@ -398,6 +418,20 @@ struct PromptRetryDialogModifier: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: { plan in
             Text(message(for: plan))
+        }
+        .alert(item: $notice) { notice in
+            switch notice {
+            case .queueRunning:
+                return Alert(
+                    title: Text("A Queue Is Running"),
+                    message: Text("This conversation is already running a batch. Retry when it finishes, or stop it first.")
+                )
+            case .nothingToRetry:
+                return Alert(
+                    title: Text("Nothing to Retry"),
+                    message: Text("No failed or cancelled prompts were found in this conversation.")
+                )
+            }
         }
     }
 

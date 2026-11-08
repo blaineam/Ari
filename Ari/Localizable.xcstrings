@@ -6037,6 +6037,58 @@
         }
       }
     },
+    "A Queue Is Running": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Warteschlange läuft"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay una cola en ejecución"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une file d’attente est en cours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È in esecuzione una coda"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キューを実行中です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대기열이 실행 중입니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma fila está em execução"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "队列正在运行"
+          }
+        }
+      }
+    },
     "Access GPT-6, GPT-5, and GPT Image models": {
       "localizations": {
         "de": {
@@ -34141,6 +34193,58 @@
         }
       }
     },
+    "No failed or cancelled prompts were found in this conversation.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In dieser Unterhaltung wurden keine fehlgeschlagenen oder abgebrochenen Prompts gefunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron prompts fallidos ni cancelados en esta conversación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun prompt échoué ou annulé n’a été trouvé dans cette conversation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In questa conversazione non sono stati trovati prompt non riusciti o annullati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話に失敗またはキャンセルされたプロンプトは見つかりませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에서 실패하거나 취소된 프롬프트를 찾을 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum prompt com falha ou cancelado foi encontrado nesta conversa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话中未找到失败或已取消的提示词。"
+          }
+        }
+      }
+    },
     "No history available": {
       "localizations": {
         "zh-Hans": {
@@ -35177,6 +35281,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non supportato da questa versione del sistema operativo."
+          }
+        }
+      }
+    },
+    "Nothing to Retry": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts zu wiederholen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada que reintentar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien à réessayer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente da riprovare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行するものはありません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 시도할 항목 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada para repetir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可重试的内容"
           }
         }
       }
@@ -51587,6 +51743,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "In questo modo puoi includere parentesi graffe, virgole e barre rovesciate letterali nei tuoi prompt quando serve."
+          }
+        }
+      }
+    },
+    "This conversation is already running a batch. Retry when it finishes, or stop it first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Unterhaltung führt bereits einen Stapel aus. Wiederhole, wenn er fertig ist, oder stoppe ihn zuerst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversación ya está ejecutando un lote. Reintenta cuando termine o detenlo primero."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette conversation exécute déjà un lot. Réessayez lorsqu’il sera terminé ou arrêtez-le d’abord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa conversazione sta già eseguendo un batch. Riprova al termine o interrompilo prima."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話ではすでにバッチを実行中です。完了後に再試行するか、先に停止してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에서 이미 배치를 실행 중입니다. 완료된 후 다시 시도하거나 먼저 중지하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conversa já está executando um lote. Repita quando ele terminar ou interrompa-o primeiro."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话已在运行批处理。请在其完成后重试,或先将其停止。"
           }
         }
       }

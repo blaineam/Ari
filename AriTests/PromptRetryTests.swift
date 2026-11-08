@@ -115,7 +115,7 @@ final class PromptRetryTests: XCTestCase {
 
     func testTemplateSourceIsNeverSentAgain() {
         let template = "templated: a {red,blue} cat"
-        XCTAssertFalse(PromptRetry.hasCandidates(in: [user(template), user("a red cat"), reply("fine")]))
+        XCTAssertTrue(PromptRetry.plan(messages: [user(template), user("a red cat"), reply("fine")]).items.isEmpty)
 
         let plan = PromptRetry.plan(messages: [user(template), user("a red cat"), reply("❌ no")])
         XCTAssertEqual(plan.items.map(\.prompt), ["a red cat"])
@@ -129,12 +129,38 @@ final class PromptRetryTests: XCTestCase {
         XCTAssertEqual(plan.unrecoverableFailures, 1)
     }
 
-    func testHasCandidatesMatchesThePlan() {
-        XCTAssertFalse(PromptRetry.hasCandidates(in: [defaultMessage]))
-        XCTAssertFalse(PromptRetry.hasCandidates(in: [defaultMessage, user("a"), reply("b")]))
-        XCTAssertTrue(PromptRetry.hasCandidates(in: [user("a"), reply("❌ no")]))
-        XCTAssertTrue(PromptRetry.hasCandidates(in: [user("a"), user("b"), reply("fine")]))
-        XCTAssertTrue(PromptRetry.hasCandidates(in: [user("a")]))
+    func testAPromptStillRunningIsNotMistakenForACancelledOne() {
+        let messages = [user("broke"), reply("❌ no"), user("stopped earlier"), user("running now")]
+
+        let running = PromptRetry.plan(messages: messages, isAwaitingReply: true)
+        XCTAssertEqual(running.items.map(\.prompt), ["broke", "stopped earlier"],
+                       "Failures stay available while a run is in progress")
+
+        let idle = PromptRetry.plan(messages: messages)
+        XCTAssertEqual(idle.items.map(\.prompt), ["broke", "stopped earlier", "running now"])
+
+        // The newest prompt's error is an answer, so it stays retryable during another run.
+        XCTAssertEqual(PromptRetry.plan(messages: [user("a"), reply("❌ no")], isAwaitingReply: true).items.count, 1)
+    }
+
+    func testAPromptWaitingInTheDispatchQueueIsNotOffered() {
+        var waiting = QueuedPrompt(prompt: "still queued")
+        waiting.status = .queued
+        var running = QueuedPrompt(prompt: "being made")
+        running.status = .processing
+
+        let plan = PromptRetry.plan(
+            messages: [user("still queued"), user("being made"), user("really stopped"), user("broke"), reply("❌ no")],
+            dispatchPrompts: [waiting, running]
+        )
+        XCTAssertEqual(plan.items.map(\.prompt), ["really stopped", "broke"])
+    }
+
+    func testOneLivePromptOnlyAccountsForOneIdenticalMessage() {
+        var waiting = QueuedPrompt(prompt: "same")
+        waiting.status = .queued
+        let plan = PromptRetry.plan(messages: [user("same"), user("same"), reply("fine"), user("same")], dispatchPrompts: [waiting])
+        XCTAssertEqual(plan.items.count, 1, "Only one of the two unanswered copies is waiting")
     }
 
     func testRemovingLeavesEverythingElseInOrder() throws {

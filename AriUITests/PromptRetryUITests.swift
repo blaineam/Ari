@@ -134,13 +134,17 @@ final class PromptRetryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Retry 1 Cancelled"].exists, "The cancelled prompt has been retried")
     }
 
+    /// The item is always in the menu, so nobody has to wonder where it went. With
+    /// nothing to do, tapping it says so.
     @MainActor
-    func testConversationWithNothingToRetryDoesNotOfferIt() throws {
+    func testConversationWithNothingToRetrySaysSo() throws {
         let app = launch()
         open(app, conversation: "NavTest Conversation 2")
         XCTAssertTrue(app.staticTexts["This is NavTest message number 2."].waitForExistence(timeout: 15), "Conversation 2 should load")
 
         let item = openMenuAndFindRetry(app)
-        XCTAssertFalse(item.exists, "Nothing failed or was cancelled here")
+        XCTAssertTrue(item.exists, "The item must be there even with nothing to retry")
+        item.tap()
+        XCTAssertTrue(app.alerts["Nothing to Retry"].waitForExistence(timeout: 10), "Tapping it should explain")
     }
 }
