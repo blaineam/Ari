@@ -50,10 +50,11 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• Retry Failed Prompts, in the conversation's cog menu. When a batch loses a lot of prompts to one problem, they can now all run again at once with the model you have selected, in a queue of their own with progress, pause and stop. Cancelled prompts are offered as a separate choice, including whatever a stopped batch hadn't reached yet.
+• Pictures no longer fail to save when they finish while your device is locked. An image from OpenAI, Grok, Gemini or on-device generation that arrived during that time was lost with a "You don't have permission to save the file" error. It now saves.
 
 ## whats_new_macos
 • Retry Failed Prompts, in the conversation's cog menu. When a batch loses a lot of prompts to one problem, they can now all run again at once with the model you have selected, in a queue of their own with progress, pause and stop. Cancelled prompts are offered as a separate choice, including whatever a stopped batch hadn't reached yet.
+• Pictures no longer fail to save when they finish while your Mac is locked or asleep. An image from OpenAI, Grok, Gemini or on-device generation that arrived during that time was lost with a "You don't have permission to save the file" error. It now saves.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

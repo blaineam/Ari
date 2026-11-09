@@ -1,6 +1,14 @@
 Ari Changelog
 =============
 
+7.2.1
+--------------------
+* Pictures no longer fail to save when they finish while your Mac is locked or
+  asleep. An image that came back from OpenAI, Grok, Gemini or on-device
+  generation during that time was lost with "You don't have permission to save
+  the file … in the folder tmp". The save now retries and lands, as Draw Things
+  images already did.
+
 7.2.0
 --------------------
 * Retry Failed Prompts in the conversation's cog menu. When a batch loses a lot
