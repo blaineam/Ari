@@ -1112,17 +1112,23 @@ final class LocalDiffusion: ObservableObject {
         }
         let image = try await generate(prompt: prompt, negativePrompt: negativePrompt, model: model)
         let url = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
-        try await Task.detached(priority: .userInitiated) {
+        return try await Task.detached(priority: .userInitiated) {
             guard let data = LocalDiffusion.pngData(image) else {
                 throw LocalDiffusionError.noImage
             }
             // Marked here, as the Draw Things path marks its own result: a
             // picture made on this device is as generated as one made on a
             // server, and the file the chat previews and exports is this one.
-            try InvisibleWatermark.markIfEnabled(data)
-                .write(to: url, options: [.atomic, .completeFileProtection])
+            // TempFileManager.write, not Data.write: a long generation that
+            // ends while the Mac is locked or asleep can have the protected
+            // write refused, and write() retries it (and may return a
+            // different URL if it had to fall back).
+            return try TempFileManager.shared.write(
+                InvisibleWatermark.markIfEnabled(data),
+                to: url,
+                options: [.atomic, .completeFileProtection]
+            )
         }.value
-        return url
     }
 
     nonisolated static func pngData(_ image: CGImage) -> Data? {

@@ -3112,9 +3112,13 @@ extension CloudModelClient {
                         let marked = InvisibleWatermark.markIfEnabled(imageData)
                         let ext = InvisibleWatermark.isPNG(marked) ? "png"
                             : (mimeType == "image/jpeg" ? "jpg" : "png")
+                        // TempFileManager.write, not Data.write: a generation that
+                        // finishes while the Mac is locked or asleep can have its
+                        // protected write refused ("You don't have permission to
+                        // save …"); write() retries without the protection class.
                         let tempURL = TempFileManager.shared.createTempURL(filename: "gemini_generated", ext: ext)
-                        try marked.write(to: tempURL, options: [.atomic, .completeFileProtection])
-                        return tempURL
+                        return try TempFileManager.shared.write(
+                            marked, to: tempURL, options: [.atomic, .completeFileProtection])
                     }
                 }
                 print("No image part found in Gemini generateContent response for model \(model)")
@@ -3143,10 +3147,15 @@ extension CloudModelClient {
                     return nil
                 }
                 // Save base64 image to temporary file (with tracking prefix for cleanup)
+                // Through TempFileManager.write so a write refused while the Mac
+                // is locked/asleep (".completeFileProtection") is retried instead
+                // of surfacing as "Failed to generate image".
                 let tempURL = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
-                try InvisibleWatermark.markIfEnabled(imageData)
-                    .write(to: tempURL, options: [.atomic, .completeFileProtection])
-                return tempURL
+                return try TempFileManager.shared.write(
+                    InvisibleWatermark.markIfEnabled(imageData),
+                    to: tempURL,
+                    options: [.atomic, .completeFileProtection]
+                )
             } else {
                 print("No valid image URL or base64 data in response for model \(model)")
                 print("Available keys: \(firstImage.keys)")
