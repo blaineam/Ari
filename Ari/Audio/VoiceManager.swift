@@ -344,7 +344,9 @@ class VoiceManager: NSObject, ObservableObject {
     /// (1024 frames at 44.1kHz); the UI cannot use anything like that rate.
     nonisolated(unsafe) private var lastLevelPublish = Date.distantPast
 
-    func updateAudioLevel(buffer: AVAudioPCMBuffer) {
+    /// `now` is the buffer's arrival time; tests pass it so the 80 ms throttle
+    /// is measured on their clock, not on how long a loaded host took between calls.
+    func updateAudioLevel(buffer: AVAudioPCMBuffer, now: Date = Date()) {
         guard let channelData = buffer.floatChannelData else { return }
 
         // Sum in place. The previous version built TWO arrays per buffer — one
@@ -372,7 +374,6 @@ class VoiceManager: NSObject, ObservableObject {
         let avgPower = rms > 0 ? 20 * log10(rms) : -160
 
         // ~12 updates/second is smooth to the eye and 3-4x less main-actor work.
-        let now = Date()
         guard now.timeIntervalSince(lastLevelPublish) >= 0.08 else { return }
         lastLevelPublish = now
 

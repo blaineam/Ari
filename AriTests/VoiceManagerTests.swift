@@ -235,25 +235,50 @@ final class VoiceManagerTests: XCTestCase {
     }
 
     func testAudioLevelIsRMSDecibels() async {
+        let before = voice.currentAudioLevel
         voice.updateAudioLevel(buffer: buffer(filledWith: 0.5))
-        await Task.yield()
-        XCTAssertEqual(voice.currentAudioLevel, 20 * log10(0.5), accuracy: 0.01)
+        let level = await publishedLevel(changingFrom: before)
+        XCTAssertEqual(level, 20 * log10(0.5), accuracy: 0.01)
     }
 
     func testSilentBufferClampsInsteadOfPublishingNegativeInfinity() async {
+        let before = voice.currentAudioLevel
         voice.updateAudioLevel(buffer: buffer(filledWith: 0))
-        await Task.yield()
-        XCTAssertEqual(voice.currentAudioLevel, -160)
+        let level = await publishedLevel(changingFrom: before)
+        XCTAssertEqual(level, -160)
         XCTAssertTrue(voice.currentAudioLevel.isFinite)
     }
 
+    /// The level is republished from a main-actor Task, so one `Task.yield()` is
+    /// not guaranteed to see it on a loaded host. Bounded: gives up after ~2 s.
+    private func publishedLevel(changingFrom before: Float) async -> Float {
+        let deadline = Date().addingTimeInterval(2)
+        while voice.currentAudioLevel == before, Date() < deadline { await Task.yield() }
+        return voice.currentAudioLevel
+    }
+
+    // The throttle is checked on an explicit clock: with the real one, a slow
+    // simulator could let 80 ms pass between two back-to-back calls (Soren,
+    // 2026-11-11: the second buffer published -20 dB over the first's -6 dB).
     func testLevelUpdatesAreThrottled() async {
-        voice.updateAudioLevel(buffer: buffer(filledWith: 0.5))
-        await Task.yield()
-        let first = voice.currentAudioLevel
-        voice.updateAudioLevel(buffer: buffer(filledWith: 0.1))   // inside the 80 ms window
+        let t0 = Date()
+        let before = voice.currentAudioLevel
+        voice.updateAudioLevel(buffer: buffer(filledWith: 0.5), now: t0)
+        let first = await publishedLevel(changingFrom: before)
+        XCTAssertEqual(first, 20 * log10(0.5), accuracy: 0.01)
+        voice.updateAudioLevel(buffer: buffer(filledWith: 0.1), now: t0.addingTimeInterval(0.04))   // inside the 80 ms window
         await Task.yield()
         XCTAssertEqual(voice.currentAudioLevel, first, "the tap fires ~43x/s; the meter may not republish that fast")
+    }
+
+    func testLevelRepublishesOnceTheWindowHasPassed() async {
+        let t0 = Date()
+        let before = voice.currentAudioLevel
+        voice.updateAudioLevel(buffer: buffer(filledWith: 0.5), now: t0)
+        let first = await publishedLevel(changingFrom: before)
+        voice.updateAudioLevel(buffer: buffer(filledWith: 0.1), now: t0.addingTimeInterval(0.1))
+        let second = await publishedLevel(changingFrom: first)
+        XCTAssertEqual(second, 20 * log10(0.1), accuracy: 0.01)
     }
 
     func testEmptyBufferIsIgnored() async {
