@@ -12,6 +12,10 @@ remote dispatch between your devices.
 
 Implementation: [`Ari/Cloud/CustomOpenAIEndpoint.swift`](../Ari/Cloud/CustomOpenAIEndpoint.swift)
 
+For LocalAI's and ComfyUI's picture and video generation, see
+[SELF_HOSTED_MEDIA.md](SELF_HOSTED_MEDIA.md). The LocalAI settings card can add
+a LocalAI server here for its chat and vision models.
+
 ## Setting it up
 
 Settings → Self-Hosted & Network → **Custom Endpoints (OpenAI-Compatible)**.

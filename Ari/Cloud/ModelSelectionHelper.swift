@@ -291,7 +291,7 @@ struct ModelSelectionHelper {
                 return "gemini-3.8-flash"
             }
 
-        case .ollama, .openAICompatible, .local, .appleIntelligence, .drawThings, .bedrock:
+        case .ollama, .openAICompatible, .local, .appleIntelligence, .drawThings, .bedrock, .comfyUI, .localAI:
             return ""  // No auto-selection for local/self-hosted/on-device models
         }
     }
@@ -392,8 +392,11 @@ struct ModelSelectionHelper {
             default: return model
             }
 
-        case .ollama, .openAICompatible, .local, .drawThings:
+        case .ollama, .openAICompatible, .local, .drawThings, .localAI:
             return model
+
+        case .comfyUI:
+            return ComfyUISettings.displayName(for: model)
 
         case .appleIntelligence:
             return "Apple Intelligence"

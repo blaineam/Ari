@@ -1,0 +1,930 @@
+//
+//  ComfyUIClient.swift
+//  Ari
+//
+//  Pictures and clips from a ComfyUI server on the user's own network.
+//
+//  ComfyUI has no fixed "generate" call: it runs node graphs. Ari offers two
+//  kinds of selection in the picker:
+//
+//    • a checkpoint, run through a built-in text-to-image graph (or an
+//      image-to-image graph when a picture is attached), and
+//    • a workflow the user exported from ComfyUI with "Export (API)", which is
+//      how video (Wan, LTX, Hunyuan …) and anything model-specific is done.
+//
+//  A workflow says where the prompt goes with placeholders — {{prompt}},
+//  {{negative_prompt}}, {{seed}}, {{width}}, {{height}}, {{image}} — and when
+//  it has none Ari finds the sampler's positive/negative text nodes, its seed
+//  and the first LoadImage node itself. See docs/COMFYUI.md.
+//
+//  The protocol: POST /prompt queues a graph and answers with a prompt_id,
+//  /ws streams progress, /history/<id> holds the outputs once it finishes and
+//  /view serves each file. ComfyUI has no authentication of its own, so a
+//  token is only sent when the user put a proxy in front of it.
+//
+
+import Foundation
+
+// MARK: - Settings
+
+enum ComfyUISettings {
+    static let serverURLKey = "ComfyUI_Server_URL"
+    static let selectedModelKey = "SelectedComfyUIModel"
+    static let checkpointsKey = "ComfyUI_Cached_Checkpoints"
+    static let workflowsKey = "ComfyUI_Workflows"
+    static let stepsKey = "ComfyUI_Steps"
+    static let guidanceKey = "ComfyUI_Guidance"
+    static let widthKey = "ComfyUI_Width"
+    static let heightKey = "ComfyUI_Height"
+    static let freeAfterRunKey = "ComfyUI_Free_After_Run"
+    static let tokenKeychainKey = "ari-comfyui-token"
+
+    static let defaultServerURL = "http://127.0.0.1:8188"
+
+    /// Selections are stored with a prefix so a checkpoint and a workflow
+    /// that happen to share a name can't be confused.
+    static let checkpointPrefix = "ckpt:"
+    static let workflowPrefix = "wf:"
+
+    static var serverURL: String {
+        get { UserDefaults.standard.string(forKey: serverURLKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: serverURLKey) }
+    }
+
+    static var isConfigured: Bool {
+        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static var selectedModel: String {
+        get { UserDefaults.standard.string(forKey: selectedModelKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: selectedModelKey) }
+    }
+
+    static var checkpoints: [String] {
+        get { UserDefaults.standard.stringArray(forKey: checkpointsKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: checkpointsKey) }
+    }
+
+    static var workflows: [ComfyUIWorkflow] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: workflowsKey),
+                  let decoded = try? JSONDecoder().decode([ComfyUIWorkflow].self, from: data) else { return [] }
+            return decoded
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: workflowsKey)
+            }
+        }
+    }
+
+    static var token: String? {
+        let value = KeychainManager.shared.getString(forKey: tokenKeychainKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    /// Fortress Mode: private only while the server is on the user's own network.
+    static var isPrivateEndpoint: Bool {
+        guard let host = ComfyUIURL.root(from: serverURL)?.host?.lowercased() else { return false }
+        return EndpointValidator.isLocalOrPrivateHost(host)
+    }
+
+    /// Every selectable entry, in picker order: workflows first (they are what
+    /// the user set up deliberately), then the bare checkpoints.
+    static var allSelections: [String] {
+        workflows.map { workflowPrefix + $0.id } + checkpoints.map { checkpointPrefix + $0 }
+    }
+
+    /// Name for pickers and the "made with" line under a result.
+    static func displayName(for selection: String) -> String {
+        if selection.hasPrefix(workflowPrefix) {
+            let id = String(selection.dropFirst(workflowPrefix.count))
+            return workflows.first { $0.id == id }?.name ?? "Workflow"
+        }
+        if selection.hasPrefix(checkpointPrefix) {
+            return ComfyUIURL.prettyFileName(String(selection.dropFirst(checkpointPrefix.count)))
+        }
+        return selection.isEmpty ? "ComfyUI" : ComfyUIURL.prettyFileName(selection)
+    }
+
+    /// True when the selection is expected to produce a clip, for the status
+    /// line while it runs. The output file decides what is actually saved.
+    static func selectionLooksLikeVideo(_ selection: String) -> Bool {
+        guard selection.hasPrefix(workflowPrefix) else { return false }
+        let id = String(selection.dropFirst(workflowPrefix.count))
+        return workflows.first { $0.id == id }?.producesVideo ?? false
+    }
+}
+
+/// One workflow exported from ComfyUI in API format.
+struct ComfyUIWorkflow: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    /// The graph exactly as exported: `{ "<node id>": { "class_type": …, "inputs": {…} } }`.
+    var json: String
+
+    /// A graph that ends in a video node.
+    var producesVideo: Bool {
+        guard let graph = try? ComfyUIGraph.parse(json) else { return false }
+        return ComfyUIGraph.containsVideoOutput(graph)
+    }
+}
+
+enum ComfyUIURL {
+    /// Normalises what the user typed to the server root: assumes http:// for
+    /// a bare host:port and refuses plaintext to anything off their network.
+    static func root(from raw: String) -> URL? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        let lower = s.lowercased()
+        if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
+            s = "http://" + s
+        }
+        while s.hasSuffix("/") { s.removeLast() }
+        return EndpointValidator.validateLocalServiceURL(s)
+    }
+
+    /// `/ws?clientId=…` on the same host, ws:// or wss:// to match.
+    static func webSocket(root: URL, clientID: String) -> URL? {
+        guard var components = URLComponents(url: root.appendingPathComponent("ws"), resolvingAgainstBaseURL: false) else { return nil }
+        components.scheme = root.scheme?.lowercased() == "https" ? "wss" : "ws"
+        components.queryItems = [URLQueryItem(name: "clientId", value: clientID)]
+        return components.url
+    }
+
+    static func view(root: URL, file: ComfyUIOutputFile) -> URL? {
+        guard var components = URLComponents(url: root.appendingPathComponent("view"), resolvingAgainstBaseURL: false) else { return nil }
+        components.queryItems = [
+            URLQueryItem(name: "filename", value: file.filename),
+            URLQueryItem(name: "subfolder", value: file.subfolder),
+            URLQueryItem(name: "type", value: file.type)
+        ]
+        return components.url
+    }
+
+    /// "sd_xl_base_1.0.safetensors" → "sd_xl_base_1.0"; keeps any folder.
+    static func prettyFileName(_ name: String) -> String {
+        for ext in [".safetensors", ".ckpt", ".gguf", ".pt", ".pth", ".bin"] where name.lowercased().hasSuffix(ext) {
+            return String(name.dropLast(ext.count))
+        }
+        return name
+    }
+}
+
+// MARK: - Graphs
+
+/// Building and filling ComfyUI API-format graphs. Pure functions so they can
+/// be tested without a server.
+enum ComfyUIGraph {
+    typealias Graph = [String: Any]
+
+    struct Parameters: Equatable {
+        var prompt: String
+        var negativePrompt: String = ""
+        var seed: Int
+        var steps: Int = 25
+        var guidance: Double = 7
+        var width: Int = 1024
+        var height: Int = 1024
+        /// Name ComfyUI gave an uploaded input picture, when there is one.
+        var imageName: String?
+        /// How much of the input picture to repaint (image-to-image only).
+        var denoise: Double = 0.7
+    }
+
+    enum GraphError: LocalizedError, Equatable {
+        case notJSON
+        case notAPIFormat
+        case noPromptSlot
+
+        var errorDescription: String? {
+            switch self {
+            case .notJSON:
+                return String(localized: "That isn't a JSON workflow.")
+            case .notAPIFormat:
+                return String(localized: "This looks like a regular ComfyUI save. In ComfyUI, use Workflow › Export (API) and import that file instead.")
+            case .noPromptSlot:
+                return String(localized: "Ari couldn't find where the prompt goes in this workflow. Put {{prompt}} in the text box of the node that should receive it, then export it again.")
+            }
+        }
+    }
+
+    static func parse(_ json: String) throws -> Graph {
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            throw GraphError.notJSON
+        }
+        guard let graph = object as? Graph else { throw GraphError.notJSON }
+        // The UI format is `{ "nodes": [...], "links": [...] }`; the API format
+        // is a map of node id → { class_type, inputs }.
+        if graph["nodes"] is [Any] || graph["links"] is [Any] { throw GraphError.notAPIFormat }
+        let isAPI = !graph.isEmpty && graph.values.allSatisfy { ($0 as? [String: Any])?["class_type"] is String }
+        guard isAPI else { throw GraphError.notAPIFormat }
+        return graph
+    }
+
+    /// Checks a workflow the user is importing: API format, and somewhere for
+    /// the prompt to go.
+    static func validateImport(_ json: String) throws {
+        let graph = try parse(json)
+        if json.contains(Placeholder.prompt) { return }
+        guard positiveTextNodeID(in: graph) != nil else { throw GraphError.noPromptSlot }
+    }
+
+    enum Placeholder {
+        static let prompt = "{{prompt}}"
+        static let negative = "{{negative_prompt}}"
+        static let seed = "{{seed}}"
+        static let width = "{{width}}"
+        static let height = "{{height}}"
+        static let image = "{{image}}"
+    }
+
+    // MARK: Built-in graphs
+
+    /// Sensible settings for a checkpoint ComfyUI lists, read from its name:
+    /// FLUX and other distilled models want guidance near 1, SD 1.5 was
+    /// trained at 512.
+    static func defaults(forCheckpoint name: String) -> (steps: Int, guidance: Double, size: Int, sampler: String, scheduler: String) {
+        let lower = name.lowercased()
+        if lower.contains("flux") || lower.contains("schnell") {
+            return (lower.contains("schnell") ? 4 : 20, 1.0, 1024, "euler", "simple")
+        }
+        if lower.contains("turbo") || lower.contains("lightning") || lower.contains("hyper") {
+            return (6, 1.5, 1024, "euler_ancestral", "sgm_uniform")
+        }
+        if lower.contains("sd15") || lower.contains("sd_1.5") || lower.contains("v1-5") || lower.contains("1.5") {
+            return (25, 7.0, 512, "dpmpp_2m", "karras")
+        }
+        return (25, 6.0, 1024, "dpmpp_2m", "karras")
+    }
+
+    /// Checkpoint → prompt → sampler → decode → save. With `imageName`, the
+    /// latent comes from the uploaded picture instead of an empty one.
+    static func checkpointGraph(checkpoint: String, parameters p: Parameters) -> Graph {
+        let d = defaults(forCheckpoint: checkpoint)
+        var graph: Graph = [
+            "1": ["class_type": "CheckpointLoaderSimple", "inputs": ["ckpt_name": checkpoint]],
+            "2": ["class_type": "CLIPTextEncode", "inputs": ["text": p.prompt, "clip": ["1", 1]]],
+            "3": ["class_type": "CLIPTextEncode", "inputs": ["text": p.negativePrompt, "clip": ["1", 1]]],
+            "6": ["class_type": "VAEDecode", "inputs": ["samples": ["5", 0], "vae": ["1", 2]]],
+            "7": ["class_type": "SaveImage", "inputs": ["filename_prefix": "Ari", "images": ["6", 0]]]
+        ]
+        var sampler: [String: Any] = [
+            "model": ["1", 0],
+            "positive": ["2", 0],
+            "negative": ["3", 0],
+            "seed": p.seed,
+            "steps": p.steps,
+            "cfg": p.guidance,
+            "sampler_name": d.sampler,
+            "scheduler": d.scheduler,
+            "denoise": 1.0
+        ]
+        if let imageName = p.imageName {
+            graph["8"] = ["class_type": "LoadImage", "inputs": ["image": imageName]]
+            graph["4"] = ["class_type": "VAEEncode", "inputs": ["pixels": ["8", 0], "vae": ["1", 2]]]
+            sampler["denoise"] = p.denoise
+        } else {
+            graph["4"] = ["class_type": "EmptyLatentImage",
+                          "inputs": ["width": p.width, "height": p.height, "batch_size": 1]]
+        }
+        sampler["latent_image"] = ["4", 0]
+        graph["5"] = ["class_type": "KSampler", "inputs": sampler]
+        return graph
+    }
+
+    // MARK: Filling a user's workflow
+
+    /// Puts this request's prompt, seed, size and picture into an exported
+    /// workflow. Placeholders win; without them Ari follows the sampler's
+    /// wiring to the text nodes.
+    static func fill(workflowJSON: String, parameters p: Parameters) throws -> Graph {
+        // Placeholders are replaced on the JSON text so they work in any node,
+        // custom ones included. A placeholder that IS the whole value (e.g.
+        // "{{seed}}") becomes a number; inside a longer string it is spliced.
+        var text = workflowJSON
+        let numeric: [(String, String)] = [
+            (Placeholder.seed, String(p.seed)),
+            (Placeholder.width, String(p.width)),
+            (Placeholder.height, String(p.height))
+        ]
+        for (token, value) in numeric {
+            text = text.replacingOccurrences(of: "\"\(token)\"", with: value)
+            text = text.replacingOccurrences(of: token, with: value)
+        }
+        let strings: [(String, String)] = [
+            (Placeholder.prompt, jsonEscaped(p.prompt)),
+            (Placeholder.negative, jsonEscaped(p.negativePrompt)),
+            (Placeholder.image, jsonEscaped(p.imageName ?? ""))
+        ]
+        let hadPromptPlaceholder = text.contains(Placeholder.prompt)
+        let hadImagePlaceholder = text.contains(Placeholder.image)
+        for (token, value) in strings {
+            text = text.replacingOccurrences(of: token, with: value)
+        }
+
+        var graph = try parse(text)
+
+        if !hadPromptPlaceholder {
+            guard let positive = positiveTextNodeID(in: graph) else { throw GraphError.noPromptSlot }
+            setInput(&graph, node: positive, key: textKey(of: graph, node: positive), value: p.prompt)
+            if !p.negativePrompt.isEmpty, let negative = negativeTextNodeID(in: graph), negative != positive {
+                setInput(&graph, node: negative, key: textKey(of: graph, node: negative), value: p.negativePrompt)
+            }
+        }
+
+        // A fresh seed every run unless the user pinned one with {{seed}}:
+        // an exported workflow carries whatever seed it last ran with, and
+        // ComfyUI caches an identical graph, so re-asking would return the
+        // same picture without running anything.
+        if !workflowJSON.contains(Placeholder.seed) {
+            for (id, node) in graph {
+                guard let inputs = (node as? [String: Any])?["inputs"] as? [String: Any] else { continue }
+                for key in ["seed", "noise_seed"] where inputs[key] is NSNumber {
+                    setInput(&graph, node: id, key: key, value: p.seed)
+                }
+            }
+        }
+
+        if !hadImagePlaceholder, let imageName = p.imageName {
+            if let loader = graph.keys.sorted(by: nodeOrder).first(where: { classType(of: graph, node: $0) == "LoadImage" }) {
+                setInput(&graph, node: loader, key: "image", value: imageName)
+            }
+        }
+        return graph
+    }
+
+    /// Whether a graph has a node that writes video.
+    static func containsVideoOutput(_ graph: Graph) -> Bool {
+        graph.keys.contains { id in
+            let type = classType(of: graph, node: id).lowercased()
+            return type.contains("savevideo") || type.contains("videocombine")
+                || type.contains("savewebm") || type == "createvideo" || type.contains("saveanimated")
+        }
+    }
+
+    /// Whether a graph takes a picture in.
+    static func takesImage(_ json: String) -> Bool {
+        if json.contains(Placeholder.image) { return true }
+        guard let graph = try? parse(json) else { return false }
+        return graph.keys.contains { classType(of: graph, node: $0) == "LoadImage" }
+    }
+
+    // MARK: Wiring
+
+    private static let samplerTypes: Set<String> = [
+        "KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "CFGGuider", "BasicGuider"
+    ]
+
+    /// The text-encode node feeding a sampler's `positive` (or a guider's
+    /// `conditioning`), followed through any conditioning nodes in between.
+    static func positiveTextNodeID(in graph: Graph) -> String? {
+        for id in graph.keys.sorted(by: nodeOrder) where samplerTypes.contains(classType(of: graph, node: id)) {
+            let inputs = inputs(of: graph, node: id)
+            for key in ["positive", "conditioning"] {
+                if let link = inputs[key] as? [Any], let source = link.first.map({ "\($0)" }),
+                   let found = textNode(upstreamOf: source, in: graph, depth: 0) {
+                    return found
+                }
+            }
+        }
+        // No recognised sampler (custom pipelines): the first text encoder.
+        return graph.keys.sorted(by: nodeOrder).first { isTextEncoder(graph, $0) }
+    }
+
+    static func negativeTextNodeID(in graph: Graph) -> String? {
+        for id in graph.keys.sorted(by: nodeOrder) where samplerTypes.contains(classType(of: graph, node: id)) {
+            if let link = inputs(of: graph, node: id)["negative"] as? [Any], let source = link.first.map({ "\($0)" }),
+               let found = textNode(upstreamOf: source, in: graph, depth: 0) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func textNode(upstreamOf id: String, in graph: Graph, depth: Int) -> String? {
+        guard depth < 8, graph[id] != nil else { return nil }
+        if isTextEncoder(graph, id) { return id }
+        for value in inputs(of: graph, node: id).values {
+            if let link = value as? [Any], let source = link.first.map({ "\($0)" }),
+               let found = textNode(upstreamOf: source, in: graph, depth: depth + 1) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func isTextEncoder(_ graph: Graph, _ id: String) -> Bool {
+        let type = classType(of: graph, node: id)
+        guard type.contains("TextEncode") || type.contains("TextEncoder") else { return false }
+        return inputs(of: graph, node: id)["text"] is String || inputs(of: graph, node: id)["prompt"] is String
+    }
+
+    private static func textKey(of graph: Graph, node: String) -> String {
+        inputs(of: graph, node: node)["text"] is String ? "text" : "prompt"
+    }
+
+    static func classType(of graph: Graph, node: String) -> String {
+        (graph[node] as? [String: Any])?["class_type"] as? String ?? ""
+    }
+
+    private static func inputs(of graph: Graph, node: String) -> [String: Any] {
+        (graph[node] as? [String: Any])?["inputs"] as? [String: Any] ?? [:]
+    }
+
+    private static func setInput(_ graph: inout Graph, node: String, key: String, value: Any) {
+        guard var entry = graph[node] as? [String: Any] else { return }
+        var inputs = entry["inputs"] as? [String: Any] ?? [:]
+        inputs[key] = value
+        entry["inputs"] = inputs
+        graph[node] = entry
+    }
+
+    /// Numeric node ids in numeric order, others after.
+    private static func nodeOrder(_ a: String, _ b: String) -> Bool {
+        switch (Int(a), Int(b)) {
+        case let (x?, y?): return x < y
+        case (_?, nil): return true
+        case (nil, _?): return false
+        default: return a < b
+        }
+    }
+
+    private static func jsonEscaped(_ string: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [string]),
+              let encoded = String(data: data, encoding: .utf8) else { return "" }
+        // ["…"] → …
+        return String(encoded.dropFirst(2).dropLast(2))
+    }
+}
+
+// MARK: - Results
+
+struct ComfyUIOutputFile: Equatable {
+    var filename: String
+    var subfolder: String
+    var type: String
+
+    var fileExtension: String { (filename as NSString).pathExtension.lowercased() }
+    var isVideo: Bool { ["mp4", "m4v", "mov", "webm", "mkv"].contains(fileExtension) }
+    var isPlayableVideo: Bool { ["mp4", "m4v", "mov"].contains(fileExtension) }
+    var isImage: Bool { ["png", "jpg", "jpeg", "webp", "gif"].contains(fileExtension) }
+}
+
+enum ComfyUIHistory {
+    enum State: Equatable {
+        case pending
+        case finished([ComfyUIOutputFile])
+        case failed(String)
+    }
+
+    /// Reads `/history/<id>`: `{ "<id>": { "outputs": { "<node>": { "images": [{filename, subfolder, type}], … } }, "status": {…} } }`.
+    /// Every output key is scanned, because video nodes don't agree on one
+    /// (`images` + `animated`, `gifs`, `videos`).
+    static func state(from data: Data, promptID: String) -> State {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = root[promptID] as? [String: Any] else { return .pending }
+
+        let status = entry["status"] as? [String: Any]
+        if (status?["status_str"] as? String) == "error" {
+            return .failed(errorMessage(from: status) ?? String(localized: "ComfyUI stopped with an error."))
+        }
+
+        var files: [ComfyUIOutputFile] = []
+        let outputs = entry["outputs"] as? [String: Any] ?? [:]
+        for nodeID in outputs.keys.sorted() {
+            guard let node = outputs[nodeID] as? [String: Any] else { continue }
+            for key in node.keys.sorted() {
+                guard let items = node[key] as? [[String: Any]] else { continue }
+                for item in items {
+                    guard let name = item["filename"] as? String else { continue }
+                    files.append(ComfyUIOutputFile(
+                        filename: name,
+                        subfolder: item["subfolder"] as? String ?? "",
+                        type: item["type"] as? String ?? "output"))
+                }
+            }
+        }
+
+        let completed = (status?["completed"] as? Bool) ?? !outputs.isEmpty
+        guard completed else { return .pending }
+        return .finished(files)
+    }
+
+    /// The file worth keeping: a saved (not preview) clip, else a saved
+    /// picture, else whatever there is.
+    static func bestFile(in files: [ComfyUIOutputFile]) -> ComfyUIOutputFile? {
+        let saved = files.filter { $0.type == "output" }
+        let pool = saved.isEmpty ? files : saved
+        return pool.last(where: { $0.isVideo }) ?? pool.last(where: { $0.isImage }) ?? pool.last
+    }
+
+    static func errorMessage(from status: [String: Any]?) -> String? {
+        guard let messages = status?["messages"] as? [[Any]] else { return nil }
+        for message in messages where (message.first as? String) == "execution_error" {
+            if let detail = message.dropFirst().first as? [String: Any] {
+                let text = detail["exception_message"] as? String ?? ""
+                let node = detail["node_type"] as? String
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let node, !trimmed.isEmpty { return "\(node): \(trimmed)" }
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        return nil
+    }
+
+    /// The 400 a rejected graph comes back with:
+    /// `{ "error": { "message": …, "details": … }, "node_errors": { "<id>": { "errors": [{ "message", "details" }], "class_type" } } }`.
+    static func rejectionMessage(from data: Data) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var parts: [String] = []
+        if let nodeErrors = root["node_errors"] as? [String: Any] {
+            for (_, value) in nodeErrors.sorted(by: { $0.key < $1.key }) {
+                guard let node = value as? [String: Any] else { continue }
+                let type = node["class_type"] as? String ?? "node"
+                for error in node["errors"] as? [[String: Any]] ?? [] {
+                    let message = error["message"] as? String ?? ""
+                    let details = error["details"] as? String ?? ""
+                    parts.append("\(type): \(message)\(details.isEmpty ? "" : " — \(details)")")
+                }
+            }
+        }
+        if parts.isEmpty, let error = root["error"] as? [String: Any] {
+            let message = error["message"] as? String ?? ""
+            let details = error["details"] as? String ?? ""
+            parts.append(details.isEmpty ? message : "\(message) — \(details)")
+        }
+        let joined = parts.filter { !$0.isEmpty }.joined(separator: "\n")
+        return joined.isEmpty ? nil : joined
+    }
+}
+
+// MARK: - Client
+
+enum ComfyUIError: LocalizedError {
+    case notConfigured
+    case invalidURL
+    case server(String)
+    case http(Int)
+    case noOutput
+    case unplayableVideo(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notConfigured:
+            return String(localized: "Add your ComfyUI server in Settings › Self-Hosted.")
+        case .invalidURL:
+            return String(localized: "The ComfyUI address isn't valid. Plain http:// only works for servers on your own network.")
+        case .server(let message):
+            return message
+        case .http(let code):
+            return String(localized: "ComfyUI answered with HTTP \(code).")
+        case .noOutput:
+            return String(localized: "ComfyUI finished without saving a picture or clip. Make sure the workflow ends in a Save Image or Save Video node.")
+        case .unplayableVideo(let ext):
+            return String(localized: "ComfyUI saved a .\(ext) clip, which Apple devices can't play. Set the workflow's video node to save MP4 (H.264).")
+        }
+    }
+}
+
+struct ComfyUIClient {
+    let root: URL
+    let token: String?
+    var session: URLSession = UnpinnedSession.shared
+
+    init?(serverURL: String = ComfyUISettings.serverURL, token: String? = ComfyUISettings.token) {
+        guard let root = ComfyUIURL.root(from: serverURL) else { return nil }
+        self.root = root
+        self.token = token
+    }
+
+    private func request(_ path: String, method: String = "GET") -> URLRequest {
+        var request = URLRequest(url: root.appendingPathComponent(path))
+        request.httpMethod = method
+        request.timeoutInterval = 30
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
+
+    private func checked(_ data: Data, _ response: URLResponse) throws -> Data {
+        guard let http = response as? HTTPURLResponse else { throw ComfyUIError.http(0) }
+        guard (200..<300).contains(http.statusCode) else {
+            if let message = ComfyUIHistory.rejectionMessage(from: data) { throw ComfyUIError.server(message) }
+            throw ComfyUIError.http(http.statusCode)
+        }
+        return data
+    }
+
+    // MARK: Discovery
+
+    /// The checkpoints ComfyUI can load: `/object_info/CheckpointLoaderSimple`
+    /// → `input.required.ckpt_name[0]`.
+    func fetchCheckpoints() async throws -> [String] {
+        let (data, response) = try await session.data(for: request("object_info/CheckpointLoaderSimple"))
+        return Self.parseCheckpoints(try checked(data, response))
+    }
+
+    static func parseCheckpoints(_ data: Data) -> [String] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let node = root["CheckpointLoaderSimple"] as? [String: Any],
+              let input = node["input"] as? [String: Any],
+              let required = input["required"] as? [String: Any],
+              let ckpt = required["ckpt_name"] as? [Any],
+              let names = ckpt.first as? [String] else { return [] }
+        return names
+    }
+
+    /// `/system_stats` → the GPU name and free memory, for the settings check.
+    func fetchSystemSummary() async throws -> String {
+        let (data, response) = try await session.data(for: request("system_stats"))
+        let body = try checked(data, response)
+        guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return "ComfyUI" }
+        let version = (root["system"] as? [String: Any])?["comfyui_version"] as? String
+        let device = (root["devices"] as? [[String: Any]])?.first
+        let name = (device?["name"] as? String).map { $0.replacingOccurrences(of: #"^cuda:\d+\s*"#, with: "", options: .regularExpression) }
+        let vram = (device?["vram_total"] as? NSNumber).map { String(format: "%.0f GB", $0.doubleValue / 1_073_741_824) }
+        return [version.map { "ComfyUI \($0)" }, name, vram].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    // MARK: Running
+
+    func uploadImage(_ data: Data) async throws -> String {
+        let boundary = "AriBoundary\(UUID().uuidString)"
+        var request = request("upload/image", method: "POST")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let filename = "ari-\(UUID().uuidString.prefix(8)).png"
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"\(filename)\"\r\nContent-Type: image/png\r\n\r\n".data(using: .utf8)!)
+        body.append(data)
+        body.append("\r\n".data(using: .utf8)!)
+        field("type", "input")
+        field("overwrite", "true")
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        request.httpBody = body
+        request.timeoutInterval = 120
+
+        let (responseData, response) = try await session.data(for: request)
+        let checkedData = try checked(responseData, response)
+        guard let json = try? JSONSerialization.jsonObject(with: checkedData) as? [String: Any],
+              let name = json["name"] as? String else { throw ComfyUIError.server("ComfyUI didn't accept the picture.") }
+        if let subfolder = json["subfolder"] as? String, !subfolder.isEmpty { return "\(subfolder)/\(name)" }
+        return name
+    }
+
+    func queue(_ graph: ComfyUIGraph.Graph, clientID: String) async throws -> String {
+        var request = request("prompt", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["prompt": graph, "client_id": clientID])
+        let (data, response) = try await session.data(for: request)
+        let body = try checked(data, response)
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let promptID = json["prompt_id"] as? String else {
+            throw ComfyUIError.server(ComfyUIHistory.rejectionMessage(from: body) ?? "ComfyUI didn't queue the workflow.")
+        }
+        return promptID
+    }
+
+    func history(promptID: String) async throws -> ComfyUIHistory.State {
+        let (data, response) = try await session.data(for: request("history/\(promptID)"))
+        return ComfyUIHistory.state(from: try checked(data, response), promptID: promptID)
+    }
+
+    func download(_ file: ComfyUIOutputFile) async throws -> Data {
+        guard let url = ComfyUIURL.view(root: root, file: file) else { throw ComfyUIError.invalidURL }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 300
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await session.data(for: request)
+        return try checked(data, response)
+    }
+
+    func interrupt() async {
+        _ = try? await session.data(for: request("interrupt", method: "POST"))
+    }
+
+    /// Asks ComfyUI to drop its models from GPU memory — the box is shared
+    /// with games and with Ollama, and a video model can hold most of a card.
+    func freeMemory() async {
+        var request = request("free", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["unload_models": true, "free_memory": true])
+        _ = try? await session.data(for: request)
+    }
+
+    /// Queues the graph and waits for it, reporting step progress from the
+    /// WebSocket while polling history for the result. Polling is what
+    /// decides completion, so a socket a proxy won't upgrade costs only the
+    /// progress bar.
+    func run(_ graph: ComfyUIGraph.Graph, isVideo: Bool, progress: ((DrawThingsProgress) -> Void)?) async throws -> [ComfyUIOutputFile] {
+        let clientID = UUID().uuidString
+        var socket: URLSessionWebSocketTask?
+        if let wsURL = ComfyUIURL.webSocket(root: root, clientID: clientID) {
+            var wsRequest = URLRequest(url: wsURL)
+            if let token { wsRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            let task = session.webSocketTask(with: wsRequest)
+            task.resume()
+            socket = task
+        }
+        defer { socket?.cancel(with: .goingAway, reason: nil) }
+
+        var initial = DrawThingsProgress()
+        initial.stage = .connecting
+        initial.isVideo = isVideo
+        progress?(initial)
+
+        let promptID = try await queue(graph, clientID: clientID)
+
+        let listener: Task<Void, Never>? = socket.map { socket in
+            Task {
+                var tracker = ComfyUIProgressTracker(promptID: promptID, isVideo: isVideo)
+                while !Task.isCancelled {
+                    guard let message = try? await socket.receive() else { return }
+                    if case .string(let text) = message, let update = tracker.consume(text) {
+                        progress?(update)
+                    }
+                }
+            }
+        }
+        defer { listener?.cancel() }
+
+        let started = Date()
+        while true {
+            if Task.isCancelled {
+                await interrupt()
+                throw CancellationError()
+            }
+            switch try await history(promptID: promptID) {
+            case .finished(let files):
+                var done = DrawThingsProgress()
+                done.stage = .receiving
+                done.fractionCompleted = 1
+                done.isVideo = isVideo
+                progress?(done)
+                return files
+            case .failed(let message):
+                throw ComfyUIError.server(message)
+            case .pending:
+                break
+            }
+            // Pictures take seconds, clips can take many minutes; ease off.
+            let waited = Date().timeIntervalSince(started)
+            let interval: UInt64 = waited < 20 ? 750_000_000 : 2_000_000_000
+            try? await Task.sleep(nanoseconds: interval)
+        }
+    }
+}
+
+/// Turns ComfyUI's WebSocket chatter into the progress row Ari already shows
+/// for Draw Things.
+struct ComfyUIProgressTracker {
+    let promptID: String
+    let isVideo: Bool
+    private var lastStepAt: Date?
+    private var stepDuration: TimeInterval?
+
+    init(promptID: String, isVideo: Bool) {
+        self.promptID = promptID
+        self.isVideo = isVideo
+    }
+
+    mutating func consume(_ text: String, now: Date = Date()) -> DrawThingsProgress? {
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = json["type"] as? String,
+              let body = json["data"] as? [String: Any] else { return nil }
+        if let id = body["prompt_id"] as? String, id != promptID { return nil }
+
+        var progress = DrawThingsProgress()
+        progress.isVideo = isVideo
+        switch type {
+        case "execution_start":
+            progress.stage = .encodingText
+            return progress
+        case "progress":
+            let value = (body["value"] as? NSNumber)?.intValue ?? 0
+            let max = (body["max"] as? NSNumber)?.intValue ?? 0
+            if let last = lastStepAt {
+                let elapsed = now.timeIntervalSince(last)
+                stepDuration = stepDuration.map { $0 * 0.7 + elapsed * 0.3 } ?? elapsed
+            }
+            lastStepAt = now
+            progress.stage = .sampling
+            progress.step = value
+            progress.totalSteps = max
+            progress.fractionCompleted = max > 0 ? Double(value) / Double(max) : 0
+            progress.stepDuration = stepDuration
+            if let stepDuration, max > value {
+                progress.estimatedTimeRemaining = stepDuration * Double(max - value)
+            }
+            return progress
+        case "executing":
+            // node == null means the whole prompt finished; polling picks it up.
+            guard body["node"] is String else { return nil }
+            if lastStepAt != nil {
+                progress.stage = .decoding
+                progress.fractionCompleted = 0.95
+                return progress
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+}
+
+// MARK: - Generation entry point
+
+extension CloudModelClient {
+
+    /// Makes a picture or clip with the selected ComfyUI checkpoint or
+    /// workflow. Returns a temp file: `.mp4` for a clip (which the chat stores
+    /// as video), otherwise the picture.
+    func generateComfyUIMedia(
+        prompt: String,
+        selection: String? = nil,
+        inputImage: Data? = nil,
+        negativePrompt: String? = nil
+    ) async -> URL? {
+        let selection = selection ?? ComfyUISettings.selectedModel
+        guard ComfyUISettings.isConfigured else {
+            lastImageGenerationError = ComfyUIError.notConfigured.localizedDescription
+            return nil
+        }
+        guard let client = ComfyUIClient() else {
+            lastImageGenerationError = ComfyUIError.invalidURL.localizedDescription
+            return nil
+        }
+        let defaults = UserDefaults.standard
+        let handler = drawThingsProgressHandler
+
+        do {
+            var parameters = ComfyUIGraph.Parameters(
+                prompt: prompt,
+                negativePrompt: negativePrompt ?? "",
+                seed: Int.random(in: 0..<Int(Int32.max))
+            )
+            if let imageData = inputImage {
+                parameters.imageName = try await client.uploadImage(imageData)
+            }
+
+            let graph: ComfyUIGraph.Graph
+            let isVideo: Bool
+            if selection.hasPrefix(ComfyUISettings.workflowPrefix) {
+                let id = String(selection.dropFirst(ComfyUISettings.workflowPrefix.count))
+                guard let workflow = ComfyUISettings.workflows.first(where: { $0.id == id }) else {
+                    throw ComfyUIError.server(String(localized: "That ComfyUI workflow was removed. Pick another in the model menu."))
+                }
+                parameters.width = defaults.object(forKey: ComfyUISettings.widthKey) as? Int ?? 1024
+                parameters.height = defaults.object(forKey: ComfyUISettings.heightKey) as? Int ?? 1024
+                graph = try ComfyUIGraph.fill(workflowJSON: workflow.json, parameters: parameters)
+                isVideo = workflow.producesVideo
+            } else {
+                var checkpoint = selection.hasPrefix(ComfyUISettings.checkpointPrefix)
+                    ? String(selection.dropFirst(ComfyUISettings.checkpointPrefix.count)) : selection
+                if checkpoint.isEmpty || checkpoint == "comfyui" {
+                    checkpoint = ComfyUISettings.checkpoints.first ?? ""
+                }
+                guard !checkpoint.isEmpty else {
+                    throw ComfyUIError.server(String(localized: "ComfyUI has no checkpoints yet. Put a model in ComfyUI's models/checkpoints folder, then validate the connection again."))
+                }
+                let d = ComfyUIGraph.defaults(forCheckpoint: checkpoint)
+                parameters.steps = defaults.object(forKey: ComfyUISettings.stepsKey) as? Int ?? d.steps
+                parameters.guidance = defaults.object(forKey: ComfyUISettings.guidanceKey) as? Double ?? d.guidance
+                parameters.width = defaults.object(forKey: ComfyUISettings.widthKey) as? Int ?? d.size
+                parameters.height = defaults.object(forKey: ComfyUISettings.heightKey) as? Int ?? d.size
+                graph = ComfyUIGraph.checkpointGraph(checkpoint: checkpoint, parameters: parameters)
+                isVideo = false
+            }
+
+            let files = try await client.run(graph, isVideo: isVideo, progress: handler)
+            if defaults.bool(forKey: ComfyUISettings.freeAfterRunKey) {
+                Task.detached { await client.freeMemory() }
+            }
+            guard let file = ComfyUIHistory.bestFile(in: files) else { throw ComfyUIError.noOutput }
+            if file.isVideo && !file.isPlayableVideo { throw ComfyUIError.unplayableVideo(file.fileExtension) }
+
+            let data = try await client.download(file)
+            if file.isVideo {
+                // MP4 and MOV share a container; the chat routes clips by the
+                // .mp4 extension.
+                let url = TempFileManager.shared.createTempURL(filename: "comfyui_video", ext: "mp4")
+                return try TempFileManager.shared.write(data, to: url, options: [.atomic, .completeFileProtection])
+            }
+            let ext = file.fileExtension.isEmpty ? "png" : file.fileExtension
+            let url = TempFileManager.shared.createTempURL(filename: "comfyui_image", ext: ext)
+            return try TempFileManager.shared.write(
+                InvisibleWatermark.markIfEnabled(data), to: url, options: [.atomic, .completeFileProtection])
+        } catch is CancellationError {
+            return nil
+        } catch {
+            print("ComfyUI generation error: \(error)")
+            lastImageGenerationError = error.localizedDescription
+            return nil
+        }
+    }
+}

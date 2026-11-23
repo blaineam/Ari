@@ -1,6 +1,20 @@
 Ari Changelog
 =============
 
+7.3.0
+--------------------
+* ComfyUI support. Point Ari at a ComfyUI server on a computer you own and make
+  pictures with any of its checkpoints, or import a workflow exported with
+  Workflow › Export (API) to make video clips and anything else ComfyUI can do.
+  Ari finds where the prompt goes by itself, or follows {{prompt}}, {{seed}},
+  {{image}} and similar placeholders. Attach a photo to use it as the starting
+  picture or a clip's first frame. Progress shows step by step, and an option
+  frees the graphics card after each run.
+* LocalAI support. Make pictures and clips with LocalAI's picture and video
+  models, and add its chat and vision models to your custom endpoints in one tap.
+* Both count as your own network under Fortress Mode while their address is on
+  your network or your Tailscale tailnet.
+
 7.2.1
 --------------------
 * Pictures no longer fail to save when they finish while your Mac is locked or

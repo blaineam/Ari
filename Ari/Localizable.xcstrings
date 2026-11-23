@@ -893,6 +893,58 @@
         }
       }
     },
+    "%lld done so far": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bisher %lld erledigt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld completados hasta ahora"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld terminé(s) jusqu'ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld completati finora"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これまでに %lld 件完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금까지 %lld개 완료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld concluídos até agora"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 %lld 个"
+          }
+        }
+      }
+    },
     "%lld edit%@ to apply atomically:": {
       "localizations": {
         "en": {
@@ -1277,6 +1329,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld righe"
+          }
+        }
+      }
+    },
+    "%lld of %lld done": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld erledigt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld completados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld sur %2$lld terminé(s)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld di %2$lld completati"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 件中 %1$lld 件完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld개 중 %1$lld개 완료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld concluídos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 %1$lld/%2$lld"
           }
         }
       }
@@ -2085,6 +2189,58 @@
         }
       }
     },
+    "%lld×%lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld×%lld"
+          }
+        }
+      }
+    },
     "(%lld tools)": {
       "localizations": {
         "zh-Hans": {
@@ -2185,6 +2341,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "(Bool)"
+          }
+        }
+      }
+    },
+    "(empty)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(leer)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(vacío)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(vide)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(vuoto)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（空）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(비어 있음)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(vazio)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（空）"
           }
         }
       }
@@ -6141,6 +6349,266 @@
         }
       }
     },
+    "Access token (only behind a proxy)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugriffstoken (nur hinter einem Proxy)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de acceso (solo detrás de un proxy)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeton d'accès (uniquement derrière un proxy)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token di accesso (solo dietro un proxy)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセストークン（プロキシ経由の場合のみ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "액세스 토큰(프록시 뒤에서만)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token de acesso (apenas atrás de um proxy)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访问令牌（仅在代理后使用）"
+          }
+        }
+      }
+    },
+    "Add your ComfyUI server in Settings › Self-Hosted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge deinen ComfyUI-Server unter „Einstellungen › Selbst gehostet“ hinzu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade tu servidor ComfyUI en Ajustes › Autoalojado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez votre serveur ComfyUI dans Réglages › Auto-hébergé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi il tuo server ComfyUI in Impostazioni › Self-hosted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定 › セルフホスト」で ComfyUI サーバを追加してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 자체 호스팅에서 ComfyUI 서버를 추가하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione seu servidor ComfyUI em Ajustes › Auto-hospedado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 › 自托管”中添加你的 ComfyUI 服务器。"
+          }
+        }
+      }
+    },
+    "Add your LocalAI server in Settings › Self-Hosted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge deinen LocalAI-Server unter „Einstellungen › Selbst gehostet“ hinzu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade tu servidor LocalAI en Ajustes › Autoalojado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez votre serveur LocalAI dans Réglages › Auto-hébergé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi il tuo server LocalAI in Impostazioni › Self-hosted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定 › セルフホスト」で LocalAI サーバを追加してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 자체 호스팅에서 LocalAI 서버를 추가하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione seu servidor LocalAI em Ajustes › Auto-hospedado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 › 自托管”中添加你的 LocalAI 服务器。"
+          }
+        }
+      }
+    },
+    "Added to Custom Endpoints. Its chat models are in the model picker now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu den eigenen Endpunkten hinzugefügt. Seine Chat-Modelle sind jetzt in der Modellauswahl."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadido a los endpoints personalizados. Sus modelos de chat ya están en el selector de modelos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouté aux points de terminaison personnalisés. Ses modèles de chat sont désormais dans le sélecteur de modèles."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiunto agli endpoint personalizzati. I suoi modelli di chat sono ora nel selettore dei modelli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カスタムエンドポイントに追加しました。そのチャットモデルをモデル選択で使えるようになりました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용자 지정 엔드포인트에 추가되었습니다. 이제 해당 채팅 모델을 모델 선택기에서 사용할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionado aos endpoints personalizados. Os modelos de chat dele já estão no seletor de modelos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加到自定义端点。其聊天模型现已出现在模型选择器中。"
+          }
+        }
+      }
+    },
+    "After": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "후"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "之后"
+          }
+        }
+      }
+    },
     "AFTER:": {
       "localizations": {
         "zh-Hans": {
@@ -6455,6 +6923,162 @@
           "stringUnit": {
             "state": "translated",
             "value": "IA fissato %1$lld × %2$lld"
+          }
+        }
+      }
+    },
+    "Allowed providers: Local, Ollama, Draw Things, AWS Bedrock, and self-hosted servers on your network": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaubte Anbieter: Lokal, Ollama, Draw Things, AWS Bedrock und selbst gehostete Server in deinem Netzwerk"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proveedores permitidos: local, Ollama, Draw Things, AWS Bedrock y servidores autoalojados en tu red"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournisseurs autorisés : local, Ollama, Draw Things, AWS Bedrock et serveurs auto-hébergés sur votre réseau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider consentiti: locale, Ollama, Draw Things, AWS Bedrock e server self-hosted sulla tua rete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可されたプロバイダ：ローカル、Ollama、Draw Things、AWS Bedrock、および自分のネットワーク上のセルフホストサーバ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용된 제공자: 로컬, Ollama, Draw Things, AWS Bedrock 및 내 네트워크의 자체 호스팅 서버"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provedores permitidos: local, Ollama, Draw Things, AWS Bedrock e servidores auto-hospedados na sua rede"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许的提供方：本地、Ollama、Draw Things、AWS Bedrock，以及你网络中的自托管服务器"
+          }
+        }
+      }
+    },
+    "Already in your custom endpoints as %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereits als „%@“ in deinen eigenen Endpunkten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya está en tus endpoints personalizados como «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déjà présent dans vos points de terminaison personnalisés sous le nom « %@ »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Già presente nei tuoi endpoint personalizzati come «%@»."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カスタムエンドポイントに「%@」として登録済みです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 사용자 지정 엔드포인트에 ‘%@’(으)로 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já está nos seus endpoints personalizados como “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已作为“%@”存在于你的自定义端点中。"
+          }
+        }
+      }
+    },
+    "Also keep the recipe under its name in Luma's Presets.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Rezept zusätzlich unter seinem Namen in Lumas Voreinstellungen speichern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar también la receta con su nombre en los preajustes de Luma."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver aussi la recette sous son nom dans les préréglages de Luma."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserva la ricetta anche con il suo nome nei Preset di Luma."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レシピをその名前で Luma のプリセットにも保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "레시피를 해당 이름으로 Luma 프리셋에도 보관합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Também guardar a receita com o nome dela nas Predefinições do Luma."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时将此配方以其名称保存到 Luma 的预设中。"
           }
         }
       }
@@ -6819,6 +7443,266 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le richieste API vengono inviate ai provider cloud e sono soggette ai loro termini di servizio e alle loro informative sulla privacy. I modelli locali (Ollama, Draw Things) mantengono i tuoi dati sul dispositivo."
+          }
+        }
+      }
+    },
+    "Archive": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archiver"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivia"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーカイブ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보관"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档"
+          }
+        }
+      }
+    },
+    "Archived": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archiviert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archiviata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーカイブ済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보관됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivada"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已归档"
+          }
+        }
+      }
+    },
+    "Ari couldn't find where the prompt goes in this workflow. Put {{prompt}} in the text box of the node that should receive it, then export it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari konnte nicht finden, wohin der Prompt in diesem Workflow gehört. Setze {{prompt}} in das Textfeld des Knotens, der ihn erhalten soll, und exportiere den Workflow erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari no encontró dónde va el prompt en este flujo de trabajo. Pon {{prompt}} en el cuadro de texto del nodo que debe recibirlo y vuelve a exportarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari n'a pas trouvé où placer le prompt dans ce workflow. Mettez {{prompt}} dans la zone de texte du nœud qui doit le recevoir, puis exportez-le à nouveau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari non ha trovato dove va il prompt in questo workflow. Inserisci {{prompt}} nella casella di testo del nodo che deve riceverlo, poi esportalo di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari はこのワークフローでプロンプトを入れる場所を見つけられませんでした。プロンプトを受け取るノードのテキストボックスに {{prompt}} を入れてから、もう一度書き出してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 이 워크플로에서 프롬프트가 들어갈 위치를 찾지 못했습니다. 프롬프트를 받을 노드의 텍스트 상자에 {{prompt}}를 넣은 다음 다시 내보내세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari não encontrou onde o prompt entra neste fluxo de trabalho. Coloque {{prompt}} na caixa de texto do nó que deve recebê-lo e exporte de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 找不到此工作流中提示词应放置的位置。请在应接收提示词的节点文本框中填入 {{prompt}}，然后重新导出。"
+          }
+        }
+      }
+    },
+    "Auto-Export": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatischer Export"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportación automática"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export automatique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esportazione automatica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動書き出し"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportação automática"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动导出"
+          }
+        }
+      }
+    },
+    "Auto-Export Pictures…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder automatisch exportieren …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar imágenes automáticamente…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporter les images automatiquement…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esporta immagini automaticamente…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を自動書き出し…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진 자동 내보내기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar imagens automaticamente…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动导出图片…"
           }
         }
       }
@@ -13329,6 +14213,58 @@
         }
       }
     },
+    "Change…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändern …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "변경…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改…"
+          }
+        }
+      }
+    },
     "Changing the passphrase will re-encrypt all private conversations. This may take a moment. Continue?": {
       "localizations": {
         "zh-Hans": {
@@ -13585,6 +14521,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verifica della connessione in corso..."
+          }
+        }
+      }
+    },
+    "Choose a LocalAI picture or video model in Settings › Self-Hosted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle unter „Einstellungen › Selbst gehostet“ ein LocalAI-Bild- oder -Videomodell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un modelo de imagen o vídeo de LocalAI en Ajustes › Autoalojado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un modèle d'image ou de vidéo LocalAI dans Réglages › Auto-hébergé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un modello di immagini o video LocalAI in Impostazioni › Self-hosted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定 › セルフホスト」で LocalAI の画像またはビデオモデルを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 › 자체 호스팅에서 LocalAI 이미지 또는 비디오 모델을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um modelo de imagem ou vídeo do LocalAI em Ajustes › Auto-hospedado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置 › 自托管”中选择一个 LocalAI 图片或视频模型。"
+          }
+        }
+      }
+    },
+    "Choose Folder…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner auswählen …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir carpeta…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un dossier…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli cartella…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダを選択…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 선택…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher pasta…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件夹…"
           }
         }
       }
@@ -13849,6 +14889,58 @@
         }
       }
     },
+    "Claude Haiku 5.5": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Haiku 5.5"
+          }
+        }
+      }
+    },
     "Claude Opus 4.5": {
       "localizations": {
         "zh-Hans": {
@@ -14057,6 +15149,58 @@
         }
       }
     },
+    "Claude Opus 5.5": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Opus 5.5"
+          }
+        }
+      }
+    },
     "Claude Sonnet 4.5": {
       "localizations": {
         "zh-Hans": {
@@ -14209,6 +15353,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claude Sonnet 5"
+          }
+        }
+      }
+    },
+    "Claude Sonnet 5.5": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Sonnet 5.5"
           }
         }
       }
@@ -15045,6 +16241,370 @@
         }
       }
     },
+    "ComfyUI (Images & Video)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (Bilder & Video)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (imágenes y vídeo)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (images et vidéo)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (immagini e video)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI（画像とビデオ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI(이미지 및 비디오)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (imagens e vídeo)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI（图片和视频）"
+          }
+        }
+      }
+    },
+    "ComfyUI (Self-Hosted)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (selbst gehostet)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (autoalojado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (auto-hébergé)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (self-hosted)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI（セルフホスト）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI(자체 호스팅)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI (auto-hospedado)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI（自托管）"
+          }
+        }
+      }
+    },
+    "ComfyUI answered with HTTP %lld.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI hat mit HTTP %lld geantwortet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI respondió con HTTP %lld."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI a répondu avec HTTP %lld."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI ha risposto con HTTP %lld."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI が HTTP %lld を返しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI가 HTTP %lld(으)로 응답했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI respondeu com HTTP %lld."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 返回了 HTTP %lld。"
+          }
+        }
+      }
+    },
+    "ComfyUI finished without saving a picture or clip. Make sure the workflow ends in a Save Image or Save Video node.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI ist fertig, hat aber kein Bild und keinen Clip gespeichert. Achte darauf, dass der Workflow mit einem Save Image- oder Save Video-Knoten endet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI terminó sin guardar ninguna imagen ni clip. Asegúrate de que el flujo de trabajo termine en un nodo Save Image o Save Video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI a terminé sans enregistrer d'image ni de clip. Assurez-vous que le workflow se termine par un nœud Save Image ou Save Video."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI ha terminato senza salvare un'immagine o una clip. Assicurati che il workflow termini con un nodo Save Image o Save Video."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI は画像やクリップを保存せずに終了しました。ワークフローが Save Image または Save Video ノードで終わっていることを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI가 이미지나 클립을 저장하지 않고 끝났습니다. 워크플로가 Save Image 또는 Save Video 노드로 끝나는지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI terminou sem salvar uma imagem ou clipe. Verifique se o fluxo de trabalho termina em um nó Save Image ou Save Video."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 已完成，但未保存图片或片段。请确保工作流以 Save Image 或 Save Video 节点结尾。"
+          }
+        }
+      }
+    },
+    "ComfyUI has no checkpoints yet. Put a model in ComfyUI's models/checkpoints folder, then validate the connection again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI hat noch keine Checkpoints. Lege ein Modell in den Ordner models/checkpoints von ComfyUI und prüfe die Verbindung dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI aún no tiene checkpoints. Pon un modelo en la carpeta models/checkpoints de ComfyUI y vuelve a validar la conexión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI n'a pas encore de checkpoints. Placez un modèle dans le dossier models/checkpoints de ComfyUI, puis validez à nouveau la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI non ha ancora checkpoint. Metti un modello nella cartella models/checkpoints di ComfyUI, poi verifica di nuovo la connessione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI にはまだチェックポイントがありません。ComfyUI の models/checkpoints フォルダにモデルを入れてから、もう一度接続を検証してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI에 아직 체크포인트가 없습니다. ComfyUI의 models/checkpoints 폴더에 모델을 넣은 다음 연결을 다시 검증하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI ainda não tem checkpoints. Coloque um modelo na pasta models/checkpoints do ComfyUI e valide a conexão de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 还没有检查点。请将模型放入 ComfyUI 的 models/checkpoints 文件夹，然后重新验证连接。"
+          }
+        }
+      }
+    },
+    "ComfyUI saved a .%@ clip, which Apple devices can't play. Set the workflow's video node to save MP4 (H.264).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI hat einen .%@-Clip gespeichert, den Apple-Geräte nicht abspielen können. Stelle den Videoknoten des Workflows auf MP4 (H.264) ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI guardó un clip .%@, que los dispositivos Apple no pueden reproducir. Configura el nodo de vídeo del flujo de trabajo para guardar en MP4 (H.264)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI a enregistré un clip .%@, que les appareils Apple ne peuvent pas lire. Réglez le nœud vidéo du workflow pour enregistrer en MP4 (H.264)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI ha salvato una clip .%@, che i dispositivi Apple non possono riprodurre. Imposta il nodo video del workflow per salvare in MP4 (H.264)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI が .%@ クリップを保存しましたが、Apple デバイスでは再生できません。ワークフローのビデオノードを MP4 (H.264) で保存するように設定してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI가 Apple 기기에서 재생할 수 없는 .%@ 클립을 저장했습니다. 워크플로의 비디오 노드를 MP4 (H.264)로 저장하도록 설정하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI salvou um clipe .%@, que dispositivos Apple não conseguem reproduzir. Configure o nó de vídeo do fluxo de trabalho para salvar em MP4 (H.264)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 保存了一个 .%@ 片段，Apple 设备无法播放。请将工作流的视频节点设置为保存 MP4 (H.264)。"
+          }
+        }
+      }
+    },
+    "ComfyUI stopped with an error.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI wurde mit einem Fehler beendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI se detuvo con un error."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI s'est arrêté avec une erreur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI si è interrotto con un errore."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI がエラーで停止しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI가 오류로 중지되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI parou com um erro."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 因错误而停止。"
+          }
+        }
+      }
+    },
     "Command": {
       "localizations": {
         "zh-Hans": {
@@ -15513,6 +17073,110 @@
         }
       }
     },
+    "Connected (%@) — %lld checkpoints": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden (%@) — %lld Checkpoints"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (%@): %lld checkpoints"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté (%@) — %lld checkpoints"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso (%@): %lld checkpoint"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み（%@）— チェックポイント %lld 個"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨(%@) — 체크포인트 %lld개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (%@) — %lld checkpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接（%@）— %lld 个检查点"
+          }
+        }
+      }
+    },
+    "Connected (%@) — no checkpoints yet. Imported workflows still work.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden (%@) — noch keine Checkpoints. Importierte Workflows funktionieren trotzdem."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (%@): aún no hay checkpoints. Los flujos de trabajo importados siguen funcionando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté (%@) — aucun checkpoint pour l'instant. Les workflows importés fonctionnent quand même."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso (%@): ancora nessun checkpoint. I workflow importati funzionano comunque."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み（%@）— チェックポイントはまだありません。読み込んだワークフローは引き続き使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨(%@) — 아직 체크포인트가 없습니다. 가져온 워크플로는 계속 작동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado (%@) — ainda sem checkpoints. Fluxos de trabalho importados continuam funcionando."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接（%@）— 尚无检查点。导入的工作流仍可使用。"
+          }
+        }
+      }
+    },
     "Connected (this Mac, via localhost)": {
       "localizations": {
         "de": {
@@ -15617,6 +17281,58 @@
         }
       }
     },
+    "Connected — %lld models available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden — %lld Modelle verfügbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado: %lld modelos disponibles"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté — %lld modèles disponibles"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso: %lld modelli disponibili"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み — %lld 個のモデルが利用可能"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨 — 사용 가능한 모델 %lld개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado — %lld modelos disponíveis"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接 — %lld 个模型可用"
+          }
+        }
+      }
+    },
     "Connected — no models found. Add models in Draw Things to use them here.": {
       "localizations": {
         "zh-Hans": {
@@ -15717,6 +17433,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connesso — nessun modello trovato. Esegui `ollama pull <model>` sul tuo server per aggiungerne uno."
+          }
+        }
+      }
+    },
+    "Connected — no models installed yet. Install one from LocalAI's gallery, then validate again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden — noch keine Modelle installiert. Installiere eines aus der LocalAI-Galerie und prüfe dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado: aún no hay modelos instalados. Instala uno desde la galería de LocalAI y vuelve a validar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté — aucun modèle installé pour l'instant. Installez-en un depuis la galerie de LocalAI, puis validez à nouveau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso: nessun modello installato. Installane uno dalla galleria di LocalAI, poi verifica di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続済み — まだモデルがインストールされていません。LocalAI のギャラリーからインストールして、もう一度検証してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결됨 — 아직 설치된 모델이 없습니다. LocalAI 갤러리에서 모델을 설치한 다음 다시 검증하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado — nenhum modelo instalado ainda. Instale um pela galeria do LocalAI e valide de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接 — 尚未安装模型。请从 LocalAI 的模型库中安装一个，然后重新验证。"
           }
         }
       }
@@ -16653,6 +18421,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile aprire questo file"
+          }
+        }
+      }
+    },
+    "Couldn't read that file.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei konnte nicht gelesen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer ese archivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire ce fichier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere il file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのファイルを読み込めませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 파일을 읽을 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler esse arquivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取该文件。"
+          }
+        }
+      }
+    },
+    "Couldn't save the picture: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Bild konnte nicht gespeichert werden: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar la imagen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d'enregistrer l'image : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare l'immagine: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を保存できませんでした：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진을 저장할 수 없습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar a imagem: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存图片：%@"
           }
         }
       }
@@ -18009,6 +19881,162 @@
         }
       }
     },
+    "Describe a Look for Luma": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look für Luma beschreiben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describir un look para Luma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décrire un look pour Luma"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrivi un look per Luma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma のルックを説明"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma용 룩 설명하기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrever um visual para o Luma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为 Luma 描述一种风格"
+          }
+        }
+      }
+    },
+    "Describe a look in words and get it back as Luma recipe JSON — the sliders — for Luma's Apply Recipe or Save Recipe as Preset actions. Ari writes the sliders from your words; it does not look at the photo.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibe einen Look in Worten und erhalte ihn als Luma-Rezept-JSON zurück — die Regler — für Lumas Aktionen „Rezept anwenden“ oder „Rezept als Voreinstellung sichern“. Ari setzt die Regler nach deinen Worten; das Foto sieht es sich nicht an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describe un look con palabras y recíbelo como JSON de receta de Luma (los controles deslizantes) para las acciones «Aplicar receta» o «Guardar receta como preajuste» de Luma. Ari ajusta los controles a partir de tus palabras; no mira la foto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décrivez un look en mots et récupérez-le sous forme de recette Luma en JSON — les curseurs — pour les actions « Appliquer la recette » ou « Enregistrer la recette comme préréglage » de Luma. Ari règle les curseurs d'après vos mots ; il ne regarde pas la photo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrivi un look a parole e ricevilo come JSON di ricetta Luma, cioè i cursori, per le azioni «Applica ricetta» o «Salva ricetta come preset» di Luma. Ari imposta i cursori in base alle tue parole; non guarda la foto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ルックを言葉で説明すると、Luma のレシピ JSON（スライダーの値）として返します。Luma の「レシピを適用」または「レシピをプリセットとして保存」アクションで使えます。Ari はあなたの言葉からスライダーを決めるので、写真は見ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "룩을 말로 설명하면 Luma 레시피 JSON(슬라이더 값)으로 돌려받아 Luma의 ‘레시피 적용’ 또는 ‘레시피를 프리셋으로 저장’ 동작에 사용할 수 있습니다. Ari는 사용자의 설명으로 슬라이더를 정하며, 사진은 보지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descreva um visual em palavras e receba-o como JSON de receita do Luma — os controles deslizantes — para as ações “Aplicar receita” ou “Salvar receita como predefinição” do Luma. O Ari define os controles a partir das suas palavras; ele não olha a foto."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用文字描述一种风格，即可获得 Luma 配方 JSON（即各滑块数值），用于 Luma 的“应用配方”或“将配方存储为预设”操作。Ari 根据你的文字设定滑块，不会查看照片。"
+          }
+        }
+      }
+    },
+    "Describe a look in words — \"moody film, cool shadows, a little grain\" — and Ari writes it as Luma sliders and opens Luma's editor with every slider set. Ari writes the sliders from your words; it does not look at the photo. Luma renders them, and they stay editable. Returns the recipe JSON too, for Luma's Apply Recipe action.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibe einen Look in Worten — „stimmungsvoller Film, kühle Schatten, etwas Körnung“ — und Ari schreibt ihn als Luma-Regler und öffnet Lumas Editor mit allen Reglern gesetzt. Ari setzt die Regler nach deinen Worten; das Foto sieht es sich nicht an. Luma rendert sie, und sie bleiben bearbeitbar. Gibt außerdem das Rezept-JSON für Lumas Aktion „Rezept anwenden“ zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describe un look con palabras —«película melancólica, sombras frías, un poco de grano»— y Ari lo escribe como controles de Luma y abre el editor de Luma con todos los controles ajustados. Ari ajusta los controles a partir de tus palabras; no mira la foto. Luma los procesa y siguen siendo editables. También devuelve el JSON de la receta para la acción «Aplicar receta» de Luma."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décrivez un look en mots — « film mélancolique, ombres froides, un peu de grain » — et Ari le traduit en curseurs Luma, puis ouvre l'éditeur de Luma avec chaque curseur réglé. Ari règle les curseurs d'après vos mots ; il ne regarde pas la photo. Luma effectue le rendu, et les curseurs restent modifiables. Renvoie aussi la recette en JSON, pour l'action « Appliquer la recette » de Luma."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrivi un look a parole («pellicola cupa, ombre fredde, un po' di grana») e Ari lo scrive come cursori di Luma, aprendo l'editor di Luma con ogni cursore impostato. Ari imposta i cursori in base alle tue parole; non guarda la foto. Luma li applica e restano modificabili. Restituisce anche il JSON della ricetta, per l'azione «Applica ricetta» di Luma."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ルックを言葉で説明すると（「ムーディーなフィルム、クールなシャドウ、少しの粒子」など）、Ari が Luma のスライダーとして書き出し、すべてのスライダーを設定した状態で Luma のエディタを開きます。Ari はあなたの言葉からスライダーを決めるので、写真は見ません。レンダリングは Luma が行い、スライダーは後から編集できます。Luma の「レシピを適用」アクション用にレシピ JSON も返します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말로 룩을 설명하면(“무디한 필름, 차가운 그림자, 약간의 그레인”) Ari가 Luma 슬라이더로 작성하고 모든 슬라이더가 설정된 Luma 편집기를 엽니다. Ari는 사용자의 설명으로 슬라이더를 정하며, 사진은 보지 않습니다. 렌더링은 Luma가 하고 슬라이더는 계속 편집할 수 있습니다. Luma의 ‘레시피 적용’ 동작용 레시피 JSON도 반환합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descreva um visual em palavras — “filme melancólico, sombras frias, um pouco de granulação” — e o Ari o escreve como controles do Luma e abre o editor do Luma com todos os controles definidos. O Ari define os controles a partir das suas palavras; ele não olha a foto. O Luma faz a renderização, e os controles continuam editáveis. Também retorna o JSON da receita, para a ação “Aplicar receita” do Luma."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用文字描述一种风格——“情绪化的胶片感、冷色阴影、少许颗粒”——Ari 会将其写成 Luma 滑块，并打开 Luma 编辑器、设好每个滑块。Ari 根据你的文字设定滑块，不会查看照片。由 Luma 进行渲染，且滑块仍可编辑。同时返回配方 JSON，可用于 Luma 的“应用配方”操作。"
+          }
+        }
+      }
+    },
     "Diagnostics run a type-check or build after each file edit. Auto-format runs the language's formatter after each write or edit.": {
       "localizations": {
         "zh-Hans": {
@@ -18317,6 +20345,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disattiva la sintesi vocale"
+          }
+        }
+      }
+    },
+    "Discard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwerfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "破棄"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폐기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢弃"
           }
         }
       }
@@ -20557,6 +22637,58 @@
         }
       }
     },
+    "Each picture this conversation makes is also saved to a folder you choose, as it is made. This is set per conversation, on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Bild, das in dieser Unterhaltung entsteht, wird beim Erstellen zusätzlich in einem Ordner deiner Wahl gespeichert. Diese Einstellung gilt pro Unterhaltung und auf diesem Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada imagen que crea esta conversación también se guarda, al momento, en la carpeta que elijas. Se configura por conversación, en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque image créée dans cette conversation est aussi enregistrée, au fur et à mesure, dans le dossier de votre choix. Ce réglage s'applique par conversation, sur cet appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni immagine creata in questa conversazione viene salvata anche, man mano, nella cartella che scegli. L'impostazione vale per conversazione, su questo dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話で作成された画像は、作成されるたびに選択したフォルダにも保存されます。この設定は会話ごと・このデバイスごとです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 대화에서 만드는 각 사진은 만들어질 때마다 선택한 폴더에도 저장됩니다. 이 설정은 대화별로, 이 기기에서만 적용됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada imagem criada nesta conversa também é salva, assim que é criada, na pasta que você escolher. Isso é definido por conversa, neste dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此对话生成的每张图片也会在生成时保存到你选择的文件夹。此设置按对话、仅在本设备上生效。"
+          }
+        }
+      }
+    },
     "Edit": {
       "localizations": {
         "zh-Hans": {
@@ -21703,6 +23835,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Passphrase di crittografia"
+          }
+        }
+      }
+    },
+    "Ended": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已结束"
           }
         }
       }
@@ -23059,6 +25243,58 @@
         }
       }
     },
+    "Export pictures as they are made": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder beim Erstellen exportieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar las imágenes a medida que se crean"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporter les images au fur et à mesure"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esporta le immagini man mano che vengono create"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "作成と同時に画像を書き出す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진이 만들어질 때 내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar as imagens conforme são criadas"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在图片生成时导出"
+          }
+        }
+      }
+    },
     "Export your conversations as HTML files or images to share with others or save for reference.": {
       "localizations": {
         "zh-Hans": {
@@ -23527,6 +25763,58 @@
         }
       }
     },
+    "Folder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartella"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        }
+      }
+    },
     "Fortress Mode": {
       "localizations": {
         "zh-Hans": {
@@ -23939,6 +26227,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotogrammi (modelli video)"
+          }
+        }
+      }
+    },
+    "Free GPU memory after each run": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPU-Speicher nach jedem Durchlauf freigeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liberar memoria de GPU tras cada ejecución"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libérer la mémoire GPU après chaque exécution"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libera la memoria GPU dopo ogni esecuzione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行ごとに GPU メモリを解放"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행할 때마다 GPU 메모리 해제"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liberar memória da GPU após cada execução"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次运行后释放 GPU 内存"
           }
         }
       }
@@ -26335,6 +28675,162 @@
         }
       }
     },
+    "GPT-6 Luna": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Luna"
+          }
+        }
+      }
+    },
+    "GPT-6 Sol": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6 Sol"
+          }
+        }
+      }
+    },
+    "GPT-6.1 Sol": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPT-6.1 Sol"
+          }
+        }
+      }
+    },
     "Grant Project Access...": {
       "localizations": {
         "zh-Hans": {
@@ -26803,6 +29299,58 @@
         }
       }
     },
+    "Grok 4.7": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grok 4.7"
+          }
+        }
+      }
+    },
     "Grok Build 0.1 (Coding)": {
       "localizations": {
         "zh-Hans": {
@@ -27163,6 +29711,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "HD"
+          }
+        }
+      }
+    },
+    "How much of the recipe Luma applies, 0 to 100. Leave empty for all of it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie stark Luma das Rezept anwendet, 0 bis 100. Leer lassen für das volle Rezept."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuánto de la receta aplica Luma, de 0 a 100. Déjalo vacío para aplicarla completa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans quelle mesure Luma applique la recette, de 0 à 100. Laissez vide pour l'appliquer entièrement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quanto della ricetta applica Luma, da 0 a 100. Lascia vuoto per applicarla tutta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma がレシピを適用する強さ（0〜100）。空欄にすると全量を適用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma가 레시피를 적용하는 정도(0~100). 비워 두면 전부 적용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quanto da receita o Luma aplica, de 0 a 100. Deixe vazio para aplicar tudo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 应用配方的程度，0 到 100。留空则全部应用。"
           }
         }
       }
@@ -28671,6 +31271,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Credenziali IAM"
+          }
+        }
+      }
+    },
+    "Import workflow file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow-Datei importieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar archivo de flujo de trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer un fichier de workflow"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importa file workflow"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフローファイルを読み込む"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 파일 가져오기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar arquivo de fluxo de trabalho"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入工作流文件"
+          }
+        }
+      }
+    },
+    "Intensity": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensität"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensità"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "強さ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "강도"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强度"
           }
         }
       }
@@ -30449,6 +33153,58 @@
         }
       }
     },
+    "Keep as Luma Preset": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als Luma-Voreinstellung behalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar como preajuste de Luma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver comme préréglage Luma"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserva come preset di Luma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma のプリセットとして保存"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 프리셋으로 보관"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter como predefinição do Luma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存为 Luma 预设"
+          }
+        }
+      }
+    },
     "Keep As-Is": {
       "localizations": {
         "zh-Hans": {
@@ -30705,6 +33461,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Orizzontale (1792×1024)"
+          }
+        }
+      }
+    },
+    "Last export": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Export"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última exportación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier export"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultima esportazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回の書き出し"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última exportação"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次导出"
           }
         }
       }
@@ -31697,6 +34505,214 @@
         }
       }
     },
+    "LocalAI (Images & Video)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (Bilder & Video)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (imágenes y vídeo)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (images et vidéo)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (immagini e video)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI（画像とビデオ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI(이미지 및 비디오)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (imagens e vídeo)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI（图片和视频）"
+          }
+        }
+      }
+    },
+    "LocalAI (Self-Hosted)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (selbst gehostet)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (autoalojado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (auto-hébergé)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (self-hosted)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI（セルフホスト）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI(자체 호스팅)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI (auto-hospedado)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI（自托管）"
+          }
+        }
+      }
+    },
+    "LocalAI answered with HTTP %lld.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI hat mit HTTP %lld geantwortet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI respondió con HTTP %lld."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI a répondu avec HTTP %lld."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI ha risposto con HTTP %lld."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI が HTTP %lld を返しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI가 HTTP %lld(으)로 응답했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O LocalAI respondeu com HTTP %lld."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI 返回了 HTTP %lld。"
+          }
+        }
+      }
+    },
+    "LocalAI finished without returning a picture or clip.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI ist fertig, hat aber kein Bild und keinen Clip zurückgegeben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI terminó sin devolver ninguna imagen ni clip."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI a terminé sans renvoyer d'image ni de clip."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI ha terminato senza restituire un'immagine o una clip."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI は画像やクリップを返さずに終了しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI가 이미지나 클립을 반환하지 않고 끝났습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O LocalAI terminou sem retornar uma imagem ou clipe."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI 已完成，但未返回图片或片段。"
+          }
+        }
+      }
+    },
     "Lock": {
       "localizations": {
         "zh-Hans": {
@@ -31853,6 +34869,58 @@
         }
       }
     },
+    "Look": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ルック"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "룩"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visual"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "风格"
+          }
+        }
+      }
+    },
     "Low": {
       "localizations": {
         "zh-Hans": {
@@ -31901,6 +34969,162 @@
           "stringUnit": {
             "state": "translated",
             "value": "Basso"
+          }
+        }
+      }
+    },
+    "Luma Recipe": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma-Rezept"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receta de Luma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recette Luma"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricetta Luma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma レシピ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 레시피"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receita do Luma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 配方"
+          }
+        }
+      }
+    },
+    "Make pictures and clips with ComfyUI on a computer you own. Pick a checkpoint for quick pictures, or import a workflow exported with Workflow › Export (API) for video and anything else.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstelle Bilder und Clips mit ComfyUI auf einem eigenen Computer. Wähle einen Checkpoint für schnelle Bilder oder importiere einen mit Workflow › Export (API) exportierten Workflow für Videos und alles andere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea imágenes y clips con ComfyUI en un ordenador tuyo. Elige un checkpoint para imágenes rápidas o importa un flujo de trabajo exportado con Workflow › Export (API) para vídeo y todo lo demás."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez des images et des clips avec ComfyUI sur un ordinateur qui vous appartient. Choisissez un checkpoint pour des images rapides, ou importez un workflow exporté via Workflow › Export (API) pour la vidéo et tout le reste."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea immagini e clip con ComfyUI su un computer tuo. Scegli un checkpoint per immagini rapide oppure importa un workflow esportato con Workflow › Export (API) per i video e tutto il resto."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のコンピュータで ComfyUI を使って画像やクリップを作成します。手早く画像を作るならチェックポイントを選択し、ビデオなどには Workflow › Export (API) で書き出したワークフローを読み込みます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 컴퓨터에서 ComfyUI로 사진과 클립을 만듭니다. 빠른 사진에는 체크포인트를 선택하고, 비디오 등에는 Workflow › Export (API)로 내보낸 워크플로를 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie imagens e clipes com o ComfyUI em um computador seu. Escolha um checkpoint para imagens rápidas ou importe um fluxo de trabalho exportado com Workflow › Export (API) para vídeo e todo o resto."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你自己的电脑上用 ComfyUI 制作图片和片段。选择一个检查点可快速生成图片；如需视频或其他用途，请导入通过 Workflow › Export (API) 导出的工作流。"
+          }
+        }
+      }
+    },
+    "Make pictures and clips with LocalAI on a computer you own. Its chat and vision models can join your custom endpoints too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstelle Bilder und Clips mit LocalAI auf einem eigenen Computer. Seine Chat- und Vision-Modelle können auch zu deinen eigenen Endpunkten hinzukommen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea imágenes y clips con LocalAI en un ordenador tuyo. Sus modelos de chat y de visión también pueden sumarse a tus endpoints personalizados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez des images et des clips avec LocalAI sur un ordinateur qui vous appartient. Ses modèles de chat et de vision peuvent aussi rejoindre vos points de terminaison personnalisés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea immagini e clip con LocalAI su un computer tuo. Anche i suoi modelli di chat e di visione possono unirsi ai tuoi endpoint personalizzati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のコンピュータで LocalAI を使って画像やクリップを作成します。チャットモデルやビジョンモデルをカスタムエンドポイントに追加することもできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 컴퓨터에서 LocalAI로 사진과 클립을 만듭니다. LocalAI의 채팅 및 비전 모델도 사용자 지정 엔드포인트에 추가할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie imagens e clipes com o LocalAI em um computador seu. Os modelos de chat e de visão dele também podem entrar nos seus endpoints personalizados."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你自己的电脑上用 LocalAI 制作图片和片段。它的聊天和视觉模型也可以加入你的自定义端点。"
           }
         }
       }
@@ -33361,6 +36585,58 @@
         }
       }
     },
+    "Name (e.g. Wan 2.2 clip)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name (z. B. Wan 2.2-Clip)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre (p. ej. clip Wan 2.2)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom (ex. clip Wan 2.2)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome (es. clip Wan 2.2)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前（例：Wan 2.2 クリップ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이름(예: Wan 2.2 클립)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome (ex.: clipe Wan 2.2)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称（例如 Wan 2.2 片段）"
+          }
+        }
+      }
+    },
     "Narrow": {
       "localizations": {
         "zh-Hans": {
@@ -33409,6 +36685,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stretto"
+          }
+        }
+      }
+    },
+    "Negative": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negativ"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negativo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Négatif"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negativo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネガティブ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네거티브"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negativo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "反向"
           }
         }
       }
@@ -33721,6 +37049,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Prossimo su %@"
+          }
+        }
+      }
+    },
+    "No choices left in this section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Abschnitt gibt es keine Auswahl mehr"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No quedan opciones en esta sección"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus aucun choix dans cette section"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna scelta rimasta in questa sezione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このセクションには選択肢が残っていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 섹션에 남은 선택지가 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há mais opções nesta seção"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此部分已无可选项"
+          }
+        }
+      }
+    },
+    "No folder chosen": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Ordner ausgewählt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha elegido ninguna carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier choisi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna cartella scelta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダが選択されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 폴더 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma pasta escolhida"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择文件夹"
           }
         }
       }
@@ -34661,6 +38093,58 @@
         }
       }
     },
+    "No Terminals": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Terminals"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay terminales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun terminal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun terminale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナルなし"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum terminal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无终端"
+          }
+        }
+      }
+    },
     "No token configured": {
       "localizations": {
         "zh-Hans": {
@@ -35233,6 +38717,58 @@
         }
       }
     },
+    "None yet. Put {{prompt}} where the prompt should go — or leave it and Ari will find the sampler's text box. {{negative_prompt}}, {{seed}}, {{width}}, {{height}} and {{image}} work too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine. Setze {{prompt}} dort ein, wo der Prompt hingehört — oder lass es weg, dann findet Ari das Textfeld des Samplers. {{negative_prompt}}, {{seed}}, {{width}}, {{height}} und {{image}} funktionieren auch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguno todavía. Pon {{prompt}} donde debe ir el prompt, o déjalo así y Ari encontrará el cuadro de texto del sampler. {{negative_prompt}}, {{seed}}, {{width}}, {{height}} e {{image}} también funcionan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun pour l'instant. Placez {{prompt}} là où le prompt doit aller — ou laissez tel quel et Ari trouvera la zone de texte du sampler. {{negative_prompt}}, {{seed}}, {{width}}, {{height}} et {{image}} fonctionnent aussi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora nessuno. Metti {{prompt}} dove deve andare il prompt, oppure lascia così e Ari troverà la casella di testo del sampler. Funzionano anche {{negative_prompt}}, {{seed}}, {{width}}, {{height}} e {{image}}."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだありません。プロンプトを入れたい場所に {{prompt}} を置いてください。置かなければ Ari がサンプラーのテキストボックスを見つけます。{{negative_prompt}}、{{seed}}、{{width}}、{{height}}、{{image}} も使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 없습니다. 프롬프트가 들어갈 위치에 {{prompt}}를 넣으세요. 그대로 두면 Ari가 샘플러의 텍스트 상자를 찾습니다. {{negative_prompt}}, {{seed}}, {{width}}, {{height}}, {{image}}도 사용할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum ainda. Coloque {{prompt}} onde o prompt deve entrar — ou deixe assim e o Ari encontrará a caixa de texto do sampler. {{negative_prompt}}, {{seed}}, {{width}}, {{height}} e {{image}} também funcionam."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无。将 {{prompt}} 放在提示词应出现的位置——或保持不变，Ari 会自动找到采样器的文本框。{{negative_prompt}}、{{seed}}、{{width}}、{{height}} 和 {{image}} 同样可用。"
+          }
+        }
+      }
+    },
     "Not supported by this version of the operating system.": {
       "localizations": {
         "zh-Hans": {
@@ -35437,6 +38973,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Numero di token principali da considerare"
+          }
+        }
+      }
+    },
+    "off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "desactivado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "désactivé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "disattivato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끔"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "desativado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关"
           }
         }
       }
@@ -35753,6 +39341,110 @@
         }
       }
     },
+    "Ollama, Draw Things, ComfyUI, LocalAI, custom endpoints, local inference API": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, eigene Endpunkte, lokale Inferenz-API"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, endpoints personalizados, API de inferencia local"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, points de terminaison personnalisés, API d'inférence locale"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, endpoint personalizzati, API di inferenza locale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama、Draw Things、ComfyUI、LocalAI、カスタムエンドポイント、ローカル推論 API"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, 사용자 지정 엔드포인트, 로컬 추론 API"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama, Draw Things, ComfyUI, LocalAI, endpoints personalizados, API de inferência local"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ollama、Draw Things、ComfyUI、LocalAI、自定义端点、本地推理 API"
+          }
+        }
+      }
+    },
+    "on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "an"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "activado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "activé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "attivato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켬"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ativado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开"
+          }
+        }
+      }
+    },
     "On macOS, you can drag and drop files and folders directly onto the chat input field to attach them or start a code session.": {
       "localizations": {
         "zh-Hans": {
@@ -36065,6 +39757,58 @@
         }
       }
     },
+    "Open a terminal tab in the Code Session sidebar on %@, with “Mirror terminals to my other devices” turned on in its Code Session settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne auf %@ einen Terminal-Tab in der Code Session-Seitenleiste und aktiviere dort in den Code Session-Einstellungen „Terminals auf meine anderen Geräte spiegeln“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre una pestaña de terminal en la barra lateral de Code Session en %@, con «Duplicar terminales en mis otros dispositivos» activado en los ajustes de Code Session."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez un onglet de terminal dans la barre latérale Code Session sur %@, avec « Dupliquer les terminaux sur mes autres appareils » activé dans ses réglages Code Session."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri una scheda terminale nella barra laterale di Code Session su %@, con «Duplica i terminali sugli altri miei dispositivi» attivato nelle impostazioni di Code Session."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の Code Session サイドバーでターミナルタブを開き、その Code Session 設定で「ターミナルを他のデバイスにミラーリング」をオンにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 Code Session 사이드바에서 터미널 탭을 열고, 해당 Code Session 설정에서 ‘내 다른 기기에 터미널 미러링’을 켜세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra uma aba de terminal na barra lateral do Code Session em %@, com “Espelhar terminais nos meus outros dispositivos” ativado nos ajustes do Code Session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上的 Code Session 边栏中打开一个终端标签页，并在其 Code Session 设置中开启“将终端镜像到我的其他设备”。"
+          }
+        }
+      }
+    },
     "Open AWS Bedrock Console": {
       "localizations": {
         "zh-Hans": {
@@ -36165,6 +39909,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri conversazione"
+          }
+        }
+      }
+    },
+    "Open Folder in Code Session": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner in Code Session öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir carpeta en Code Session"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le dossier dans Code Session"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri cartella in Code Session"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code Session でフォルダを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code Session에서 폴더 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir pasta no Code Session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Code Session 中打开文件夹"
           }
         }
       }
@@ -37209,6 +41005,110 @@
         }
       }
     },
+    "Paste workflow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow einfügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar flujo de trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller le workflow"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla workflow"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフローをペースト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 붙여넣기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar fluxo de trabalho"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴工作流"
+          }
+        }
+      }
+    },
+    "Paste Workflow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow einfügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar flujo de trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller le workflow"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla workflow"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフローをペースト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 붙여넣기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar fluxo de trabalho"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴工作流"
+          }
+        }
+      }
+    },
     "Path: %@": {
       "localizations": {
         "zh-Hans": {
@@ -37885,6 +41785,266 @@
         }
       }
     },
+    "Photos": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片"
+          }
+        }
+      }
+    },
+    "Pick one of %lld · %lld on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine von %1$lld · %2$lld an"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una de %1$lld · %2$lld activadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez-en un parmi %1$lld · %2$lld activé(s)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegline una su %1$lld · %2$lld attive"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 件から 1 つ選択 · %2$lld 件オン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld개 중 하나 선택 · %2$lld개 켬"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma de %1$lld · %2$lld ativadas"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 %1$lld 项中选一项 · 已开启 %2$lld 项"
+          }
+        }
+      }
+    },
+    "Picture or video model": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild- oder Videomodell"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo de imagen o vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèle d'image ou de vidéo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modello di immagini o video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像またはビデオモデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 또는 비디오 모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo de imagem ou vídeo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片或视频模型"
+          }
+        }
+      }
+    },
+    "Pin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anheften"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissa"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ピンで固定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "置顶"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angeheftet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épinglée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixada"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已置顶"
+          }
+        }
+      }
+    },
     "Plan": {
       "localizations": {
         "zh-Hans": {
@@ -38349,6 +42509,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impedisce l'invio di dati a fornitori di IA cloud di terze parti. Sono consentiti solo i modelli locali, Ollama, Draw Things e AWS Bedrock (il tuo account)."
+          }
+        }
+      }
+    },
+    "Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and custom endpoints, ComfyUI or LocalAI on your own network are allowed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verhindert, dass Daten an Cloud-KI-Anbieter von Drittanbietern gesendet werden. Erlaubt sind nur lokale Modelle, Ollama, Draw Things, AWS Bedrock (dein eigenes Konto) sowie eigene Endpunkte, ComfyUI oder LocalAI in deinem eigenen Netzwerk."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impide que se envíen datos a proveedores de IA en la nube de terceros. Solo se permiten modelos locales, Ollama, Draw Things, AWS Bedrock (tu propia cuenta) y endpoints personalizados, ComfyUI o LocalAI en tu propia red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empêche l'envoi de données à des fournisseurs d'IA tiers dans le cloud. Seuls les modèles locaux, Ollama, Draw Things, AWS Bedrock (votre propre compte) ainsi que les points de terminaison personnalisés, ComfyUI ou LocalAI sur votre propre réseau sont autorisés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedisce l'invio di dati a provider di IA cloud di terze parti. Sono consentiti solo modelli locali, Ollama, Draw Things, AWS Bedrock (il tuo account) ed endpoint personalizzati, ComfyUI o LocalAI sulla tua rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サードパーティのクラウド AI プロバイダへのデータ送信を防ぎます。許可されるのは、ローカルモデル、Ollama、Draw Things、AWS Bedrock（自分のアカウント）、および自分のネットワーク上のカスタムエンドポイント、ComfyUI、LocalAI のみです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "타사 클라우드 AI 제공자로 데이터가 전송되지 않도록 합니다. 로컬 모델, Ollama, Draw Things, AWS Bedrock(내 계정), 그리고 내 네트워크의 사용자 지정 엔드포인트, ComfyUI 또는 LocalAI만 허용됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impede que dados sejam enviados a provedores de IA na nuvem de terceiros. Só são permitidos modelos locais, Ollama, Draw Things, AWS Bedrock (sua própria conta) e endpoints personalizados, ComfyUI ou LocalAI na sua própria rede."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "阻止将数据发送到第三方云端 AI 提供方。仅允许本地模型、Ollama、Draw Things、AWS Bedrock（你自己的账户），以及你网络中的自定义端点、ComfyUI 或 LocalAI。"
           }
         }
       }
@@ -39649,6 +43861,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avvio rapido"
+          }
+        }
+      }
+    },
+    "Repeat interrupted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederholung unterbrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetición interrumpida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Répétition interrompue"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripetizione interrotta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繰り返しが中断されました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "반복이 중단됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetição interrompida"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重复已中断"
           }
         }
       }
@@ -45911,6 +50175,58 @@
         }
       }
     },
+    "Set up a spare GPU as your own AI server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richte eine freie GPU als deinen eigenen KI-Server ein"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convierte una GPU que no uses en tu propio servidor de IA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformez un GPU inutilisé en votre propre serveur d'IA"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura una GPU inutilizzata come tuo server di IA"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余っている GPU を自分の AI サーバにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "남는 GPU를 나만의 AI 서버로 설정하기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transforme uma GPU sobrando no seu próprio servidor de IA"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将闲置 GPU 设置为你自己的 AI 服务器"
+          }
+        }
+      }
+    },
     "Set Up…": {
       "localizations": {
         "zh-Hans": {
@@ -48303,6 +52619,58 @@
         }
       }
     },
+    "Starts a new Ari Code Session with the given folder as its workspace.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startet eine neue Ari Code Session mit dem angegebenen Ordner als Arbeitsbereich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia una nueva Ari Code Session con la carpeta indicada como espacio de trabajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarre une nouvelle Ari Code Session avec le dossier indiqué comme espace de travail."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia una nuova Ari Code Session con la cartella indicata come area di lavoro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定したフォルダをワークスペースとして新しい Ari Code Session を開始します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지정한 폴더를 작업 공간으로 하여 새 Ari Code Session을 시작합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia uma nova Ari Code Session com a pasta indicada como espaço de trabalho."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以指定文件夹为工作区，启动新的 Ari Code Session。"
+          }
+        }
+      }
+    },
     "Starts a new Ari conversation, optionally with a chosen model and an initial prompt. Returns the conversation for chaining.": {
       "localizations": {
         "zh-Hans": {
@@ -48611,6 +52979,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Interrompi e cambia"
+          }
+        }
+      }
+    },
+    "Stop Exporting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de exportar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter l'export"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi esportazione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出しを停止"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내보내기 중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar exportação"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止导出"
           }
         }
       }
@@ -49339,6 +53759,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Subagent e worktree"
+          }
+        }
+      }
+    },
+    "Subfolder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterordner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subcarpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous-dossier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sottocartella"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブフォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하위 폴더"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subpasta"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子文件夹"
+          }
+        }
+      }
+    },
+    "Subfolder (optional), e.g. Pictures/Ari": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterordner (optional), z. B. Pictures/Ari"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subcarpeta (opcional), p. ej. Pictures/Ari"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sous-dossier (facultatif), ex. Pictures/Ari"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sottocartella (facoltativa), es. Pictures/Ari"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サブフォルダ（任意、例：Pictures/Ari）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "하위 폴더(선택 사항, 예: Pictures/Ari)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subpasta (opcional), ex.: Pictures/Ari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "子文件夹（可选），例如 Pictures/Ari"
           }
         }
       }
@@ -50695,6 +55219,58 @@
         }
       }
     },
+    "Template run interrupted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorlagenausführung unterbrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejecución de la plantilla interrumpida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exécution du modèle interrompue"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esecuzione del modello interrotta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テンプレートの実行が中断されました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "템플릿 실행이 중단됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execução do modelo interrompida"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模板运行已中断"
+          }
+        }
+      }
+    },
     "Template syntax will be sent as-is": {
       "localizations": {
         "zh-Hans": {
@@ -50967,6 +55543,58 @@
         }
       }
     },
+    "Terminals — %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminals — %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminales — %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminaux — %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminali — %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ターミナル — %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "터미널 — %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminais — %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "终端 — %@"
+          }
+        }
+      }
+    },
     "Text": {
       "localizations": {
         "zh-Hans": {
@@ -51067,6 +55695,318 @@
           "stringUnit": {
             "state": "translated",
             "value": "File di testo e codice:"
+          }
+        }
+      }
+    },
+    "That ComfyUI workflow was removed. Pick another in the model menu.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser ComfyUI-Workflow wurde entfernt. Wähle im Modellmenü einen anderen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese flujo de trabajo de ComfyUI se eliminó. Elige otro en el menú de modelos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce workflow ComfyUI a été supprimé. Choisissez-en un autre dans le menu des modèles."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel workflow ComfyUI è stato rimosso. Scegline un altro nel menu dei modelli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その ComfyUI ワークフローは削除されました。モデルメニューから別のものを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 ComfyUI 워크플로가 제거되었습니다. 모델 메뉴에서 다른 항목을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse fluxo de trabalho do ComfyUI foi removido. Escolha outro no menu de modelos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该 ComfyUI 工作流已被移除。请在模型菜单中选择其他工作流。"
+          }
+        }
+      }
+    },
+    "That isn't a JSON workflow.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist kein JSON-Workflow."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eso no es un flujo de trabajo JSON."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce n'est pas un workflow JSON."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è un workflow JSON."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは JSON ワークフローではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON 워크플로가 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso não é um fluxo de trabalho JSON."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是 JSON 工作流。"
+          }
+        }
+      }
+    },
+    "The ComfyUI address isn't valid. Plain http:// only works for servers on your own network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ComfyUI-Adresse ist ungültig. Einfaches http:// funktioniert nur für Server in deinem eigenen Netzwerk."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección de ComfyUI no es válida. El http:// simple solo funciona con servidores de tu propia red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'adresse ComfyUI n'est pas valide. Le simple http:// ne fonctionne que pour les serveurs de votre propre réseau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'indirizzo di ComfyUI non è valido. Il semplice http:// funziona solo per i server sulla tua rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI のアドレスが無効です。通常の http:// は自分のネットワーク上のサーバでのみ使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 주소가 올바르지 않습니다. 일반 http://는 내 네트워크의 서버에서만 작동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O endereço do ComfyUI não é válido. O http:// simples só funciona para servidores na sua própria rede."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 地址无效。普通的 http:// 仅适用于你自己网络中的服务器。"
+          }
+        }
+      }
+    },
+    "The export folder is no longer available (%@). Choose it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Exportordner ist nicht mehr verfügbar (%@). Wähle ihn erneut aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carpeta de exportación ya no está disponible (%@). Vuelve a elegirla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier d'export n'est plus disponible (%@). Choisissez-le à nouveau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cartella di esportazione non è più disponibile (%@). Sceglila di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出し先フォルダが利用できなくなりました（%@）。もう一度選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내보내기 폴더를 더 이상 사용할 수 없습니다(%@). 다시 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pasta de exportação não está mais disponível (%@). Escolha-a de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出文件夹已不可用（%@）。请重新选择。"
+          }
+        }
+      }
+    },
+    "The LocalAI address isn't valid. Plain http:// only works for servers on your own network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die LocalAI-Adresse ist ungültig. Einfaches http:// funktioniert nur für Server in deinem eigenen Netzwerk."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección de LocalAI no es válida. El http:// simple solo funciona con servidores de tu propia red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'adresse LocalAI n'est pas valide. Le simple http:// ne fonctionne que pour les serveurs de votre propre réseau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'indirizzo di LocalAI non è valido. Il semplice http:// funziona solo per i server sulla tua rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI のアドレスが無効です。通常の http:// は自分のネットワーク上のサーバでのみ使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI 주소가 올바르지 않습니다. 일반 http://는 내 네트워크의 서버에서만 작동합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O endereço do LocalAI não é válido. O http:// simples só funciona para servidores na sua própria rede."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI 地址无效。普通的 http:// 仅适用于你自己网络中的服务器。"
+          }
+        }
+      }
+    },
+    "The look, in words.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Look in Worten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El look, con palabras."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le look, en mots."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il look, a parole."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言葉で表したルック。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말로 표현한 룩."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O visual, em palavras."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用文字描述的风格。"
           }
         }
       }
@@ -51223,6 +56163,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "L'agente ha bisogno del tuo input per continuare:"
+          }
+        }
+      }
+    },
+    "The model that writes the sliders. Leave empty for Ari's current model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Modell, das die Regler setzt. Leer lassen für Aris aktuelles Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modelo que ajusta los controles. Déjalo vacío para usar el modelo actual de Ari."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le modèle qui règle les curseurs. Laissez vide pour utiliser le modèle actuel d'Ari."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il modello che imposta i cursori. Lascia vuoto per usare il modello attuale di Ari."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スライダーを決めるモデル。空欄にすると Ari の現在のモデルを使います。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "슬라이더를 정하는 모델. 비워 두면 Ari의 현재 모델을 사용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modelo que define os controles. Deixe vazio para usar o modelo atual do Ari."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "负责设定滑块的模型。留空则使用 Ari 当前的模型。"
           }
         }
       }
@@ -51851,6 +56843,58 @@
         }
       }
     },
+    "This is a private conversation. Pictures are saved decrypted, as ordinary files, to the folder you choose.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dies ist eine private Unterhaltung. Bilder werden entschlüsselt als normale Dateien im gewählten Ordner gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una conversación privada. Las imágenes se guardan descifradas, como archivos normales, en la carpeta que elijas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s'agit d'une conversation privée. Les images sont enregistrées déchiffrées, comme des fichiers ordinaires, dans le dossier choisi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una conversazione privata. Le immagini vengono salvate decrittografate, come normali file, nella cartella che scegli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはプライベートな会話です。画像は復号された通常のファイルとして、選択したフォルダに保存されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비공개 대화입니다. 사진은 복호화된 일반 파일로 선택한 폴더에 저장됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma conversa privada. As imagens são salvas descriptografadas, como arquivos comuns, na pasta que você escolher."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是私密对话。图片将以解密后的普通文件形式保存到你选择的文件夹。"
+          }
+        }
+      }
+    },
     "This is how your conversation will be formatted:": {
       "localizations": {
         "zh-Hans": {
@@ -51903,6 +56947,58 @@
         }
       }
     },
+    "This looks like a regular ComfyUI save. In ComfyUI, use Workflow › Export (API) and import that file instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das sieht nach einer normalen ComfyUI-Speicherung aus. Verwende in ComfyUI Workflow › Export (API) und importiere stattdessen diese Datei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parece un guardado normal de ComfyUI. En ComfyUI, usa Workflow › Export (API) e importa ese archivo en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela ressemble à un enregistrement ComfyUI classique. Dans ComfyUI, utilisez Workflow › Export (API) et importez plutôt ce fichier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembra un normale salvataggio di ComfyUI. In ComfyUI usa Workflow › Export (API) e importa invece quel file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは通常の ComfyUI の保存ファイルのようです。ComfyUI で Workflow › Export (API) を使い、そのファイルを読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일반 ComfyUI 저장 파일로 보입니다. ComfyUI에서 Workflow › Export (API)를 사용한 다음 그 파일을 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso parece um salvamento comum do ComfyUI. No ComfyUI, use Workflow › Export (API) e importe esse arquivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这看起来是普通的 ComfyUI 存档。请在 ComfyUI 中使用 Workflow › Export (API)，然后导入该文件。"
+          }
+        }
+      }
+    },
     "This looks like an image request. Use Ari's \"Generate Image\" shortcut action instead — it returns the image as a file.": {
       "localizations": {
         "zh-Hans": {
@@ -51951,6 +57047,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sembra una richiesta di immagine. Usa invece l'azione rapida \"Generate Image\" di Ari: restituisce l'immagine come file."
+          }
+        }
+      }
+    },
+    "This model makes video clips": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Modell erstellt Videoclips"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo crea clips de vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle crée des clips vidéo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello crea clip video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルはビデオクリップを作成します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 모델은 비디오 클립을 만듭니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo cria clipes de vídeo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此模型生成视频片段"
           }
         }
       }
@@ -53215,6 +58363,58 @@
         }
       }
     },
+    "Turn parts of the template on or off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teile der Vorlage ein- oder ausschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa o desactiva partes de la plantilla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer ou désactiver des parties du modèle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva o disattiva parti del modello"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テンプレートの各部分をオン／オフにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "템플릿의 일부를 켜거나 끄기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative ou desative partes do modelo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启或关闭模板的各个部分"
+          }
+        }
+      }
+    },
     "Turns run in Claude Code's own session store on this Mac (~/.claude), and Ari never sees your Claude credentials. Nothing is installed for you — if Claude Code is missing, install it yourself and check again.": {
       "localizations": {
         "zh-Hans": {
@@ -53315,6 +58515,162 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tipo"
+          }
+        }
+      }
+    },
+    "Unarchive": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivierung aufheben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desarchivar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désarchiver"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi dall'archivio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アーカイブを解除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보관 해제"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desarquivar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消归档"
+          }
+        }
+      }
+    },
+    "Unloads ComfyUI's models when a picture or clip is done, so the graphics card is free for other work. The next run loads them again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entlädt die Modelle von ComfyUI, sobald ein Bild oder Clip fertig ist, damit die Grafikkarte für andere Aufgaben frei ist. Beim nächsten Durchlauf werden sie wieder geladen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarga los modelos de ComfyUI cuando termina una imagen o un clip, para que la tarjeta gráfica quede libre para otras tareas. La siguiente ejecución los vuelve a cargar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décharge les modèles de ComfyUI une fois l'image ou le clip terminé, pour libérer la carte graphique. La prochaine exécution les recharge."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica i modelli di ComfyUI quando un'immagine o una clip è pronta, così la scheda grafica resta libera per altro. L'esecuzione successiva li ricarica."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像やクリップが完成したら ComfyUI のモデルをアンロードし、グラフィックカードを他の作業に使えるようにします。次回の実行時に再び読み込まれます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진이나 클립이 완료되면 ComfyUI의 모델을 언로드해 그래픽 카드를 다른 작업에 쓸 수 있게 합니다. 다음 실행 시 다시 불러옵니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarrega os modelos do ComfyUI quando uma imagem ou clipe termina, para que a placa de vídeo fique livre para outros trabalhos. A próxima execução os carrega de novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在图片或片段完成后卸载 ComfyUI 的模型，以便显卡用于其他工作。下次运行时会重新加载。"
+          }
+        }
+      }
+    },
+    "Unpin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lösen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de fijar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désépingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi fissaggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定を解除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정 해제"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desafixar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消置顶"
           }
         }
       }
@@ -53735,6 +59091,58 @@
         }
       }
     },
+    "Use / for nested folders, e.g. Pictures/Ari. Any folder that doesn't exist — including one you delete later — is created again automatically.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende / für verschachtelte Ordner, z. B. Pictures/Ari. Jeder Ordner, der nicht existiert — auch einer, den du später löschst —, wird automatisch neu erstellt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa / para carpetas anidadas, p. ej. Pictures/Ari. Cualquier carpeta que no exista, incluida una que borres después, se vuelve a crear automáticamente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez / pour les dossiers imbriqués, ex. Pictures/Ari. Tout dossier inexistant — y compris un dossier supprimé plus tard — est recréé automatiquement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa / per le cartelle annidate, es. Pictures/Ari. Qualsiasi cartella che non esiste, anche una che elimini in seguito, viene ricreata automaticamente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入れ子のフォルダには / を使います（例：Pictures/Ari）。存在しないフォルダは、後で削除したものも含め、自動的に作り直されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중첩 폴더에는 /를 사용하세요(예: Pictures/Ari). 존재하지 않는 폴더는 나중에 삭제한 폴더를 포함해 자동으로 다시 만들어집니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use / para pastas aninhadas, ex.: Pictures/Ari. Qualquer pasta que não exista — inclusive uma que você apague depois — é criada de novo automaticamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 / 表示嵌套文件夹，例如 Pictures/Ari。任何不存在的文件夹（包括你之后删除的文件夹）都会自动重新创建。"
+          }
+        }
+      }
+    },
     "Use Ari's AI models through the Shortcuts app and Siri voice commands, enabling powerful automation and hands-free access.": {
       "localizations": {
         "de": {
@@ -54043,6 +59451,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "用于 Siri 与快捷指令"
+          }
+        }
+      }
+    },
+    "Use LocalAI's chat models too": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch die Chat-Modelle von LocalAI verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar también los modelos de chat de LocalAI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser aussi les modèles de chat de LocalAI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa anche i modelli di chat di LocalAI"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI のチャットモデルも使う"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LocalAI의 채팅 모델도 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar também os modelos de chat do LocalAI"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同时使用 LocalAI 的聊天模型"
           }
         }
       }
@@ -55977,6 +61437,110 @@
         }
       }
     },
+    "What look do you want?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welchen Look möchtest du?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué look quieres?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel look souhaitez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Che look vuoi?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "どんなルックにしますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "어떤 룩을 원하세요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que visual você quer?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你想要什么风格？"
+          }
+        }
+      }
+    },
+    "What Luma calls the look. Leave empty to let the model name it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie Luma den Look nennt. Leer lassen, damit das Modell ihn benennt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cómo llama Luma al look. Déjalo vacío para que el modelo le ponga nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nom du look dans Luma. Laissez vide pour que le modèle le nomme."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il nome del look in Luma. Lascia vuoto perché sia il modello a sceglierlo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma でのルックの名前。空欄にするとモデルが名前を付けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma에서 이 룩을 부르는 이름. 비워 두면 모델이 이름을 정합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como o Luma chama o visual. Deixe vazio para o modelo dar o nome."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 中对该风格的命名。留空则由模型命名。"
+          }
+        }
+      }
+    },
     "What to do with the documents, e.g. \"Summarize the key obligations\"": {
       "localizations": {
         "zh-Hans": {
@@ -56025,6 +61589,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cosa fare con i documenti, ad es. «Riassumi gli obblighi principali»"
+          }
+        }
+      }
+    },
+    "What to steer away from…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was vermieden werden soll …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qué evitar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce qu'il faut éviter…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cosa evitare…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避けたい要素…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "피하고 싶은 요소…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que evitar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要避免的内容…"
           }
         }
       }
@@ -56601,6 +62217,110 @@
         }
       }
     },
+    "Workflow %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flujo de trabajo %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフロー %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fluxo de trabalho %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作流 %lld"
+          }
+        }
+      }
+    },
+    "Workflows": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflows"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flujos de trabajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflows"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフロー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fluxos de trabalho"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作流"
+          }
+        }
+      }
+    },
     "Working Directory": {
       "localizations": {
         "zh-Hans": {
@@ -56805,6 +62525,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aree di lavoro"
+          }
+        }
+      }
+    },
+    "Write a Luma Recipe": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma-Rezept schreiben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribir una receta de Luma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écrire une recette Luma"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrivi una ricetta Luma"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma レシピを作成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luma 레시피 작성"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrever uma receita do Luma"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编写 Luma 配方"
           }
         }
       }
@@ -59151,6 +64923,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "· iter. %lld"
+          }
+        }
+      }
+    },
+    "×%lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "×%lld"
           }
         }
       }

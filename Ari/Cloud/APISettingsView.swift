@@ -49,7 +49,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .cloudProviders: return String(localized: "Apple Intelligence, OpenAI, Anthropic, Gemini, Grok, AWS Bedrock")
-        case .selfHosted:     return String(localized: "Ollama, Draw Things, custom endpoints, local inference API")
+        case .selfHosted:     return String(localized: "Ollama, Draw Things, ComfyUI, LocalAI, custom endpoints, local inference API")
         case .localModels:    return String(localized: "Download and manage on-device models")
         case .media:          return String(localized: "Spoken replies, on-device pictures, enhancement models, generated-image mark")
         case .privacy:        return String(localized: "Fortress Mode, encryption passphrase, image indexing")
@@ -321,6 +321,8 @@ struct APISettingsViewiOS: View {
             ollamaSection
             customEndpointSection
             drawThingsSection
+            comfyUISection
+            localAISection
             localInferenceAPISection
         case .localModels:
             EmptyView()
@@ -972,6 +974,30 @@ struct APISettingsViewiOS: View {
     }
 
     @ViewBuilder
+    private var comfyUISection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "point.3.filled.connected.trianglepath.dotted").foregroundColor(.orange)
+                Text("ComfyUI (Self-Hosted)").font(.headline)
+            }
+        ) {
+            ComfyUISettingsView().padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var localAISection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "cpu").foregroundColor(.teal)
+                Text("LocalAI (Self-Hosted)").font(.headline)
+            }
+        ) {
+            LocalAISettingsView().padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
     private var fortressModeSection: some View {
         // MARK: - Fortress Mode
         Section(header:
@@ -983,7 +1009,7 @@ struct APISettingsViewiOS: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
+                Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and custom endpoints, ComfyUI or LocalAI on your own network are allowed.")
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -1022,7 +1048,7 @@ struct APISettingsViewiOS: View {
                     }
                     .disabled(fortressMode.isAdminLocked)
 
-                    Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
+                    Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock, and self-hosted servers on your network")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }
@@ -1804,6 +1830,8 @@ struct APISettingsViewMacOS: View {
             ollamaSection
             customEndpointSection
             drawThingsSection
+            comfyUISection
+            localAISection
             localInferenceAPISection
         case .localModels:
             EmptyView()
@@ -2591,7 +2619,7 @@ struct APISettingsViewMacOS: View {
                 Spacer()
             }
 
-            Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
+            Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and custom endpoints, ComfyUI or LocalAI on your own network are allowed.")
                 .font(.caption)
                 .foregroundColor(.secondary)
 
@@ -2630,7 +2658,7 @@ struct APISettingsViewMacOS: View {
                 }
                 .disabled(fortressMode.isAdminLocked)
 
-                Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
+                Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock, and self-hosted servers on your network")
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }

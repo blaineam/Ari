@@ -20,6 +20,12 @@ enum ModelProvider: String, CaseIterable, Codable {
     /// See CustomOpenAIEndpoint.swift.
     case openAICompatible = "OpenAI-Compatible"
     case drawThings = "Draw Things"
+    /// Pictures and clips from a ComfyUI server — a checkpoint or an exported
+    /// workflow. See ComfyUIClient.swift.
+    case comfyUI = "ComfyUI"
+    /// Pictures and clips from a LocalAI server. Its chat models ride the
+    /// OpenAI-Compatible provider. See LocalAIClient.swift.
+    case localAI = "LocalAI"
     case bedrock = "AWS Bedrock"
 
     /// Whether this provider is considered "private" (data never leaves user-controlled infrastructure).
@@ -36,6 +42,12 @@ enum ModelProvider: String, CaseIterable, Codable {
             // qualifies; https://api.some-vendor.com/v1 is a third party
             // wearing the same API and must stay blocked under Fortress Mode.
             return CustomEndpointSettings.isPrivateEndpoint
+        case .comfyUI:
+            // Same rule as a custom endpoint: private only while the server
+            // is on the user's own network.
+            return ComfyUISettings.isPrivateEndpoint
+        case .localAI:
+            return LocalAISettings.isPrivateEndpoint
         case .openai, .anthropic, .grok, .gemini:
             return false
         case .claudeAgent:
@@ -2893,6 +2905,22 @@ extension CloudModelClient {
             )
         }
         
+        // ComfyUI and LocalAI run on the user's own hardware and need no key.
+        if provider == .comfyUI {
+            return await generateComfyUIMedia(
+                prompt: prompt,
+                inputImage: inputImageDataArray.first,
+                negativePrompt: negativePrompt
+            )
+        }
+        if provider == .localAI {
+            return await generateLocalAIMedia(
+                prompt: prompt,
+                inputImage: inputImageDataArray.first,
+                negativePrompt: negativePrompt
+            )
+        }
+
         // Determine URL and model based on provider
         let urlString: String
         let model: String

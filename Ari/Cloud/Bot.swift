@@ -173,7 +173,7 @@ class Bot: LLM {
         switch provider {
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             return true
-        case .local, .ollama, .openAICompatible, .drawThings, .claudeAgent:
+        case .local, .ollama, .openAICompatible, .drawThings, .comfyUI, .localAI, .claudeAgent:
             // Resource-limited providers: only allow one at a time.
             // A custom OpenAI-compatible endpoint is usually one machine with
             // one model resident (LM Studio, llama.cpp), so it queues too.
@@ -195,7 +195,7 @@ class Bot: LLM {
 
         // Only track resource-limited providers
         switch provider {
-        case .local, .ollama, .openAICompatible, .drawThings, .claudeAgent:
+        case .local, .ollama, .openAICompatible, .drawThings, .comfyUI, .localAI, .claudeAgent:
             busyProviders[provider] = conversationID
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             break // Cloud + system-managed providers don't need tracking
@@ -539,7 +539,7 @@ class Bot: LLM {
             case .openAICompatible: self.instanceSelectedCustomEndpointModel = model
             case .bedrock: self.instanceSelectedBedrockModel = model
             case .claudeAgent: self.instanceSelectedClaudeAgentModel = model
-            case .local, .appleIntelligence, .drawThings: break
+            case .local, .appleIntelligence, .drawThings, .comfyUI, .localAI: break
             }
         }
 
@@ -794,9 +794,11 @@ class Bot: LLM {
                     working = false
                     return
 
-                case .drawThings:
-                    // Draw Things is for image generation, not text
-                    await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
+                case .drawThings, .comfyUI, .localAI:
+                    // Image and video servers, not text
+                    await selectedModelClient.setOutput(to: selectedCloudProvider == .drawThings
+                        ? "Draw Things is only for image generation. Please select a text model."
+                        : "\(selectedCloudProvider.rawValue) is only for image and video generation. Please select a text model.")
                     working = false
                     return
                 }
@@ -1109,9 +1111,11 @@ class Bot: LLM {
                     working = false
                     return
 
-                case .drawThings:
-                    // Draw Things is for image generation, not text
-                    await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
+                case .drawThings, .comfyUI, .localAI:
+                    // Image and video servers, not text
+                    await selectedModelClient.setOutput(to: selectedCloudProvider == .drawThings
+                        ? "Draw Things is only for image generation. Please select a text model."
+                        : "\(selectedCloudProvider.rawValue) is only for image and video generation. Please select a text model.")
                     working = false
                     return
                 }
@@ -1425,9 +1429,11 @@ class Bot: LLM {
                     working = false
                     return
 
-                case .drawThings:
-                    // Draw Things is for image generation, not text
-                    await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
+                case .drawThings, .comfyUI, .localAI:
+                    // Image and video servers, not text
+                    await selectedModelClient.setOutput(to: selectedCloudProvider == .drawThings
+                        ? "Draw Things is only for image generation. Please select a text model."
+                        : "\(selectedCloudProvider.rawValue) is only for image and video generation. Please select a text model.")
                     working = false
                     return
                 }
@@ -1644,6 +1650,10 @@ class Bot: LLM {
             message += " with \(CustomEndpointSettings.displayLabel)"
         case .drawThings:
             message += " with Draw Things"
+        case .comfyUI:
+            message += " with ComfyUI"
+        case .localAI:
+            message += " with LocalAI"
         case .bedrock:
             message += " with AWS Bedrock"
         case .appleIntelligence:

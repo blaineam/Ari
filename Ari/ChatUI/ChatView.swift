@@ -195,6 +195,10 @@ enum NegativePromptPolicy {
         switch provider {
         case .drawThings:
             return drawThingsModelUsesNegativePrompt
+        case .comfyUI, .localAI:
+            // Both pass a negative prompt through (into the workflow's
+            // negative text node, or LocalAI's negative_prompt field).
+            return true
         case .local, .appleIntelligence, .openai, .grok, .gemini, .anthropic,
              .claudeAgent, .ollama, .openAICompatible, .bedrock:
             return false
@@ -1163,6 +1167,10 @@ struct ChatView: View {
     @State private var availableDrawThingsModels: [DrawThingsModel] = []
     @State private var availableBedrockModels: [BedrockModelInfo] = BedrockModelInfo.availableModels
     @AppStorage("SelectedDrawThingsModel") private var selectedDrawThingsModel = ""
+    @AppStorage(ComfyUISettings.selectedModelKey) private var selectedComfyUIModel = ""
+    @AppStorage(ComfyUISettings.serverURLKey) private var comfyUIServerURL = ""
+    @AppStorage(LocalAISettings.selectedModelKey) private var selectedLocalAIModel = ""
+    @AppStorage(LocalAISettings.serverURLKey) private var localAIServerURL = ""
     // Live Draw Things progress lives in DrawThingsProgressStore, not here:
     // reading it from this view's body re-rendered the whole chat on every
     // sampling step and dismissed any open menu.
@@ -2434,7 +2442,7 @@ struct ChatView: View {
                         guard let conv = chatModel.current else { return false }
                         let p = conv.selectedProvider
                         let m = conv.selectedModel
-                        if p == .drawThings { return true }
+                        if p == .drawThings || p == .comfyUI || p == .localAI { return true }
                         if p == .grok && m.hasPrefix("grok-imagine-") { return true }
                         if p == .openai && m.hasPrefix("gpt-image-") { return true }
                         if p == .gemini && ModelSelectionHelper.isGeminiMediaModel(m) { return true }
@@ -4034,6 +4042,62 @@ struct ChatView: View {
                     HStack {
                         Label("Draw Things (Images)", systemImage: "paintbrush")
                         if !isPictureConversation && useSelectedModel && selectedCloudProvider == .drawThings {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+
+            // ComfyUI — checkpoints and imported workflows
+            if !comfyUIServerURL.isEmpty && !ComfyUISettings.allSelections.isEmpty {
+                Menu {
+                    ForEach(ComfyUISettings.allSelections, id: \.self) { selection in
+                        Button(action: {
+                            switchToModel(provider: .comfyUI, model: selection)
+                        }) {
+                            HStack {
+                                Text(ComfyUISettings.selectionLooksLikeVideo(selection)
+                                     ? "\(ComfyUISettings.displayName(for: selection)) (video)"
+                                     : ComfyUISettings.displayName(for: selection))
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .comfyUI && selectedComfyUIModel == selection {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("ComfyUI (Images & Video)", systemImage: "point.3.filled.connected.trianglepath.dotted")
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .comfyUI {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+
+            // LocalAI — picture and video models
+            if !localAIServerURL.isEmpty && !LocalAISettings.cachedModels.isEmpty {
+                Menu {
+                    ForEach(LocalAISettings.cachedModels, id: \.self) { model in
+                        Button(action: {
+                            switchToModel(provider: .localAI, model: model)
+                        }) {
+                            HStack {
+                                Text(LocalAISettings.isVideoModel(model) ? "\(model) (video)" : model)
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .localAI && selectedLocalAIModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("LocalAI (Images & Video)", systemImage: "cpu")
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .localAI {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -8690,6 +8754,7 @@ struct ChatView: View {
             openAI: selectedOpenAIModel, grok: selectedGrokModel, anthropic: selectedAnthropicModel,
             claudeAgent: selectedClaudeAgentModel, gemini: selectedGeminiModel, ollama: selectedOllamaModel,
             customEndpoint: selectedCustomEndpointModel, drawThings: selectedDrawThingsModel,
+            comfyUI: selectedComfyUIModel, localAI: selectedLocalAIModel,
             bedrock: selectedBedrockModel, local: selectedLocalModel
         )
     }
@@ -10567,7 +10632,9 @@ struct ChatView: View {
         if var currentConv = chatModel.current {
             let provider = currentConv.selectedProvider
 
-            if provider == .drawThings {
+            if provider == .comfyUI || provider == .localAI {
+                // Already on a self-hosted media server — keep it.
+            } else if provider == .drawThings {
                 // Already on Draw Things — it IS the image generator. Falling
                 // through to the default below switched the conversation to
                 // Gemini, silently moving image generation off the user's local
@@ -11758,6 +11825,10 @@ struct ChatView: View {
             selectedCustomEndpointModel = model
         case .drawThings:
             selectedDrawThingsModel = model
+        case .comfyUI:
+            selectedComfyUIModel = model
+        case .localAI:
+            selectedLocalAIModel = model
         case .bedrock:
             selectedBedrockModel = model
         case .appleIntelligence:
@@ -13230,6 +13301,8 @@ struct ChatView: View {
             if provider == .local || provider == .appleIntelligence, selectedImages.isEmpty,
                let onDevice = LocalDiffusion.shared.pictureModel(for: currentConv) {
                 pendingImageGenerationTargetModel = String(localized: "\(onDevice.displayName) on this device")
+            } else if provider == .comfyUI || provider == .localAI {
+                pendingImageGenerationTargetModel = provider.rawValue
             } else if provider == .local || provider == .ollama || provider == .openAICompatible || provider == .drawThings {
                 pendingImageGenerationTargetModel = "Draw Things"
             } else if provider == .grok {
@@ -13319,7 +13392,8 @@ struct ChatView: View {
         // A custom OpenAI-compatible endpoint counts as self-hosted only while
         // it points at the user's own network — the same test Fortress Mode uses.
         let selfHostedEndpoint = selectedCloudProvider == .openAICompatible && CustomEndpointSettings.isPrivateEndpoint
-        if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings && !selfHostedEndpoint {
+        let selfHostedMedia = (selectedCloudProvider == .comfyUI || selectedCloudProvider == .localAI) && selectedCloudProvider.isPrivateProvider
+        if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings && !selfHostedEndpoint && !selfHostedMedia {
             // Only show warning if we haven't shown it since using a non-cloud model
             if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
                 pendingUserMessage = inputText
@@ -13793,7 +13867,7 @@ struct ChatView: View {
             // those have third-party terms of use to violate)
             // CRITICAL: Use conversation-specific settings
             let selfHostedConversationEndpoint = conversationProvider == .openAICompatible && CustomEndpointSettings.isPrivateEndpoint
-            if !picturesOnly && conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint {
+            if !picturesOnly && conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint && !((conversationProvider == .comfyUI || conversationProvider == .localAI) && conversationProvider.isPrivateProvider) {
                 if containsInappropriateContent(messageToProcess) {
                     await MainActor.run {
                         let warningMessage = Message(content: String(localized: "⚠️ Your request appears to contain content that may violate API terms of use."), isCurrentUser: false)
@@ -13981,7 +14055,7 @@ struct ChatView: View {
             skipKeywordImageDetection = false  // Reset flag
             // Image detection: use pending flag (set by confirmation dialog) or keyword detection
             // Draw Things during background execution (remote dispatch) still forces image generation
-            let isDrawThingsBackground = conversationProvider == .drawThings && isBackgroundExecution
+            let isDrawThingsBackground = (conversationProvider == .drawThings || conversationProvider == .comfyUI || conversationProvider == .localAI) && isBackgroundExecution
             let isImageReq = picturesOnly || forceImageGeneration || isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
             let isVideoReq = !picturesOnly && ((!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation))
 
@@ -14190,7 +14264,9 @@ struct ChatView: View {
                 drawThingsModel: selectedDrawThingsModel,
                 grokKey: { GrokCredentialResolver.bearerTokenSync() }, grokModel: selectedGrokModel,
                 openAIKey: { KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) },
-                openAIModel: selectedOpenAIModel
+                openAIModel: selectedOpenAIModel,
+                comfyUIServerURL: comfyUIServerURL, comfyUIModel: selectedComfyUIModel,
+                localAIServerURL: localAIServerURL, localAIModel: selectedLocalAIModel
             ) {
                 imageProvider = fallback.provider
                 imageModel = fallback.model
@@ -14250,7 +14326,7 @@ struct ChatView: View {
 
         // Draw Things streams its progress, so replace the static status line
         // with the live step count, ETA and preview as they arrive.
-        if imageProvider == .drawThings {
+        if imageProvider == .drawThings || imageProvider == .comfyUI || imageProvider == .localAI {
             let progressConversationID = targetConversation.id
             bot.selectedModelClient.drawThingsProgressHandler = { progress in
                 Task { @MainActor in
@@ -15506,6 +15582,8 @@ struct ChatView: View {
             case .ollama: selectedOllamaModel
             case .openAICompatible: selectedCustomEndpointModel
             case .drawThings: selectedDrawThingsModel
+            case .comfyUI: selectedComfyUIModel
+            case .localAI: selectedLocalAIModel
             case .bedrock: selectedBedrockModel
             case .appleIntelligence: "Apple Intelligence"
             case .local: selectedLocalModel
@@ -15582,6 +15660,10 @@ struct ChatView: View {
             return String(localized: "Local: \(getLocalModelDisplayName(model))")
         case .drawThings:
             return "Draw Things: \(model)"
+        case .comfyUI:
+            return "ComfyUI: \(ComfyUISettings.displayName(for: model))"
+        case .localAI:
+            return "LocalAI: \(model)"
         case .bedrock:
             return "Bedrock: \(model)"
         }
@@ -15634,6 +15716,10 @@ struct ChatView: View {
             return "desktopcomputer"
         case .drawThings:
             return "paintbrush.fill"
+        case .comfyUI:
+            return "point.3.filled.connected.trianglepath.dotted"
+        case .localAI:
+            return "cpu"
         case .bedrock:
             return "cloud.fill"
         }
@@ -15684,6 +15770,10 @@ struct ChatView: View {
             return .gray
         case .drawThings:
             return .pink
+        case .comfyUI:
+            return .orange
+        case .localAI:
+            return .teal
         case .bedrock:
             return .orange
         }
@@ -17621,6 +17711,10 @@ enum ChatSendPolicy {
             // read-the-picture-and-describe-it sense, but the attachment is
             // used, so warning the user that images are unsupported is wrong.
             return true
+        case .comfyUI, .localAI:
+            // Same: an attached picture becomes the image-to-image source or
+            // a clip's first frame.
+            return true
         case .bedrock:
             return false
         case .appleIntelligence:
@@ -17694,7 +17788,7 @@ enum ChatSendPolicy {
         }
 
         // Check if an image-only model is selected FOR THIS CONVERSATION
-        if conversationProvider == .drawThings {
+        if conversationProvider == .drawThings || conversationProvider == .comfyUI || conversationProvider == .localAI {
             return .modelBased
         } else if conversationProvider == .openai {
             if conversationModel.hasPrefix("gpt-image-") {
@@ -17921,6 +18015,12 @@ enum ImageGenerationRouting {
             return ImageGenerationRoute(
                 provider: .drawThings, model: drawThingsModel.isEmpty ? "draw-things" : drawThingsModel,
                 apiKey: "local", isExplicit: true)
+        case .comfyUI:
+            return ImageGenerationRoute(
+                provider: .comfyUI, model: model.isEmpty ? "comfyui" : model, apiKey: "local", isExplicit: true)
+        case .localAI:
+            return ImageGenerationRoute(
+                provider: .localAI, model: model.isEmpty ? "localai" : model, apiKey: "local", isExplicit: true)
         case .grok:
             guard let key = grokKey(), !key.isEmpty else { return nil }
             return ImageGenerationRoute(provider: .grok, model: model, apiKey: key, isExplicit: true)
@@ -17939,12 +18039,22 @@ enum ImageGenerationRouting {
     static func fallbackRoute(
         drawThingsServerURL: String, drawThingsModel: String,
         grokKey: () -> String?, grokModel: String,
-        openAIKey: () -> String?, openAIModel: String
+        openAIKey: () -> String?, openAIModel: String,
+        comfyUIServerURL: String = "", comfyUIModel: String = "",
+        localAIServerURL: String = "", localAIModel: String = ""
     ) -> ImageGenerationRoute? {
         if !drawThingsServerURL.isEmpty {
             return ImageGenerationRoute(
                 provider: .drawThings, model: drawThingsModel.isEmpty ? "draw-things" : drawThingsModel,
                 apiKey: "local", isExplicit: false)
+        }
+        if !comfyUIServerURL.isEmpty {
+            return ImageGenerationRoute(
+                provider: .comfyUI, model: comfyUIModel.isEmpty ? "comfyui" : comfyUIModel,
+                apiKey: "local", isExplicit: false)
+        }
+        if !localAIServerURL.isEmpty, !localAIModel.isEmpty {
+            return ImageGenerationRoute(provider: .localAI, model: localAIModel, apiKey: "local", isExplicit: false)
         }
         if let key = grokKey(), !key.isEmpty {
             return ImageGenerationRoute(provider: .grok, model: grokModel, apiKey: key, isExplicit: false)
@@ -17969,6 +18079,8 @@ struct ChatModelSelections: Equatable {
     var ollama = ""
     var customEndpoint = ""
     var drawThings = ""
+    var comfyUI = ""
+    var localAI = ""
     var bedrock = ""
     var local = ""
 
@@ -17983,6 +18095,8 @@ struct ChatModelSelections: Equatable {
         case .ollama: return ollama
         case .openAICompatible: return customEndpoint
         case .drawThings: return drawThings
+        case .comfyUI: return comfyUI.isEmpty ? "comfyui" : comfyUI
+        case .localAI: return localAI
         case .bedrock: return bedrock
         case .appleIntelligence: return "Apple Intelligence"
         case .local: return local
@@ -18130,6 +18244,10 @@ enum ChatPresentation {
             return "\(CustomEndpointSettings.displayLabel) \(model)"
         case .drawThings:
             return "Draw Things \(model)"
+        case .comfyUI:
+            return "ComfyUI \(ComfyUISettings.displayName(for: model))"
+        case .localAI:
+            return "LocalAI \(model)"
         case .bedrock:
             return "Bedrock \(model)"
         case .appleIntelligence:
@@ -20053,6 +20171,10 @@ extension ChatView {
         case .drawThings:
             // Draw Things doesn't have model selection in the same way
             break
+        case .comfyUI:
+            selectedComfyUIModel = pendingCloudModel
+        case .localAI:
+            selectedLocalAIModel = pendingCloudModel
         case .bedrock:
             break
         }

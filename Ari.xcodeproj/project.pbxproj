@@ -283,6 +283,12 @@
 		0DFFAA1A2FD006BE00286A0D /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0DFFAA1B2FD006BE00286A0D /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
 		0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
+		C0FF0E0300000000000000B1 /* SelfHostedMediaSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */; };
+		C0FF0E0300000000000000B2 /* SelfHostedMediaSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */; };
+		C0FF0E0200000000000000B1 /* LocalAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0200000000000000A1 /* LocalAIClient.swift */; };
+		C0FF0E0200000000000000B2 /* LocalAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0200000000000000A1 /* LocalAIClient.swift */; };
+		C0FF0E0100000000000000B1 /* ComfyUIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0100000000000000A1 /* ComfyUIClient.swift */; };
+		C0FF0E0100000000000000B2 /* ComfyUIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0100000000000000A1 /* ComfyUIClient.swift */; };
 		0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
 		0DFFAA1E2FD006BE00286A0D /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DFFAA1F2FD006BE00286A0D /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */; };
@@ -743,6 +749,9 @@
 		A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudRetry.swift; sourceTree = "<group>"; };
 		AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AWSSignatureV4.swift; sourceTree = "<group>"; };
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
+		C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfHostedMediaSettingsView.swift; sourceTree = "<group>"; };
+		C0FF0E0200000000000000A1 /* LocalAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIClient.swift; sourceTree = "<group>"; };
+		C0FF0E0100000000000000A1 /* ComfyUIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComfyUIClient.swift; sourceTree = "<group>"; };
 		AA00000100000002SELFHST1 /* SelfHostLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfHostLoopback.swift; sourceTree = "<group>"; };
 		AA00000100000006GROKAUTH1 /* GrokAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokAuthService.swift; sourceTree = "<group>"; };
 		AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIEndpoint.swift; sourceTree = "<group>"; };
@@ -1108,6 +1117,9 @@
 				0D94C8602E5E25E30029A9C6 /* Bot.swift */,
 				AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */,
 				AA00000100000002FORTRES1 /* FortressMode.swift */,
+				C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */,
+				C0FF0E0200000000000000A1 /* LocalAIClient.swift */,
+				C0FF0E0100000000000000A1 /* ComfyUIClient.swift */,
 				AA00000100000002SELFHST1 /* SelfHostLoopback.swift */,
 				AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */,
 				AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */,
@@ -1761,6 +1773,9 @@
 				0DAA10022F0000000000AA02 /* LocalRunScheduler.swift in Sources */,
 				AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */,
 				AA00000100000005FORTRES2 /* FortressMode.swift in Sources */,
+				C0FF0E0300000000000000B1 /* SelfHostedMediaSettingsView.swift in Sources */,
+				C0FF0E0200000000000000B1 /* LocalAIClient.swift in Sources */,
+				C0FF0E0100000000000000B1 /* ComfyUIClient.swift in Sources */,
 				AA00000100000005SELFHST2 /* SelfHostLoopback.swift in Sources */,
 				AA0000010000001CMEDIAC2 /* MediaItemsCache.swift in Sources */,
 				AA00000100000019STREAM2 /* StreamingMessageCell.swift in Sources */,
@@ -1963,6 +1978,9 @@
 				BA00000100000013VISCTX2 /* VisionImageContext.swift in Sources */,
 				BA00000100000013LOCALEN2 /* LocalEngineBackend.swift in Sources */,
 				0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */,
+				C0FF0E0300000000000000B2 /* SelfHostedMediaSettingsView.swift in Sources */,
+				C0FF0E0200000000000000B2 /* LocalAIClient.swift in Sources */,
+				C0FF0E0100000000000000B2 /* ComfyUIClient.swift in Sources */,
 				AA00000100000005SELFHST3 /* SelfHostLoopback.swift in Sources */,
 				AA0000010000001DMEDIAC3 /* MediaItemsCache.swift in Sources */,
 				AA0000010000001ASTREAM3 /* StreamingMessageCell.swift in Sources */,

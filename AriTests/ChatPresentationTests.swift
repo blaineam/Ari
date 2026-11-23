@@ -145,13 +145,15 @@ extension ChatPresentationTests {
 
     private var selections: ChatModelSelections {
         ChatModelSelections(openAI: "o", grok: "g", anthropic: "a", claudeAgent: "ca", gemini: "ge", ollama: "ol",
-                            customEndpoint: "ce", drawThings: "dt-checkpoint", bedrock: "b", local: "lo")
+                            customEndpoint: "ce", drawThings: "dt-checkpoint", comfyUI: "ckpt:c",
+                            localAI: "la", bedrock: "b", local: "lo")
     }
 
     func testEachProviderGetsItsOwnSelectedModel() {
         let expected: [ModelProvider: String] = [
             .openai: "o", .grok: "g", .anthropic: "a", .claudeAgent: "ca", .gemini: "ge", .ollama: "ol",
-            .openAICompatible: "ce", .drawThings: "dt-checkpoint", .bedrock: "b", .local: "lo",
+            .openAICompatible: "ce", .drawThings: "dt-checkpoint", .comfyUI: "ckpt:c", .localAI: "la",
+            .bedrock: "b", .local: "lo",
             .appleIntelligence: "Apple Intelligence",
         ]
         XCTAssertEqual(Set(expected.keys), Set(ModelProvider.allCases), "a provider was added without a case here")

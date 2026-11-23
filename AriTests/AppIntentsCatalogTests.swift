@@ -29,6 +29,10 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
     var configuredCustomEndpointModel = ""
     var drawThingsServerConfigured = false
     var selectedDrawThingsModel = "draw-things"
+    var comfyUIConfigured = false
+    var selectedComfyUIModel = ""
+    var localAIConfigured = false
+    var selectedLocalAIModel = ""
     var useSelectedModel = false
     var selectedProvider: ModelProvider = .local
     var selectedModels: [ModelProvider: String] = [:]
@@ -48,6 +52,8 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
         case .openAICompatible: return configuredCustomEndpointModel
         case .bedrock: return "anthropic.claude-sonnet-5-5"
         case .drawThings: return selectedDrawThingsModel
+        case .comfyUI: return selectedComfyUIModel
+        case .localAI: return selectedLocalAIModel
         case .claudeAgent: return "sonnet"
         }
     }

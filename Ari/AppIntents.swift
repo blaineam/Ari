@@ -188,6 +188,8 @@ enum ModelDisplayName {
         case .bedrock: return BedrockModelInfo.displayName(for: modelID)
         case .appleIntelligence: return "Apple Intelligence"
         case .drawThings: return "Draw Things (\(modelID))"
+        case .comfyUI: return "ComfyUI (\(ComfyUISettings.displayName(for: modelID)))"
+        case .localAI: return "LocalAI (\(modelID))"
         case .claudeAgent: return "Claude Agent (\(modelID))"
         case .local, .ollama: return modelID
         case .openAICompatible:
@@ -219,10 +221,23 @@ protocol ModelCatalogDataSource {
     var configuredCustomEndpointModel: String { get }
     var drawThingsServerConfigured: Bool { get }
     var selectedDrawThingsModel: String { get }
+    /// ComfyUI / LocalAI media servers. Default implementations below read
+    /// their settings, so test doubles only override them when they care.
+    var comfyUIConfigured: Bool { get }
+    var selectedComfyUIModel: String { get }
+    var localAIConfigured: Bool { get }
+    var selectedLocalAIModel: String { get }
     /// Current in-app selection (used for the default model).
     var useSelectedModel: Bool { get }
     var selectedProvider: ModelProvider { get }
     func selectedModelID(for provider: ModelProvider) -> String
+}
+
+extension ModelCatalogDataSource {
+    var comfyUIConfigured: Bool { ComfyUISettings.isConfigured }
+    var selectedComfyUIModel: String { ComfyUISettings.selectedModel }
+    var localAIConfigured: Bool { LocalAISettings.isConfigured && !LocalAISettings.selectedModel.isEmpty }
+    var selectedLocalAIModel: String { LocalAISettings.selectedModel }
 }
 
 /// Production data source backed by the app's real state.
@@ -312,6 +327,10 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
             return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-5-5"
         case .drawThings:
             return selectedDrawThingsModel
+        case .comfyUI:
+            return selectedComfyUIModel
+        case .localAI:
+            return selectedLocalAIModel
         case .claudeAgent:
             return defaults.string(forKey: "SelectedClaudeAgentModel") ?? "sonnet"
         }
@@ -346,7 +365,7 @@ enum ModelCatalog {
         case .openai: return modelID.hasPrefix("gpt-image-")
         case .grok: return modelID.hasPrefix("grok-imagine-image")
         case .gemini: return ModelSelectionHelper.isGeminiImageModel(modelID)
-        case .drawThings: return true
+        case .drawThings, .comfyUI, .localAI: return true
         default: return false
         }
     }
@@ -355,6 +374,8 @@ enum ModelCatalog {
     /// images). Draw Things only generates in Ari — everything else that
     /// generates can also edit.
     static func supportsImageEditing(provider: ModelProvider, modelID: String) -> Bool {
+        // ComfyUI and LocalAI take a picture in (image-to-image, or the first
+        // frame of a clip); Draw Things' edit path isn't wired for intents.
         isImageGenerationModel(provider: provider, modelID: modelID) && provider != .drawThings
     }
 
@@ -385,7 +406,7 @@ enum ModelCatalog {
         }
         let fallbackOrder: [ModelProvider] = editing
             ? [.grok, .openai, .gemini]
-            : [.drawThings, .grok, .openai, .gemini]
+            : [.drawThings, .comfyUI, .localAI, .grok, .openai, .gemini]
         for provider in fallbackOrder {
             if let match = available.first(where: { $0.provider == provider }) {
                 return match
@@ -451,6 +472,12 @@ enum ModelCatalog {
         }
         if allowed(.drawThings), source.drawThingsServerConfigured {
             append(.drawThings, source.selectedDrawThingsModel)
+        }
+        if allowed(.comfyUI), source.comfyUIConfigured {
+            append(.comfyUI, source.selectedComfyUIModel.isEmpty ? "comfyui" : source.selectedComfyUIModel)
+        }
+        if allowed(.localAI), source.localAIConfigured {
+            append(.localAI, source.selectedLocalAIModel)
         }
 
         return result
@@ -868,9 +895,11 @@ enum IntentModelRouter {
                 bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
             )
 
-        case .drawThings:
+        case .drawThings, .comfyUI, .localAI:
             throw AriIntentError.message(
-                "Draw Things only generates images. Use the Generate Image intent instead."
+                model.provider == .drawThings
+                    ? "Draw Things only generates images. Use the Generate Image intent instead."
+                    : "\(model.provider.rawValue) only generates images and video. Use the Generate Image intent instead."
             )
         }
     }
@@ -1412,7 +1441,7 @@ struct AskAri: AppIntent {
                 return make(.local, name)
             case .bedrock:
                 return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-5-5")
-            case .gemini, .drawThings, .claudeAgent:
+            case .gemini, .drawThings, .claudeAgent, .comfyUI, .localAI:
                 return nil // never reachable from AIProviderEnum
             }
         }
@@ -1676,6 +1705,16 @@ enum IntentImagePipeline {
                     throw AriIntentError.message("Draw Things isn't configured. Set the server URL in Ari's settings.")
                 }
                 return ImageProviderResolution(provider: .drawThings, apiKey: "local", displayName: entity.displayName)
+            case .comfyUI:
+                guard ComfyUISettings.isConfigured else {
+                    throw AriIntentError.message("ComfyUI isn't configured. Set the server URL in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .comfyUI, apiKey: "local", displayName: entity.displayName)
+            case .localAI:
+                guard LocalAISettings.isConfigured else {
+                    throw AriIntentError.message("LocalAI isn't configured. Set the server URL in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .localAI, apiKey: "local", displayName: entity.displayName)
             default:
                 throw AriIntentError.message(
                     "\(entity.displayName) can't \(editing ? "edit" : "generate") images. Pick a GPT Image, Grok Imagine, Gemini image, or Draw Things model."
@@ -1688,6 +1727,12 @@ enum IntentImagePipeline {
         // Fortress Mode blocks or that can't edit.
         if !editing, fortress.isProviderAllowed(.drawThings), drawThingsConfigured {
             return ImageProviderResolution(provider: .drawThings, apiKey: "local", displayName: "Draw Things")
+        }
+        if !editing, fortress.isProviderAllowed(.comfyUI), ComfyUISettings.isConfigured {
+            return ImageProviderResolution(provider: .comfyUI, apiKey: "local", displayName: "ComfyUI")
+        }
+        if !editing, fortress.isProviderAllowed(.localAI), LocalAISettings.isConfigured, !LocalAISettings.selectedModel.isEmpty {
+            return ImageProviderResolution(provider: .localAI, apiKey: "local", displayName: "LocalAI")
         }
         if fortress.isProviderAllowed(.grok), let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty {
             return ImageProviderResolution(provider: .grok, apiKey: apiKey, displayName: "Grok Imagine")
