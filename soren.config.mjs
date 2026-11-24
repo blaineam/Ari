@@ -63,6 +63,11 @@ function simDestination() {
 }
 
 const IOS_SIM = process.env.ARI_SOREN_SIM || simDestination();
+// ARI_SOREN_SKIP leaves named tests out of ONE run (comma-separated
+// "AriTests/Class/testName"), for a known pre-existing hang that would
+// otherwise stall the unit suite. Never set it permanently: fix the test.
+const SKIP_ONCE = (process.env.ARI_SOREN_SKIP || '').split(',').map((s) => s.trim()).filter(Boolean)
+  .map((t) => `-skip-testing:${t}`);
 
 // Xcode 16+ refuses to build an SPM macro or build-tool plugin it has not been told
 // to trust, and no suite has anyone at a keyboard to click Trust: MLX brings
@@ -105,6 +110,7 @@ export default {
         ...TRUST_PLUGINS,
         '-only-testing:AriTests',
         '-skip-testing:AriTests/CustomOpenAIEndpointLiveTests',
+        ...SKIP_ONCE,
         '-parallel-testing-enabled', 'NO',
       ],
       tags: ['migration'],

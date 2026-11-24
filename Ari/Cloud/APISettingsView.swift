@@ -2497,6 +2497,41 @@ struct APISettingsViewMacOS: View {
     // MARK: - Passphrase Management Section
     @State private var showPassphraseManagement = false
 
+    // MARK: - ComfyUI / LocalAI Sections
+    private var comfyUISection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "point.3.filled.connected.trianglepath.dotted")
+                    .foregroundColor(.orange)
+                    .font(.title3)
+                Text("ComfyUI (Self-Hosted)")
+                    .font(.headline)
+                Spacer()
+            }
+            ComfyUISettingsView()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+
+    private var localAISection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "cpu")
+                    .foregroundColor(.teal)
+                    .font(.title3)
+                Text("LocalAI (Self-Hosted)")
+                    .font(.headline)
+                Spacer()
+            }
+            LocalAISettingsView()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+
     // MARK: - Local Inference API Section
     // MARK: - Claude Agent Section
     private var claudeAgentSection: some View {

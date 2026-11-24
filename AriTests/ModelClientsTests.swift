@@ -36,7 +36,7 @@ final class ModelClientsTests: XCTestCase {
     func testModelProviderAllCases() {
         let allCases = ModelProvider.allCases
 
-        XCTAssertEqual(allCases.count, 11)
+        XCTAssertEqual(allCases.count, 13)
         XCTAssertTrue(allCases.contains(.bedrock))
         XCTAssertTrue(allCases.contains(.local))
         XCTAssertTrue(allCases.contains(.appleIntelligence))
@@ -48,6 +48,8 @@ final class ModelClientsTests: XCTestCase {
         XCTAssertTrue(allCases.contains(.drawThings))
         XCTAssertTrue(allCases.contains(.bedrock))
         XCTAssertTrue(allCases.contains(.claudeAgent))
+        XCTAssertTrue(allCases.contains(.comfyUI))
+        XCTAssertTrue(allCases.contains(.localAI))
     }
 
     // MARK: - ModelError Tests
