@@ -4341,25 +4341,19 @@ struct ChatView: View {
                 }
                 .onChange(of: scrollID) { _, _ in
                     // Explicit user-action scrolls (send button, conversation switch).
-                    scrollToBottom(with: proxy, animated: true)
+                    scrollToBottom(with: proxy)
                 }
                 .onChange(of: chatModel.current?.messages.count) { _, _ in
                     // New message added — keep us at the bottom.
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: chatModel.current?.messages.last?.content) { _, _ in
-                    // Per-token follow during streaming. A short .smooth
-                    // animation interpolates between token-chunk arrivals so
-                    // the bottom glides into view instead of snapping in
-                    // discrete jumps — token chunks arrive every ~30 ms and
-                    // a plain scrollTo produces ~33 visible jumps/sec which
-                    // reads as choppy. The .sizeChanges anchor below does
-                    // native coalescing on top.
+                    // Per-token follow during streaming. Never animate this
+                    // (see scrollToBottom). The .sizeChanges anchor below
+                    // keeps the bottom pinned as the reply grows.
                     let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
                     guard isStreaming, autoScroll else { return }
-                    withAnimation(.smooth(duration: 0.18)) {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
+                    proxy.scrollTo("bottom", anchor: .bottom)
                 }
                 // Scroll when remote approval cards or code session activity appear/change (iOS)
                 #if os(iOS)
@@ -8514,7 +8508,14 @@ struct ChatView: View {
         }
     }
     
-    private func scrollToBottom(with proxy: ScrollViewProxy, animated: Bool = true) {
+    /// Follows the conversation to its newest message.
+    ///
+    /// ari.guards.unanimated-bottom-follow: this scroll must not be animated.
+    /// An animated `scrollTo` into the `LazyVStack` while the viewport below it
+    /// changes height (the "Retrying:" / "Repeat:" bar appearing as messages
+    /// are added and removed) can leave SwiftUI laying out forever inside one
+    /// render, so the main thread never comes back and the app is frozen.
+    private func scrollToBottom(with proxy: ScrollViewProxy) {
         guard autoScroll else { return }
 
         // Cancel any pending scroll
@@ -8522,20 +8523,13 @@ struct ChatView: View {
 
         // Create new debounced scroll work item
         let workItem = DispatchWorkItem {
-            if animated {
-                withAnimation(.easeOut(duration: 0.15)) {
-                    proxy.scrollTo("bottom", anchor: .bottom)
-                }
-            } else {
-                proxy.scrollTo("bottom", anchor: .bottom)
-            }
+            proxy.scrollTo("bottom", anchor: .bottom)
         }
 
         scrollDebounceWorkItem = workItem
 
-        // Longer debounce during streaming to avoid jitter from rapid token updates
-        let delay: Double = animated ? 0.05 : 0.1
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+        // Debounced to avoid jitter from rapid changes
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: workItem)
     }
     
     // MARK: - Conversation-level sensitive shield (ari.guards.convo-force-close)

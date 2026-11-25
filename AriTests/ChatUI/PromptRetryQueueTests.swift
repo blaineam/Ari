@@ -215,6 +215,27 @@ final class PromptRetryQueueTests: XCTestCase {
         XCTAssertEqual(PromptRetry.plan(messages: messages).items(for: .failed).map(\.prompt), ["needs its picture zqretry"])
     }
 
+    /// ari.guards.unanimated-bottom-follow: with the animation back, the test
+    /// above freezes the main thread only some of the time, and a freeze hangs
+    /// the run instead of failing it. This fails straight away.
+    func testTheChatNeverAnimatesItsAutomaticScrollToTheBottom() throws {
+        let chatView = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Ari/ChatUI/ChatView.swift")
+        let source = try String(contentsOf: chatView, encoding: .utf8)
+        let list = try XCTUnwrap(source.range(of: "private var messagesScrollView: some View {"))
+        let listEnd = try XCTUnwrap(source.range(of: ".defaultScrollAnchor(", range: list.upperBound..<source.endIndex))
+        let helper = try XCTUnwrap(source.range(of: "private func scrollToBottom(with proxy: ScrollViewProxy) {"))
+        let helperEnd = try XCTUnwrap(source.range(of: "// MARK:", range: helper.upperBound..<source.endIndex))
+
+        for body in [source[list.upperBound..<listEnd.lowerBound], source[helper.upperBound..<helperEnd.lowerBound]] {
+            XCTAssertTrue(body.contains("scrollTo"), "the guard lost its target")
+            let code = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("//") }
+            let animated = zip(code, code.dropFirst()).contains { $0.hasPrefix("withAnimation") && $1.hasPrefix("proxy.scrollTo") }
+            XCTAssertFalse(animated, "an animated scrollTo here can freeze the app while a queue runs")
+        }
+    }
+
     // MARK: Attachments and dispatch
 
     func testAttachmentsComeBackForRegularAndPrivateConversations() async throws {

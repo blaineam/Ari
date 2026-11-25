@@ -1,6 +1,12 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Fixed a freeze in the chat. While a retry or repeat queue ran, the app could
+  stop responding as a new reply started to arrive. The chat now jumps to the
+  newest message without an animation.
+
 7.3.0
 --------------------
 * ComfyUI support. Point Ari at a ComfyUI server on a computer you own and make
