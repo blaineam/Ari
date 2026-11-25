@@ -3,6 +3,11 @@ Ari Changelog
 
 Unreleased
 --------------------
+* ComfyUI workflows now receive your prompt. {{prompt}} typed into a ComfyUI
+  text box is exported as just "prompt", which Ari now recognizes. Without a
+  placeholder, Ari no longer writes your prompt into the negative prompt box,
+  follows text that comes from separate text nodes, and fills every stage of a
+  multi-stage workflow.
 * Fixed a freeze in the chat. While a retry or repeat queue ran, the app could
   stop responding as a new reply started to arrive. The chat now jumps to the
   newest message without an animation.

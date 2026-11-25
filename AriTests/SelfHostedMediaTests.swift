@@ -134,7 +134,60 @@ final class ComfyUIGraphTests: XCTestCase {
         samplerInputs["positive"] = ["11", 0]
         sampler["inputs"] = samplerInputs
         workflow["3"] = sampler
-        XCTAssertEqual(ComfyUIGraph.positiveTextNodeID(in: workflow), "6")
+        XCTAssertEqual(ComfyUIGraph.positiveTextTargets(in: workflow), [.init(node: "6", key: "text")])
+    }
+
+    /// A picture stage that feeds a video stage: each encoder reads its text
+    /// from string nodes, and one node passes both conditionings through.
+    private func twoStageWorkflow(pictureText: String) -> [String: Any] {
+        [
+            "112": ["class_type": "WanImageToVideo", "inputs": ["positive": ["136", 0], "negative": ["125", 0]]],
+            "116": ["class_type": "PrimitiveStringMultiline", "inputs": ["value": ["181", 0]]],
+            "118": ["class_type": "KSamplerAdvanced", "inputs": ["positive": ["112", 0], "negative": ["112", 1], "noise_seed": 1]],
+            "125": ["class_type": "CLIPTextEncode", "inputs": ["text": "video negative"]],
+            "136": ["class_type": "CLIPTextEncode", "inputs": ["text": ["116", 0]]],
+            "181": ["class_type": "SomeTextNode", "inputs": ["text": ""]],
+            "219": ["class_type": "CLIPTextEncode", "inputs": ["text": ["232", 0]]],
+            "224": ["class_type": "Text Multiline", "inputs": ["text": pictureText]],
+            "232": ["class_type": "Text Multiline", "inputs": ["text": "picture negative"]],
+            "237": ["class_type": "CLIPTextEncode", "inputs": ["text": ["224", 0]]],
+            "241": ["class_type": "KSampler (Efficient)", "inputs": ["positive": ["237", 0], "negative": ["219", 0], "seed": 1]]
+        ]
+    }
+
+    func testPromptReachesEveryStageAndNeverTheNegativeBox() throws {
+        let workflow = json(twoStageWorkflow(pictureText: "old"))
+        // The old search picked a node by dictionary order, so ask repeatedly.
+        for _ in 0..<50 {
+            let graph = try ComfyUIGraph.fill(workflowJSON: workflow, parameters: .init(prompt: "a fox", seed: 9))
+            XCTAssertEqual(inputs(graph, "181")["text"] as? String, "a fox")
+            XCTAssertEqual(inputs(graph, "224")["text"] as? String, "a fox")
+            XCTAssertEqual(inputs(graph, "125")["text"] as? String, "video negative")
+            XCTAssertEqual(inputs(graph, "232")["text"] as? String, "picture negative")
+        }
+        let graph = try ComfyUIGraph.fill(workflowJSON: workflow, parameters: .init(prompt: "a fox", negativePrompt: "blurry", seed: 9))
+        XCTAssertEqual(inputs(graph, "125")["text"] as? String, "blurry")
+        XCTAssertEqual(inputs(graph, "232")["text"] as? String, "blurry")
+        XCTAssertEqual(inputs(graph, "224")["text"] as? String, "a fox")
+    }
+
+    /// ComfyUI exports `{{prompt}}` typed in a text box as the word `prompt`.
+    func testPlaceholderStrippedByComfyUIStillReceivesThePrompt() throws {
+        let workflow = json(twoStageWorkflow(pictureText: "prompt"))
+        XCTAssertNoThrow(try ComfyUIGraph.validateImport(workflow))
+        let graph = try ComfyUIGraph.fill(workflowJSON: workflow, parameters: .init(prompt: "a \"quoted\" fox", seed: 9))
+        XCTAssertEqual(inputs(graph, "224")["text"] as? String, "a \"quoted\" fox")
+        // A placeholder says where the prompt goes, so nothing else is touched.
+        XCTAssertEqual(inputs(graph, "181")["text"] as? String, "")
+        XCTAssertEqual(inputs(graph, "125")["text"] as? String, "video negative")
+    }
+
+    func testStrippedPlaceholderMustBeTheWholeTextInATextInput() throws {
+        var workflow = plainWorkflow
+        workflow["6"] = ["class_type": "CLIPTextEncode", "inputs": ["text": "a prompt on a whiteboard", "clip": ["4", 1]]]
+        workflow["12"] = ["class_type": "ModeSwitch", "inputs": ["mode": "prompt"]]
+        let original = json(workflow)
+        XCTAssertEqual(ComfyUIGraph.restoringStrippedPlaceholders(original), original)
     }
 }
 

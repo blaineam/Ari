@@ -227,9 +227,10 @@ enum ComfyUIGraph {
     /// Checks a workflow the user is importing: API format, and somewhere for
     /// the prompt to go.
     static func validateImport(_ json: String) throws {
+        let json = restoringStrippedPlaceholders(json)
         let graph = try parse(json)
         if json.contains(Placeholder.prompt) { return }
-        guard positiveTextNodeID(in: graph) != nil else { throw GraphError.noPromptSlot }
+        guard !positiveTextTargets(in: graph).isEmpty else { throw GraphError.noPromptSlot }
     }
 
     enum Placeholder {
@@ -240,6 +241,30 @@ enum ComfyUIGraph {
         static let height = "{{height}}"
         static let image = "{{image}}"
     }
+
+    /// ComfyUI reads `{…}` in a text box as "pick one of these" when it queues
+    /// or exports a workflow, so `{{prompt}}` typed there arrives here as the
+    /// bare word `prompt`. A text input holding exactly that word (or
+    /// `negative_prompt`) is put back into its placeholder form.
+    static func restoringStrippedPlaceholders(_ json: String) -> String {
+        guard var graph = try? parse(json) else { return json }
+        let stripped = ["prompt": Placeholder.prompt, "negative_prompt": Placeholder.negative]
+        var changed = false
+        for id in graph.keys {
+            for (key, value) in inputs(of: graph, node: id) where textInputKeys.contains(key) {
+                guard let word = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      let placeholder = stripped[word] else { continue }
+                setInput(&graph, node: id, key: key, value: placeholder)
+                changed = true
+            }
+        }
+        guard changed,
+              let data = try? JSONSerialization.data(withJSONObject: graph),
+              let restored = String(data: data, encoding: .utf8) else { return json }
+        return restored
+    }
+
+    private static let textInputKeys: Set<String> = ["text", "value", "string", "prompt", "text_g", "text_l"]
 
     // MARK: Built-in graphs
 
@@ -304,6 +329,7 @@ enum ComfyUIGraph {
         // Placeholders are replaced on the JSON text so they work in any node,
         // custom ones included. A placeholder that IS the whole value (e.g.
         // "{{seed}}") becomes a number; inside a longer string it is spliced.
+        let workflowJSON = restoringStrippedPlaceholders(workflowJSON)
         var text = workflowJSON
         let numeric: [(String, String)] = [
             (Placeholder.seed, String(p.seed)),
@@ -328,10 +354,16 @@ enum ComfyUIGraph {
         var graph = try parse(text)
 
         if !hadPromptPlaceholder {
-            guard let positive = positiveTextNodeID(in: graph) else { throw GraphError.noPromptSlot }
-            setInput(&graph, node: positive, key: textKey(of: graph, node: positive), value: p.prompt)
-            if !p.negativePrompt.isEmpty, let negative = negativeTextNodeID(in: graph), negative != positive {
-                setInput(&graph, node: negative, key: textKey(of: graph, node: negative), value: p.negativePrompt)
+            let positive = positiveTextTargets(in: graph)
+            guard !positive.isEmpty else { throw GraphError.noPromptSlot }
+            let negative = negativeTextTargets(in: graph).filter { !positive.contains($0) }
+            for target in positive {
+                setInput(&graph, node: target.node, key: target.key, value: p.prompt)
+            }
+            if !p.negativePrompt.isEmpty {
+                for target in negative {
+                    setInput(&graph, node: target.node, key: target.key, value: p.negativePrompt)
+                }
             }
         }
 
@@ -378,40 +410,95 @@ enum ComfyUIGraph {
         "KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced", "CFGGuider", "BasicGuider"
     ]
 
-    /// The text-encode node feeding a sampler's `positive` (or a guider's
-    /// `conditioning`), followed through any conditioning nodes in between.
-    static func positiveTextNodeID(in graph: Graph) -> String? {
-        for id in graph.keys.sorted(by: nodeOrder) where samplerTypes.contains(classType(of: graph, node: id)) {
-            let inputs = inputs(of: graph, node: id)
-            for key in ["positive", "conditioning"] {
-                if let link = inputs[key] as? [Any], let source = link.first.map({ "\($0)" }),
-                   let found = textNode(upstreamOf: source, in: graph, depth: 0) {
-                    return found
-                }
-            }
-        }
-        // No recognised sampler (custom pipelines): the first text encoder.
-        return graph.keys.sorted(by: nodeOrder).first { isTextEncoder(graph, $0) }
+    /// One string input that a prompt can be written into.
+    struct TextTarget: Equatable {
+        var node: String
+        var key: String
     }
 
-    static func negativeTextNodeID(in graph: Graph) -> String? {
-        for id in graph.keys.sorted(by: nodeOrder) where samplerTypes.contains(classType(of: graph, node: id)) {
-            if let link = inputs(of: graph, node: id)["negative"] as? [Any], let source = link.first.map({ "\($0)" }),
-               let found = textNode(upstreamOf: source, in: graph, depth: 0) {
+    private enum Role: String {
+        case positive, negative
+        var opposite: Role { self == .positive ? .negative : .positive }
+    }
+
+    /// Where the prompt goes: for every sampler, the string behind its
+    /// `positive` (or a guider's `conditioning`) link. A workflow with more
+    /// than one stage — a picture that is then animated, say — has several.
+    static func positiveTextTargets(in graph: Graph) -> [TextTarget] {
+        let wired = textTargets(in: graph, role: .positive, samplerKeys: ["positive", "conditioning"])
+        if !wired.isEmpty { return wired }
+        // No recognised sampler (custom pipelines): the first text encoder
+        // that isn't the negative one.
+        let negative = negativeTextTargets(in: graph)
+        let fallback = graph.keys.sorted(by: nodeOrder).lazy
+            .filter { isTextEncoder(graph, $0) }
+            .compactMap { encoderTarget($0, in: graph) }
+            .first { !negative.contains($0) }
+        return fallback.map { [$0] } ?? []
+    }
+
+    static func negativeTextTargets(in graph: Graph) -> [TextTarget] {
+        textTargets(in: graph, role: .negative, samplerKeys: ["negative"])
+    }
+
+    private static func textTargets(in graph: Graph, role: Role, samplerKeys: [String]) -> [TextTarget] {
+        var found: [TextTarget] = []
+        for id in graph.keys.sorted(by: nodeOrder) where isSampler(classType(of: graph, node: id)) {
+            let inputs = inputs(of: graph, node: id)
+            for key in samplerKeys {
+                guard let source = linkSource(inputs[key]),
+                      let target = conditioningTarget(source, role: role, in: graph, depth: 0) else { continue }
+                if !found.contains(target) { found.append(target) }
+                break
+            }
+        }
+        return found
+    }
+
+    private static func isSampler(_ type: String) -> Bool {
+        // "KSampler (Efficient)" and the like are named after what they wrap.
+        samplerTypes.contains(type) || type.contains("KSampler")
+    }
+
+    private static func linkSource(_ value: Any?) -> String? {
+        (value as? [Any])?.first.map { "\($0)" }
+    }
+
+    /// Walks conditioning nodes upstream to the text encoder. A node that
+    /// passes both prompts through (WanImageToVideo, ControlNet …) is followed
+    /// only along the side being looked for, never into the other one.
+    private static func conditioningTarget(_ id: String, role: Role, in graph: Graph, depth: Int) -> TextTarget? {
+        guard depth < 8, graph[id] != nil else { return nil }
+        if isTextEncoder(graph, id) { return encoderTarget(id, in: graph) }
+        let inputs = inputs(of: graph, node: id)
+        if let source = linkSource(inputs[role.rawValue]) {
+            return conditioningTarget(source, role: role, in: graph, depth: depth + 1)
+        }
+        for key in inputs.keys.sorted() where key != role.opposite.rawValue {
+            if let source = linkSource(inputs[key]),
+               let found = conditioningTarget(source, role: role, in: graph, depth: depth + 1) {
                 return found
             }
         }
         return nil
     }
 
-    private static func textNode(upstreamOf id: String, in graph: Graph, depth: Int) -> String? {
+    private static func encoderTarget(_ id: String, in graph: Graph) -> TextTarget? {
+        let inputs = inputs(of: graph, node: id)
+        for key in ["text", "prompt"] {
+            if inputs[key] is String { return TextTarget(node: id, key: key) }
+            if let source = linkSource(inputs[key]) { return stringTarget(source, in: graph, depth: 0) }
+        }
+        return nil
+    }
+
+    /// An encoder's text can come from a separate string node, or a chain of them.
+    private static func stringTarget(_ id: String, in graph: Graph, depth: Int) -> TextTarget? {
         guard depth < 8, graph[id] != nil else { return nil }
-        if isTextEncoder(graph, id) { return id }
-        for value in inputs(of: graph, node: id).values {
-            if let link = value as? [Any], let source = link.first.map({ "\($0)" }),
-               let found = textNode(upstreamOf: source, in: graph, depth: depth + 1) {
-                return found
-            }
+        let inputs = inputs(of: graph, node: id)
+        for key in ["text", "value", "string", "prompt"] {
+            if inputs[key] is String { return TextTarget(node: id, key: key) }
+            if let source = linkSource(inputs[key]) { return stringTarget(source, in: graph, depth: depth + 1) }
         }
         return nil
     }
@@ -419,11 +506,8 @@ enum ComfyUIGraph {
     private static func isTextEncoder(_ graph: Graph, _ id: String) -> Bool {
         let type = classType(of: graph, node: id)
         guard type.contains("TextEncode") || type.contains("TextEncoder") else { return false }
-        return inputs(of: graph, node: id)["text"] is String || inputs(of: graph, node: id)["prompt"] is String
-    }
-
-    private static func textKey(of graph: Graph, node: String) -> String {
-        inputs(of: graph, node: node)["text"] is String ? "text" : "prompt"
+        let inputs = inputs(of: graph, node: id)
+        return ["text", "prompt"].contains { inputs[$0] is String || inputs[$0] is [Any] }
     }
 
     static func classType(of graph: Graph, node: String) -> String {

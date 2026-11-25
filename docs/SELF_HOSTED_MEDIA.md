@@ -57,10 +57,15 @@ A ComfyUI selection is stored in `SelectedComfyUIModel` with a prefix:
    custom ones included: `{{prompt}}`, `{{negative_prompt}}`, `{{image}}`
    (JSON-escaped strings) and `{{seed}}`, `{{width}}`, `{{height}}` (a quoted
    placeholder that is the whole value becomes a number).
-2. Without `{{prompt}}`, Ari follows the sampler's `positive` (or a guider's
-   `conditioning`) link upstream, through conditioning nodes, to the first
-   text-encode node with a `text`/`prompt` string, and writes the prompt there;
-   `negative` likewise for a non-empty negative prompt.
+   ComfyUI reads `{…}` in a text box with dynamic prompts as "pick one of
+   these", so `{{prompt}}` typed there is exported as the bare word `prompt`.
+   A text input holding exactly `prompt` or `negative_prompt` is treated as
+   that placeholder.
+2. Without `{{prompt}}`, Ari follows every sampler's `positive` (or a
+   guider's `conditioning`) link upstream to its text-encode node, and on
+   through any string nodes that feed it. A node that takes both conditionings
+   is followed only along the side being looked for. Every stage gets the
+   prompt; `negative` likewise for a non-empty negative prompt.
 3. Without `{{seed}}`, every numeric `seed` / `noise_seed` input gets a fresh
    random seed. An exported workflow carries the seed it last ran with, and
    ComfyUI caches an identical graph, so re-asking would return the old result
