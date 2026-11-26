@@ -944,7 +944,14 @@ extension CloudModelClient {
             return nil
         }
         let defaults = UserDefaults.standard
-        let handler = drawThingsProgressHandler
+        // Everything this run reports, from the client or its socket, is ComfyUI's.
+        let handler = drawThingsProgressHandler.map { forward -> (DrawThingsProgress) -> Void in
+            { update in
+                var update = update
+                update.engineName = "ComfyUI"
+                forward(update)
+            }
+        }
 
         do {
             var parameters = ComfyUIGraph.Parameters(

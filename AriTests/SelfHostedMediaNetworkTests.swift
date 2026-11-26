@@ -251,7 +251,14 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
         ProviderStub.route("/view") { _, _ in .data(Data("mp4".utf8)) }
 
         let client = CloudModelClient()
+        var updates: [DrawThingsProgress] = []
+        client.drawThingsProgressHandler = { updates.append($0) }
         let url = await client.generateComfyUIMedia(prompt: "waves", selection: "wf:\(workflow.id)")
+        XCTAssertFalse(updates.isEmpty)
+        XCTAssertEqual(Set(updates.map(\.engineName)), ["ComfyUI"])
+        let last = try XCTUnwrap(updates.last)
+        let line = await LiveGenerationPreview.localLine(last)
+        XCTAssertTrue(line.hasPrefix("Generating video with ComfyUI"), line)
         let file = try XCTUnwrap(url, client.lastImageGenerationError ?? "no file")
         XCTAssertEqual(file.pathExtension, "mp4")
         let sent = try XCTUnwrap(requests(containing: "/prompt").first?.text)
@@ -352,7 +359,12 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
         ProviderStub.route("/video") { _, _ in .json(["data": [["b64_json": Data("mp4".utf8).base64EncodedString()]]]) }
 
         let client = CloudModelClient()
+        var updates: [DrawThingsProgress] = []
+        client.drawThingsProgressHandler = { updates.append($0) }
         let imageURL = await client.generateLocalAIMedia(prompt: "a fox", negativePrompt: "blur")
+        let first = try XCTUnwrap(updates.first)
+        let line = await LiveGenerationPreview.localLine(first)
+        XCTAssertTrue(line.hasPrefix("Generating image with LocalAI"), line)
         let image = try XCTUnwrap(imageURL, client.lastImageGenerationError ?? "no picture")
         XCTAssertEqual(image.pathExtension, "png")
         let imageBody = try XCTUnwrap(requests(containing: "v1/images/generations").first?.json)

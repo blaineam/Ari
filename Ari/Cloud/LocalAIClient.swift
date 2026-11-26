@@ -333,6 +333,7 @@ extension CloudModelClient {
         var working = DrawThingsProgress()
         working.stage = .sampling
         working.isVideo = isVideo
+        working.engineName = "LocalAI"
         handler?(working)
 
         do {

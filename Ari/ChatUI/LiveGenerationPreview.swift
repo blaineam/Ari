@@ -121,7 +121,7 @@ struct LiveGenerationPreview: View {
     static func localLine(_ progress: DrawThingsProgress) -> String {
         if progress.isOnDevice { return onDeviceLine(progress) }
         let subject = progress.isVideo ? "video" : "image"
-        return "Generating \(subject) with Draw Things… \(progress.statusText)"
+        return "Generating \(subject) with \(progress.engineName)… \(progress.statusText)"
     }
 
     /// "Step 12 of 25 · about 30 s left", or the decode at the end.

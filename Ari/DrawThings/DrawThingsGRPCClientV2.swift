@@ -200,6 +200,9 @@ struct DrawThingsProgress: Sendable {
     /// True when the picture is being made inside Ari (Core ML or MLX), not
     /// by Draw Things.
     var isOnDevice: Bool = false
+    /// The server doing the work. ComfyUI and LocalAI share this progress row,
+    /// so each says its own name.
+    var engineName: String = "Draw Things"
 
     var statusText: String {
         var text = stage.label
