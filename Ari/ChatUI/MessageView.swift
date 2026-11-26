@@ -1155,7 +1155,18 @@ struct MessageView: View {
                             Label("Show in Finder", systemImage: "folder")
                         }
                         #endif
+
+                        Divider()
+
+                        // This menu replaces the message's own on the video,
+                        // so it has to offer Delete itself.
+                        Button(role: .destructive, action: {
+                            onDelete?()
+                        }) {
+                            Label("Delete", systemImage: "trash")
+                        }
                     }
+                    .accessibilityIdentifier("chat.message.video")
 
                     // Display model information below the video
                     if !currentMessage.isCurrentUser,

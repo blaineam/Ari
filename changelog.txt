@@ -3,6 +3,11 @@ Ari Changelog
 
 7.3.1
 --------------------
+* Media gallery controls no longer stay on screen through a slideshow
+  (MediaStream 2.23.2): starting it with the play button leaves them hidden,
+  and a new slide no longer restarts their auto-hide countdown.
+* A message with a generated video can be deleted. The video's own menu
+  replaced the message's and had no Delete.
 * The progress line for pictures and video made with ComfyUI or LocalAI now
   names that server instead of Draw Things.
 * ComfyUI workflows now receive your prompt. {{prompt}} typed into a ComfyUI

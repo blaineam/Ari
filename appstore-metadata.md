@@ -53,6 +53,8 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • ComfyUI workflows now put your prompt in the right boxes, including workflows with several stages. The {{prompt}} placeholder still works when ComfyUI drops its braces on export.
 • While making pictures and video with ComfyUI or LocalAI, the progress line now names the right one.
 • Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
+• Media gallery controls now stay out of the way while a slideshow plays.
+• You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
 
 ## whats_new_macos
 • ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
@@ -60,6 +62,8 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • Both count as your own network under Fortress Mode while their address is on your network.
 • More of Ari is translated, including Auto-Export, pinning and archiving, and Luma recipes.
 • Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
+• Media gallery controls now stay out of the way while a slideshow plays.
+• You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

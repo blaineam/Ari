@@ -723,6 +723,27 @@ class ChatModel: ObservableObject {
                 Message(content: "This is NavTest message number \(n).", isCurrentUser: true),
                 botReply
             ]
+            // GallerySlideshowControlsUITests: enough slides for a slideshow
+            // to advance through.
+            if n == 1, seedMedia, ProcessInfo.processInfo.arguments.contains("-AriGallerySlideshowTest") {
+                for extra in 2...5 {
+                    var reply = Message(content: "Slide \(extra).", isCurrentUser: false)
+                    let name = "navtest_slide_\(extra).png"
+                    try? Self.solidPNGData().write(to: cloudURL.appendingPathComponent("GeneratedImages/\(name)"))
+                    reply.imageFilename = name
+                    convo.messages.append(reply)
+                }
+            }
+            // MessageDeleteUITests: a generated clip. The bytes need not play —
+            // the bubble and its menu are what is under test.
+            if n == 1, ProcessInfo.processInfo.arguments.contains("-AriVideoMessageTest") {
+                let videoDir = cloudURL.appendingPathComponent("GeneratedVideos", isDirectory: true)
+                try? FileManager.default.createDirectory(at: videoDir, withIntermediateDirectories: true)
+                try? Data("not a movie".utf8).write(to: videoDir.appendingPathComponent("navtest_video.mp4"))
+                var clip = Message(content: "Here is your clip.", isCurrentUser: false)
+                clip.videoFilename = "navtest_video.mp4"
+                convo.messages.append(clip)
+            }
             // PromptRetryUITests: one conversation holding each kind of unfinished
             // prompt, so the cog menu's retry can be driven for real.
             if n == 1, ProcessInfo.processInfo.arguments.contains("-AriPromptRetryTest") {
