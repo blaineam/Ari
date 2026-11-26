@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.3.1
 --------------------
 * The progress line for pictures and video made with ComfyUI or LocalAI now
   names that server instead of Draw Things.

@@ -50,16 +50,16 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
-• LocalAI support. Make pictures and clips with LocalAI's models, and add its chat and vision models to Ari in one tap.
-• Both count as your own network under Fortress Mode while their address is on your network.
-• More of Ari is translated, including Auto-Export, pinning and archiving, and Luma recipes.
+• ComfyUI workflows now put your prompt in the right boxes, including workflows with several stages. The {{prompt}} placeholder still works when ComfyUI drops its braces on export.
+• While making pictures and video with ComfyUI or LocalAI, the progress line now names the right one.
+• Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
 
 ## whats_new_macos
 • ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
 • LocalAI support. Make pictures and clips with LocalAI's models, and add its chat and vision models to Ari in one tap.
 • Both count as your own network under Fortress Mode while their address is on your network.
 • More of Ari is translated, including Auto-Export, pinning and archiving, and Luma recipes.
+• Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
