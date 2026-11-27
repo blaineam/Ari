@@ -1,6 +1,20 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* A conversation with only generated videos now offers Export Generated Media
+  (was Export Generated Images) and View Media Gallery. Export saves videos as
+  well as pictures, decrypted for a private conversation, and no longer
+  overwrites files already in the folder.
+* Auto-Export now saves generated videos, from this device or hosted video
+  models, and saves pictures and video that another device made for you once
+  their files sync.
+* Videos in the chat now have the same sensitive content cover as pictures, and
+  a flagged video hides export and the gallery until it is revealed.
+* Making the preview frame of a private video no longer leaves a decrypted copy
+  in the temporary folder.
+
 7.3.1
 --------------------
 * Media gallery controls no longer stay on screen through a slideshow

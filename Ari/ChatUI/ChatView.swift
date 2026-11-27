@@ -69,6 +69,8 @@ struct ChatViewVideoMediaItem: MediaItem {
         guard FileManager.default.fileExists(atPath: videoURL.path) else { return nil }
 
         var urlToUse = videoURL
+        // The decrypted copy exists only long enough to read one frame.
+        defer { if urlToUse != videoURL { try? FileManager.default.removeItem(at: urlToUse) } }
         if isPrivate {
             if let data = try? Data(contentsOf: videoURL),
                let decrypted = try? EncryptionManager.shared.decrypt(data) {
@@ -1676,6 +1678,17 @@ struct ChatView: View {
                             aiMessage.generatedByProvider = provider
                         }
                         aiMessage.generatedByModel = completedPrompt.selectedModel
+
+                        // Made on another device: this one's auto-export
+                        // still applies. Waits for the file to sync.
+                        let arrived = GeneratedMedia.items(in: [aiMessage], isPrivate: isPrivate)
+                        let isPrivateResult = isPrivate
+                        Task.detached(priority: .utility) {
+                            for media in arrived {
+                                await AutoExporter.exportWhenAvailable(
+                                    media, isPrivate: isPrivateResult, conversationID: conversationID)
+                            }
+                        }
 
                         // Get a reference to the messages array
                         let messages: [Message]
@@ -3290,7 +3303,7 @@ struct ChatView: View {
             Button(action: {
                 showingAutoExportSettings = true
             }) {
-                Label("Auto-Export Pictures…", systemImage: "arrow.down.doc")
+                Label("Auto-Export Media…", systemImage: "arrow.down.doc")
             }
             .accessibilityIdentifier("chat.menu.autoExportPictures")
 
@@ -3320,12 +3333,12 @@ struct ChatView: View {
                     }
                     .accessibilityIdentifier("chat.menu.shareConversation")
 
-                    // Check if there are any generated images in the current conversation
-                    if messages.contains(where: { $0.imageFilename != nil }) {
+                    // Anything generated here: pictures or video
+                    if GeneratedMedia.exists(in: messages) {
                         Button(action: {
                             showingExportFolderPicker = true
                         }) {
-                            Label("Export Generated Images", systemImage: "square.and.arrow.up.on.square")
+                            Label("Export Generated Media", systemImage: "square.and.arrow.up.on.square")
                         }
                         .accessibilityIdentifier("chat.menu.exportGeneratedImages")
                     }
@@ -3340,7 +3353,7 @@ struct ChatView: View {
                 // direct-media action is gated, and it returns the moment a verified
                 // adult reveals. Defense in depth: even if the gallery is reached another
                 // way, MediaGallerySheetModifier applies the bulk block on open.
-                if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }),
+                if messages.contains(where: { $0.imageFilename != nil || $0.videoFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }),
                    !currentConversationGalleryBlocked {
                     Button(action: {
                         print("🐛 [COG MENU] Button tapped")
@@ -8553,6 +8566,12 @@ struct ChatView: View {
             for imgFilename in message.userImageFilenames ?? [] {
                 keys.append(AriMessageMediaItem(
                     filename: imgFilename, isPrivate: conversation.isPrivate, isUserImage: true
+                ).sensitiveShieldKey)
+            }
+            // A flagged video hides export and gallery like a flagged picture.
+            if let videoFilename = message.videoFilename {
+                keys.append(ChatViewVideoMediaItem(
+                    filename: videoFilename, isPrivate: conversation.isPrivate
                 ).sensitiveShieldKey)
             }
         }
@@ -14414,6 +14433,7 @@ struct ChatView: View {
                         modelName: imageModel
                     )
                     if imageURL.isFileURL { TempFileManager.shared.cleanup(imageURL) }
+                    AutoExporter.exportVideoInBackground(data, conversationID: conversationID)
 
                     if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
                         let lastIndex = targetConversation.messages.count - 1
@@ -14741,6 +14761,7 @@ struct ChatView: View {
                 finalVideoData = videoData
             }
             try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
+            AutoExporter.exportVideoInBackground(videoData, conversationID: conversationID)
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
@@ -14904,6 +14925,7 @@ struct ChatView: View {
                 finalVideoData = videoData
             }
             try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
+            AutoExporter.exportVideoInBackground(videoData, conversationID: conversationID)
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
@@ -16066,14 +16088,10 @@ struct ChatView: View {
         guard let currentConversation = chatModel.current else { return }
         let isPrivate = currentConversation.isPrivate
 
-        // Get all messages with generated images
-        let messagesWithImages = currentConversation.messages.filter { $0.imageFilename != nil }
-
-        guard !messagesWithImages.isEmpty else { return }
+        let media = GeneratedMedia.items(in: currentConversation.messages, isPrivate: isPrivate)
+        guard !media.isEmpty else { return }
 
         isExportingImages = true
-        var exportedCount = 0
-        var errors: [String] = []
 
         // Start accessing security-scoped resource
         let didStartAccessing = folderURL.startAccessingSecurityScopedResource()
@@ -16083,59 +16101,26 @@ struct ChatView: View {
             }
         }
 
-        // Perform all file operations within the security scope
-        for (index, message) in messagesWithImages.enumerated() {
-            guard let imageURL = message.getImageURL(isPrivate: isPrivate) else {
-                errors.append("Failed to get URL for image \(index + 1)")
-                continue
-            }
-
-            do {
-                var imageData: Data
-
-                // Load and decrypt if private
-                if isPrivate {
-                    // Read encrypted file
-                    let encryptedData = try Data(contentsOf: imageURL)
-                    // Decrypt
-                    imageData = try EncryptionManager.shared.decrypt(encryptedData)
-                } else {
-                    // Read directly for non-private conversations
-                    imageData = try Data(contentsOf: imageURL)
-                }
-
-                // Generate unique filename
-                let originalFilename = message.imageFilename ?? "image_\(index + 1).png"
-                let exportURL = folderURL.appendingPathComponent("exported_\(exportedCount + 1)_\(originalFilename)")
-
-                // Write data directly to URL (respects security-scoped access).
-                // Marked here too: every picture in this loop is a generated
-                // one, and most of them predate the mark.
-                try InvisibleWatermark.markIfEnabled(imageData)
-                    .write(to: exportURL, options: [.atomic])
-                exportedCount += 1
-                print("Exported image \(exportedCount) to: \(exportURL.path)")
-
-            } catch {
-                errors.append("Failed to export image \(index + 1): \(error.localizedDescription)")
-                print("Error exporting image: \(error)")
-            }
-        }
+        // Off the main thread: videos are large, and may need downloading.
+        let result = await Task.detached(priority: .userInitiated) {
+            GeneratedMedia.export(media, isPrivate: isPrivate, to: folderURL)
+        }.value
 
         isExportingImages = false
 
         // Show result alert
         await MainActor.run {
             let message: String
-            if errors.isEmpty {
-                message = "Successfully exported \(exportedCount) image(s)"
+            if result.errors.isEmpty {
+                message = String(localized: "Successfully exported \(result.exported) file(s)")
             } else {
-                message = "Exported \(exportedCount) of \(messagesWithImages.count) images\n\nErrors:\n" + errors.joined(separator: "\n")
+                message = String(localized: "Exported \(result.exported) of \(media.count) files")
+                    + "\n\n" + result.errors.joined(separator: "\n")
             }
 
             #if os(iOS)
             // Show alert for iOS
-            let alert = UIAlertController(title: "Export Complete", message: message, preferredStyle: .alert)
+            let alert = UIAlertController(title: String(localized: "Export Complete"), message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                let rootViewController = windowScene.windows.first?.rootViewController {
@@ -16144,7 +16129,7 @@ struct ChatView: View {
             #else
             // Show alert for macOS
             let alert = NSAlert()
-            alert.messageText = "Export Complete"
+            alert.messageText = String(localized: "Export Complete")
             alert.informativeText = message
             alert.alertStyle = .informational
             alert.addButton(withTitle: "OK")

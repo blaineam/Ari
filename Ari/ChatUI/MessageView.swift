@@ -444,6 +444,8 @@ struct VideoThumbnailView: View {
         }
 
         var videoURL = url
+        // The decrypted copy exists only long enough to read one frame.
+        defer { if videoURL != url { try? FileManager.default.removeItem(at: videoURL) } }
 
         if isPrivate {
             do {
@@ -637,6 +639,11 @@ struct MessageView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 50)
+    }
+
+    /// The shield's key and poster bytes for this message's video.
+    private var videoShieldItem: ChatViewVideoMediaItem {
+        ChatViewVideoMediaItem(filename: currentMessage.videoFilename ?? "", isPrivate: isPrivate)
     }
 
     var body: some View {
@@ -1111,6 +1118,11 @@ struct MessageView: View {
                         if let filename = currentMessage.videoFilename {
                             onOpenVideoInGallery?(filename)
                         }
+                    }
+                    // Same shield, and same verdict key as the gallery: the
+                    // poster frame stands in for the clip.
+                    .sensitiveContentShield(key: videoShieldItem.sensitiveShieldKey) { [videoShieldItem] in
+                        await videoShieldItem.sensitivePlaintextData()
                     }
                     .contextMenu {
                         Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")

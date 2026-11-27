@@ -275,11 +275,11 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
                        "No 'Share Conversation' labeled action may be present while covered")
 
         let export = app.buttons["chat.menu.exportGeneratedImages"]
-        let exportByLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Export Generated Images")).firstMatch
+        let exportByLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Export Generated Media")).firstMatch
         XCTAssertFalse(export.waitForExistence(timeout: 2),
-                       "'Export Generated Images' must be UNAVAILABLE while the sensitive cover is unrevealed (export leak closed)")
+                       "'Export Generated Media' must be UNAVAILABLE while the sensitive cover is unrevealed (export leak closed)")
         XCTAssertFalse(exportByLabel.exists,
-                       "No 'Export Generated Images' labeled action may be present while covered")
+                       "No 'Export Generated Media' labeled action may be present while covered")
 
         // The gallery action stays gated too (build 570) — proven here together.
         XCTAssertFalse(menuItemExistsAfterScrolling(app, app.buttons["chat.menu.viewMediaGallery"]),
@@ -303,7 +303,7 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.menu.shareConversation"].waitForExistence(timeout: 5),
                       "After revealing, 'Share Conversation' must become available again")
         XCTAssertTrue(app.buttons["chat.menu.exportGeneratedImages"].waitForExistence(timeout: 5),
-                      "After revealing, 'Export Generated Images' must become available again")
+                      "After revealing, 'Export Generated Media' must become available again")
         XCTAssertTrue(app.buttons["chat.menu.viewMediaGallery"].waitForExistence(timeout: 5),
                       "After revealing, 'View Media Gallery' must become available again")
         attach(app.screenshot(), "10-export-actions-restored")
