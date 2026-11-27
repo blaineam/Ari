@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.3.2
 --------------------
 * A conversation with only generated videos now offers Export Generated Media
   (was Export Generated Images) and View Media Gallery. Export saves videos as

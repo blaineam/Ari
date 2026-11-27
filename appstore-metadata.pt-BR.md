@@ -52,11 +52,10 @@ GPT 5,chat,IA,inteligência artificial,gerar texto,assistente,ia offline,ia loca
 Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com estúdio de cinema, editor de fotos e uma câmera que responde.
 
 ## whats_new
-• Os fluxos de trabalho do ComfyUI agora colocam seu prompt nos campos certos, inclusive os de várias etapas. O marcador {{prompt}} continua funcionando quando o ComfyUI remove as chaves na exportação.
-• Ao criar imagens e vídeos com o ComfyUI ou o LocalAI, a linha de progresso agora mostra o nome certo.
-• Corrigido um travamento que podia ocorrer em um chat enquanto uma fila de novas tentativas ou repetições estava em execução.
-• Os controles da galeria agora ficam ocultos enquanto uma apresentação de slides está em andamento.
-• Agora você pode apagar uma mensagem com um vídeo gerado: toque no vídeo e segure (ou clique com o botão direito) e escolha apagar.
+• Conversas só com vídeos gerados agora oferecem “Exportar mídia gerada” e “Ver galeria de mídia”. A exportação salva vídeos além de imagens.
+• A exportação automática agora também salva os vídeos gerados, além das imagens e dos vídeos que seus outros dispositivos criam para você, assim que sincronizam.
+• Os vídeos de um chat agora têm a mesma proteção de conteúdo sensível das imagens.
+• A prévia de um vídeo em um chat privado não deixa mais uma cópia descriptografada.
 
 ## whats_new_macos
 • Suporte ao ComfyUI. Crie imagens e clipes de vídeo com o ComfyUI em um computador seu. Escolha qualquer um dos modelos para imagens rápidas ou importe um fluxo de trabalho exportado do ComfyUI para vídeo e mais. Anexe uma foto para começar a partir dela.
@@ -66,6 +65,10 @@ Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com
 • Corrigido um travamento que podia ocorrer em um chat enquanto uma fila de novas tentativas ou repetições estava em execução.
 • Os controles da galeria agora ficam ocultos enquanto uma apresentação de slides está em andamento.
 • Agora você pode apagar uma mensagem com um vídeo gerado: toque no vídeo e segure (ou clique com o botão direito) e escolha apagar.
+• Conversas só com vídeos gerados agora oferecem “Exportar mídia gerada” e “Ver galeria de mídia”. A exportação salva vídeos além de imagens.
+• A exportação automática agora também salva os vídeos gerados, além das imagens e dos vídeos que seus outros dispositivos criam para você, assim que sincronizam.
+• Os vídeos de um chat agora têm a mesma proteção de conteúdo sensível das imagens.
+• A prévia de um vídeo em um chat privado não deixa mais uma cópia descriptografada.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

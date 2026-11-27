@@ -52,11 +52,10 @@ GPT 5,chat,IA,intelligenza artificiale,assistente,llm locale,llm privato,api,off
 Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno studio cinematografico, un editor fotografico e una fotocamera che risponde.
 
 ## whats_new
-• I workflow di ComfyUI ora inseriscono il tuo prompt nei campi giusti, anche quelli a più fasi. Il segnaposto {{prompt}} continua a funzionare quando ComfyUI rimuove le parentesi graffe durante l’esportazione.
-• Durante la creazione di immagini e video con ComfyUI o LocalAI, la riga di avanzamento ora mostra il nome corretto.
-• Risolto un blocco che poteva verificarsi in una chat mentre era in esecuzione una coda di nuovi tentativi o ripetizioni.
-• I controlli della galleria ora restano nascosti durante la presentazione.
-• Ora puoi eliminare un messaggio con un video generato: tieni premuto sul video (o fai clic destro) e scegli di eliminarlo.
+• Le conversazioni con soli video generati ora offrono “Esporta contenuti generati” e “Mostra galleria multimediale”. L’esportazione salva anche i video, oltre alle immagini.
+• L’esportazione automatica ora salva anche i video generati, oltre alle immagini e ai video che i tuoi altri dispositivi creano per te, non appena si sincronizzano.
+• I video in una chat ora hanno la stessa copertura per contenuti sensibili delle immagini.
+• L’anteprima di un video in una chat privata non lascia più una copia decifrata.
 
 ## whats_new_macos
 • Supporto per ComfyUI. Crea immagini e clip video con ComfyUI su un computer tuo. Scegli uno dei suoi modelli per immagini rapide oppure importa un flusso di lavoro esportato da ComfyUI per video e altro. Allega una foto per partire da quella.
@@ -66,6 +65,10 @@ Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno stu
 • Risolto un blocco che poteva verificarsi in una chat mentre era in esecuzione una coda di nuovi tentativi o ripetizioni.
 • I controlli della galleria ora restano nascosti durante la presentazione.
 • Ora puoi eliminare un messaggio con un video generato: tieni premuto sul video (o fai clic destro) e scegli di eliminarlo.
+• Le conversazioni con soli video generati ora offrono “Esporta contenuti generati” e “Mostra galleria multimediale”. L’esportazione salva anche i video, oltre alle immagini.
+• L’esportazione automatica ora salva anche i video generati, oltre alle immagini e ai video che i tuoi altri dispositivi creano per te, non appena si sincronizzano.
+• I video in una chat ora hanno la stessa copertura per contenuti sensibili delle immagini.
+• L’anteprima di un video in una chat privata non lascia più una copia decifrata.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

@@ -50,11 +50,10 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• ComfyUI workflows now put your prompt in the right boxes, including workflows with several stages. The {{prompt}} placeholder still works when ComfyUI drops its braces on export.
-• While making pictures and video with ComfyUI or LocalAI, the progress line now names the right one.
-• Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
-• Media gallery controls now stay out of the way while a slideshow plays.
-• You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
+• Conversations with only generated videos now offer Export Generated Media and View Media Gallery. Export saves videos as well as pictures.
+• Auto-export now saves generated videos too, plus pictures and videos your other devices make for you once they sync.
+• Videos in a chat now get the same sensitive content cover as pictures.
+• Previewing a video in a private chat no longer leaves a decrypted copy behind.
 
 ## whats_new_macos
 • ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
@@ -64,6 +63,10 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
 • Media gallery controls now stay out of the way while a slideshow plays.
 • You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
+• Conversations with only generated videos now offer Export Generated Media and View Media Gallery. Export saves videos as well as pictures.
+• Auto-export now saves generated videos too, plus pictures and videos your other devices make for you once they sync.
+• Videos in a chat now get the same sensitive content cover as pictures.
+• Previewing a video in a private chat no longer leaves a decrypted copy behind.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

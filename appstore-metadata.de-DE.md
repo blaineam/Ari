@@ -52,11 +52,10 @@ KI Chat,Chatbot,GPT,LLM,Textgenerator,Assistent,lokale KI,offline KI,privat,API
 Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Jetzt mit Filmstudio, Fotoeditor und einer Kamera, die antwortet.
 
 ## whats_new
-• ComfyUI-Workflows setzen deinen Prompt jetzt in die richtigen Felder, auch bei Workflows mit mehreren Stufen. Der Platzhalter {{prompt}} funktioniert weiterhin, wenn ComfyUI beim Export die Klammern entfernt.
-• Beim Erstellen von Bildern und Videos mit ComfyUI oder LocalAI nennt die Fortschrittszeile jetzt den richtigen Namen.
-• Ein Einfrieren im Chat wurde behoben, das auftreten konnte, während eine Wiederholungswarteschlange lief.
-• Die Bedienelemente der Mediengalerie bleiben jetzt ausgeblendet, während eine Diashow läuft.
-• Nachrichten mit einem erzeugten Video lassen sich jetzt löschen: Halte das Video gedrückt (oder klicke mit der rechten Maustaste darauf) und wähle die Option zum Löschen.
+• Unterhaltungen, die nur erzeugte Videos enthalten, bieten jetzt „Generierte Medien exportieren“ und „Mediengalerie ansehen“. Exportiert werden Bilder und auch Videos.
+• Der automatische Export sichert jetzt auch erzeugte Videos sowie Bilder und Videos, die deine anderen Geräte für dich erstellen, sobald sie synchronisiert sind.
+• Videos im Chat werden bei sensiblen Inhalten jetzt genauso verdeckt wie Bilder.
+• Die Vorschau eines Videos in einem privaten Chat hinterlässt keine entschlüsselte Kopie mehr.
 
 ## whats_new_macos
 • Unterstützung für ComfyUI. Erstelle Bilder und Videoclips mit ComfyUI auf einem eigenen Computer. Wähle eines seiner Modelle für schnelle Bilder oder importiere einen aus ComfyUI exportierten Workflow für Videos und mehr. Hänge ein Foto an, um davon auszugehen.
@@ -66,6 +65,10 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 • Ein Einfrieren im Chat wurde behoben, das auftreten konnte, während eine Wiederholungswarteschlange lief.
 • Die Bedienelemente der Mediengalerie bleiben jetzt ausgeblendet, während eine Diashow läuft.
 • Nachrichten mit einem erzeugten Video lassen sich jetzt löschen: Halte das Video gedrückt (oder klicke mit der rechten Maustaste darauf) und wähle die Option zum Löschen.
+• Unterhaltungen, die nur erzeugte Videos enthalten, bieten jetzt „Generierte Medien exportieren“ und „Mediengalerie ansehen“. Exportiert werden Bilder und auch Videos.
+• Der automatische Export sichert jetzt auch erzeugte Videos sowie Bilder und Videos, die deine anderen Geräte für dich erstellen, sobald sie synchronisiert sind.
+• Videos im Chat werden bei sensiblen Inhalten jetzt genauso verdeckt wie Bilder.
+• Die Vorschau eines Videos in einem privaten Chat hinterlässt keine entschlüsselte Kopie mehr.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

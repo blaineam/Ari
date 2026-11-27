@@ -52,11 +52,10 @@ GPT 5,chat,IA,intelligence artificielle,assistant,llm,api,locale,privé,hors lig
 Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Avec un studio vidéo, un éditeur photo et un appareil photo qui répond.
 
 ## whats_new
-• Les workflows ComfyUI placent désormais votre prompt dans les bons champs, y compris ceux à plusieurs étapes. L’espace réservé {{prompt}} fonctionne toujours quand ComfyUI en retire les accolades à l’export.
-• Pendant la création d’images et de vidéos avec ComfyUI ou LocalAI, la ligne de progression affiche maintenant le bon nom.
-• Correction d’un blocage qui pouvait survenir dans une conversation pendant l’exécution d’une file de nouvelles tentatives ou de répétitions.
-• Les commandes de la galerie restent désormais masquées pendant un diaporama.
-• Vous pouvez maintenant supprimer un message contenant une vidéo générée : touchez la vidéo de manière prolongée (ou faites un clic droit) et choisissez de la supprimer.
+• Les conversations qui ne contiennent que des vidéos générées proposent désormais « Exporter les médias générés » et « Afficher la galerie de médias ». L’export enregistre les vidéos en plus des images.
+• L’export automatique enregistre désormais aussi les vidéos générées, ainsi que les images et les vidéos que vos autres appareils créent pour vous, dès qu’elles sont synchronisées.
+• Les vidéos d’une conversation sont maintenant masquées en cas de contenu sensible, comme les images.
+• L’aperçu d’une vidéo dans une conversation privée ne laisse plus de copie déchiffrée.
 
 ## whats_new_macos
 • Prise en charge de ComfyUI. Créez des images et des clips vidéo avec ComfyUI sur un ordinateur qui vous appartient. Choisissez l’un de ses modèles pour des images rapides, ou importez un workflow exporté depuis ComfyUI pour la vidéo et plus encore. Joignez une photo pour partir d’elle.
@@ -66,6 +65,10 @@ Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Av
 • Correction d’un blocage qui pouvait survenir dans une conversation pendant l’exécution d’une file de nouvelles tentatives ou de répétitions.
 • Les commandes de la galerie restent désormais masquées pendant un diaporama.
 • Vous pouvez maintenant supprimer un message contenant une vidéo générée : touchez la vidéo de manière prolongée (ou faites un clic droit) et choisissez de la supprimer.
+• Les conversations qui ne contiennent que des vidéos générées proposent désormais « Exporter les médias générés » et « Afficher la galerie de médias ». L’export enregistre les vidéos en plus des images.
+• L’export automatique enregistre désormais aussi les vidéos générées, ainsi que les images et les vidéos que vos autres appareils créent pour vous, dès qu’elles sont synchronisées.
+• Les vidéos d’une conversation sont maintenant masquées en cas de contenu sensible, comme les images.
+• L’aperçu d’une vidéo dans une conversation privée ne laisse plus de copie déchiffrée.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
