@@ -1,8 +1,14 @@
 Ari Changelog
 =============
 
-Unreleased
+7.3.3
 --------------------
+* ComfyUI jobs no longer fail with "The request timed out" because one status
+  check went unanswered, as can happen while a large video model loads. Ari
+  keeps waiting and gives up only after 10 minutes of silence, or when a
+  restarted server no longer has the job. The finished file's download is
+  retried too.
+* Stopping a ComfyUI job now reliably tells the server to stop.
 * ComfyUI has a Shape setting, in the chat menu and in its settings: Automatic,
   Square, 16:9, 9:16, 4:3 or 3:4. It applies to Ari's built-in picture graphs
   and to imported workflows with {{width}} and {{height}}. Before, imported
