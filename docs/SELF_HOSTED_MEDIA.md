@@ -40,10 +40,10 @@ A ComfyUI selection is stored in `SelectedComfyUIModel` with a prefix:
   (`input.required.ckpt_name[0]`). Ari builds the graph itself:
   `CheckpointLoaderSimple → CLIPTextEncode ×2 → EmptyLatentImage → KSampler → VAEDecode → SaveImage`.
   With an attached picture the latent comes from `LoadImage → VAEEncode` and
-  the sampler's denoise is 0.7. Steps, guidance and size come from the
+  the sampler's denoise is 0.7. Steps, guidance and the base size come from the
   checkpoint's name (`ComfyUIGraph.defaults(forCheckpoint:)`: FLUX guidance 1,
-  schnell 4 steps, SD 1.5 at 512) unless `ComfyUI_Steps` / `ComfyUI_Guidance`
-  / `ComfyUI_Width` / `ComfyUI_Height` are set.
+  schnell 4 steps, SD 1.5 at 512); `ComfyUI_Steps` / `ComfyUI_Guidance`
+  override the first two. The size also follows the Shape setting (below).
 - `wf:<id>` — a workflow the user imported (`ComfyUI_Workflows`, JSON in
   UserDefaults). It must be ComfyUI's **API format** (`Workflow › Export (API)`:
   a map of node id → `{class_type, inputs}`); the UI format (`nodes` + `links`)
@@ -74,6 +74,16 @@ A ComfyUI selection is stored in `SelectedComfyUIModel` with a prefix:
 
 Import checks the same thing up front (`validateImport`): API format, and
 either `{{prompt}}` or a findable text node.
+
+### Shape
+
+`ComfyUIShape` (`ComfyUI_Shape`, set in the chat menu's ComfyUI Settings or on
+the ComfyUI settings card) decides `{{width}}` and `{{height}}` and the built-in
+graph's size: about base × base pixels (1024, or the checkpoint's native size)
+rounded to multiples of 64. Automatic (the default) takes the attached
+picture's displayed shape, limited to between 1:3 and 3:1, and is square
+without one. A workflow with no `{{width}}` / `{{height}}` keeps its own size.
+The setting belongs to the device that runs the request.
 
 ### Protocol
 

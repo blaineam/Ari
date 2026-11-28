@@ -1171,6 +1171,7 @@ struct ChatView: View {
     @AppStorage("SelectedDrawThingsModel") private var selectedDrawThingsModel = ""
     @AppStorage(ComfyUISettings.selectedModelKey) private var selectedComfyUIModel = ""
     @AppStorage(ComfyUISettings.serverURLKey) private var comfyUIServerURL = ""
+    @AppStorage(ComfyUISettings.shapeKey) private var comfyUIShape = ""
     @AppStorage(LocalAISettings.selectedModelKey) private var selectedLocalAIModel = ""
     @AppStorage(LocalAISettings.serverURLKey) private var localAIServerURL = ""
     // Live Draw Things progress lives in DrawThingsProgressStore, not here:
@@ -3012,6 +3013,19 @@ struct ChatView: View {
                     }
                 } label: {
                     Label("Grok Video Settings", systemImage: "film")
+                }
+            }
+
+            // ComfyUI picture and video settings
+            if useSelectedModel && selectedCloudProvider == .comfyUI {
+                Menu {
+                    Picker("Shape", selection: $comfyUIShape) {
+                        ForEach(ComfyUIShape.allCases) { option in
+                            Text(option.label).tag(option.rawValue)
+                        }
+                    }
+                } label: {
+                    Label("ComfyUI Settings", systemImage: "aspectratio")
                 }
             }
 

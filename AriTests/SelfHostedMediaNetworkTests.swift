@@ -7,6 +7,7 @@
 //  generate-to-temp-file path for pictures and clips.
 //
 
+import ImageIO
 import XCTest
 @testable import Ari
 
@@ -19,7 +20,7 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
     private static let keys = [
         ComfyUISettings.serverURLKey, ComfyUISettings.selectedModelKey, ComfyUISettings.checkpointsKey,
         ComfyUISettings.workflowsKey, ComfyUISettings.stepsKey, ComfyUISettings.guidanceKey,
-        ComfyUISettings.widthKey, ComfyUISettings.heightKey, ComfyUISettings.freeAfterRunKey,
+        ComfyUISettings.shapeKey, ComfyUISettings.freeAfterRunKey,
         LocalAISettings.serverURLKey, LocalAISettings.selectedModelKey, LocalAISettings.cachedModelsKey,
         LocalAISettings.videoModelsKey, LocalAISettings.stepsKey, LocalAISettings.widthKey,
         LocalAISettings.heightKey, LocalAISettings.numFramesKey, LocalAISettings.fpsKey,
@@ -294,6 +295,96 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
         let webm = await client.generateComfyUIMedia(prompt: "x", selection: "ckpt:a.safetensors")
         XCTAssertNil(webm)
         XCTAssertNotNil(client.lastImageGenerationError, "WebM can't be played, so it is refused with a message")
+    }
+
+    // MARK: ComfyUI shape
+
+    func testShapesKeepTheSamePixelCount() {
+        func size(_ shape: ComfyUIShape, _ base: Int = 1024, photo: CGSize? = nil) -> [Int] {
+            let s = shape.size(base: base, photo: photo)
+            return [s.width, s.height]
+        }
+        XCTAssertEqual(size(.automatic), [1024, 1024])
+        XCTAssertEqual(size(.square), [1024, 1024])
+        XCTAssertEqual(size(.landscape), [1344, 768])
+        XCTAssertEqual(size(.portrait), [768, 1344])
+        XCTAssertEqual(size(.classicLandscape), [1152, 896])
+        XCTAssertEqual(size(.classicPortrait), [896, 1152])
+        XCTAssertEqual(size(.landscape, 512), [704, 384])
+        XCTAssertEqual(size(.automatic, photo: CGSize(width: 4032, height: 3024)), [1152, 896])
+        XCTAssertEqual(size(.square, photo: CGSize(width: 4032, height: 3024)), [1024, 1024],
+                       "a chosen shape wins over the picture's")
+        XCTAssertEqual(size(.automatic, photo: CGSize(width: 10000, height: 100)),
+                       size(.automatic, photo: CGSize(width: 300, height: 100)))
+        XCTAssertEqual(size(.automatic, photo: .zero), [1024, 1024])
+    }
+
+    func testPictureSizeFollowsItsRotation() throws {
+        XCTAssertEqual(ComfyUIShape.pixelSize(of: try jpeg(width: 40, height: 20, orientation: 1)),
+                       CGSize(width: 40, height: 20))
+        XCTAssertEqual(ComfyUIShape.pixelSize(of: try jpeg(width: 40, height: 20, orientation: 6)),
+                       CGSize(width: 20, height: 40), "a phone photo is stored sideways")
+        XCTAssertNil(ComfyUIShape.pixelSize(of: Data("not a picture".utf8)))
+    }
+
+    func testTheStoredShapeFallsBackToAutomatic() {
+        UserDefaults.standard.removeObject(forKey: ComfyUISettings.shapeKey)
+        XCTAssertEqual(ComfyUIShape.current(), .automatic)
+        UserDefaults.standard.set("9:16", forKey: ComfyUISettings.shapeKey)
+        XCTAssertEqual(ComfyUIShape.current(), .portrait)
+        UserDefaults.standard.set("7:1", forKey: ComfyUISettings.shapeKey)
+        XCTAssertEqual(ComfyUIShape.current(), .automatic)
+        XCTAssertEqual(Set(ComfyUIShape.allCases.map(\.label)).count, ComfyUIShape.allCases.count)
+    }
+
+    func testAnImportedWorkflowIsSentTheChosenShape() async throws {
+        let sent = try await sizeSent(shape: "16:9", picture: nil)
+        XCTAssertEqual(sent, [1344, 768])
+    }
+
+    func testAutomaticShapeFollowsTheAttachedPicture() async throws {
+        let sent = try await sizeSent(shape: "", picture: try jpeg(width: 300, height: 400, orientation: 1))
+        XCTAssertEqual(sent, [896, 1152])
+    }
+
+    /// The width and height an imported workflow arrives at the server with.
+    private func sizeSent(shape: String, picture: Data?) async throws -> [Int] {
+        ComfyUISettings.serverURL = "http://gpu.local:8188"
+        UserDefaults.standard.set(shape, forKey: ComfyUISettings.shapeKey)
+        let workflow = ComfyUIWorkflow(name: "Sized", json: """
+        {"1":{"class_type":"CLIPTextEncode","inputs":{"text":"{{prompt}}"}},
+         "2":{"class_type":"EmptyLatentImage","inputs":{"width":"{{width}}","height":"{{height}}"}},
+         "3":{"class_type":"SaveImage","inputs":{"filename_prefix":"s"}}}
+        """)
+        ComfyUISettings.workflows = [workflow]
+        let output = png
+        ProviderStub.route("/ws") { _, _ in .failure(URLError(.badServerResponse)) }
+        ProviderStub.route("/upload/image") { _, _ in .json(["name": "in.png", "subfolder": ""]) }
+        ProviderStub.route("/prompt") { _, _ in .json(["prompt_id": "s1"]) }
+        ProviderStub.route("/history/s1") { _, _ in
+            self.history("s1", outputs: ["3": ["images": [["filename": "s.png", "subfolder": "", "type": "output"]]]])
+        }
+        ProviderStub.route("/view") { _, _ in .data(output) }
+
+        let client = CloudModelClient()
+        let url = await client.generateComfyUIMedia(prompt: "x", selection: "wf:\(workflow.id)", inputImage: picture)
+        let file = try XCTUnwrap(url, client.lastImageGenerationError ?? "no file")
+        try? FileManager.default.removeItem(at: file)
+        let graph = try XCTUnwrap(requests(containing: "/prompt").first?.json?["prompt"] as? [String: Any])
+        let inputs = try XCTUnwrap((graph["2"] as? [String: Any])?["inputs"] as? [String: Any])
+        return [try XCTUnwrap(inputs["width"] as? Int), try XCTUnwrap(inputs["height"] as? Int)]
+    }
+
+    private func jpeg(width: Int, height: Int, orientation: Int) throws -> Data {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     // MARK: LocalAI

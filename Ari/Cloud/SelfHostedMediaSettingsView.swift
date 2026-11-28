@@ -99,6 +99,7 @@ struct ComfyUISettingsView: View {
     @AppStorage(ComfyUISettings.serverURLKey) private var serverURL = ""
     @AppStorage(ComfyUISettings.selectedModelKey) private var selectedModel = ""
     @AppStorage(ComfyUISettings.freeAfterRunKey) private var freeAfterRun = false
+    @AppStorage(ComfyUISettings.shapeKey) private var shape = ""
     @State private var token = ""
     @State private var checkpoints: [String] = []
     @State private var workflows: [ComfyUIWorkflow] = []
@@ -168,6 +169,18 @@ struct ComfyUISettingsView: View {
             }
 
             workflowList
+
+            Picker("Shape", selection: $shape) {
+                ForEach(ComfyUIShape.allCases) { option in
+                    Text(option.label).tag(option.rawValue)
+                }
+            }
+            #if os(iOS)
+            .pickerStyle(.menu)
+            #endif
+            Text("Automatic matches an attached picture and is otherwise square. An imported workflow follows this setting only if it has {{width}} and {{height}}.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
 
             Toggle("Free GPU memory after each run", isOn: $freeAfterRun)
                 .font(.subheadline)

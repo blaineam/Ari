@@ -1,6 +1,15 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* ComfyUI has a Shape setting, in the chat menu and in its settings: Automatic,
+  Square, 16:9, 9:16, 4:3 or 3:4. It applies to Ari's built-in picture graphs
+  and to imported workflows with {{width}} and {{height}}. Before, imported
+  workflows were always asked for 1024x1024.
+* Automatic, the default, follows an attached picture's shape, so a workflow no
+  longer crops it to a square.
+
 7.3.2
 --------------------
 * A conversation with only generated videos now offers Export Generated Media

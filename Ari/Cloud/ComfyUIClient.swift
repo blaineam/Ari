@@ -24,6 +24,75 @@
 //
 
 import Foundation
+import ImageIO
+
+// MARK: - Shape
+
+/// The shape Ari asks ComfyUI for. It reaches Ari's built-in graphs and any
+/// imported workflow that has {{width}} and {{height}}. Every shape keeps
+/// about the same number of pixels, so changing it doesn't change how much
+/// work the graphics card does.
+enum ComfyUIShape: String, CaseIterable, Identifiable {
+    /// An attached picture's shape, otherwise square.
+    case automatic = ""
+    case square = "1:1"
+    case landscape = "16:9"
+    case portrait = "9:16"
+    case classicLandscape = "4:3"
+    case classicPortrait = "3:4"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .automatic: return String(localized: "Automatic")
+        case .square: return String(localized: "Square (1:1)")
+        case .landscape: return String(localized: "Landscape (16:9)")
+        case .portrait: return String(localized: "Portrait (9:16)")
+        case .classicLandscape: return String(localized: "Landscape (4:3)")
+        case .classicPortrait: return String(localized: "Portrait (3:4)")
+        }
+    }
+
+    static func current(_ defaults: UserDefaults = .standard) -> ComfyUIShape {
+        defaults.string(forKey: ComfyUISettings.shapeKey).flatMap(ComfyUIShape.init(rawValue:)) ?? .automatic
+    }
+
+    /// Width over height; `photo` only matters to `.automatic`.
+    private func ratio(photo: CGSize?) -> Double {
+        switch self {
+        case .automatic:
+            guard let photo, photo.width > 0, photo.height > 0 else { return 1 }
+            // A panorama would otherwise ask for a sliver.
+            return min(max(Double(photo.width / photo.height), 1.0 / 3), 3)
+        case .square: return 1
+        case .landscape: return 16.0 / 9
+        case .portrait: return 9.0 / 16
+        case .classicLandscape: return 4.0 / 3
+        case .classicPortrait: return 3.0 / 4
+        }
+    }
+
+    /// About `base` × `base` pixels in this shape, in the multiples of 64
+    /// that image and video models are trained on.
+    func size(base: Int, photo: CGSize? = nil) -> (width: Int, height: Int) {
+        let root = ratio(photo: photo).squareRoot()
+        func snapped(_ value: Double) -> Int { max(64, Int((value / 64).rounded()) * 64) }
+        return (snapped(Double(base) * root), snapped(Double(base) / root))
+    }
+
+    /// A picture's size as it is displayed, with its EXIF rotation applied.
+    static func pixelSize(of data: Data) -> CGSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        return (5...8).contains(orientation)
+            ? CGSize(width: height, height: width)
+            : CGSize(width: width, height: height)
+    }
+}
 
 // MARK: - Settings
 
@@ -34,8 +103,7 @@ enum ComfyUISettings {
     static let workflowsKey = "ComfyUI_Workflows"
     static let stepsKey = "ComfyUI_Steps"
     static let guidanceKey = "ComfyUI_Guidance"
-    static let widthKey = "ComfyUI_Width"
-    static let heightKey = "ComfyUI_Height"
+    static let shapeKey = "ComfyUI_Shape"
     static let freeAfterRunKey = "ComfyUI_Free_After_Run"
     static let tokenKeychainKey = "ari-comfyui-token"
 
@@ -962,6 +1030,8 @@ extension CloudModelClient {
             if let imageData = inputImage {
                 parameters.imageName = try await client.uploadImage(imageData)
             }
+            let shape = ComfyUIShape.current(defaults)
+            let photoSize = inputImage.flatMap(ComfyUIShape.pixelSize(of:))
 
             let graph: ComfyUIGraph.Graph
             let isVideo: Bool
@@ -970,8 +1040,7 @@ extension CloudModelClient {
                 guard let workflow = ComfyUISettings.workflows.first(where: { $0.id == id }) else {
                     throw ComfyUIError.server(String(localized: "That ComfyUI workflow was removed. Pick another in the model menu."))
                 }
-                parameters.width = defaults.object(forKey: ComfyUISettings.widthKey) as? Int ?? 1024
-                parameters.height = defaults.object(forKey: ComfyUISettings.heightKey) as? Int ?? 1024
+                (parameters.width, parameters.height) = shape.size(base: 1024, photo: photoSize)
                 graph = try ComfyUIGraph.fill(workflowJSON: workflow.json, parameters: parameters)
                 isVideo = workflow.producesVideo
             } else {
@@ -986,8 +1055,7 @@ extension CloudModelClient {
                 let d = ComfyUIGraph.defaults(forCheckpoint: checkpoint)
                 parameters.steps = defaults.object(forKey: ComfyUISettings.stepsKey) as? Int ?? d.steps
                 parameters.guidance = defaults.object(forKey: ComfyUISettings.guidanceKey) as? Double ?? d.guidance
-                parameters.width = defaults.object(forKey: ComfyUISettings.widthKey) as? Int ?? d.size
-                parameters.height = defaults.object(forKey: ComfyUISettings.heightKey) as? Int ?? d.size
+                (parameters.width, parameters.height) = shape.size(base: d.size, photo: photoSize)
                 graph = ComfyUIGraph.checkpointGraph(checkpoint: checkpoint, parameters: parameters)
                 isVideo = false
             }
