@@ -1093,6 +1093,14 @@ extension CloudModelClient {
         }
 
         do {
+            // Before anything is sent: the upload and the queue request both
+            // need the server up.
+            try await ServerWake().prepare(client.root) {
+                var waking = DrawThingsProgress()
+                waking.stage = .waking
+                waking.engineName = "ComfyUI"
+                handler?(waking)
+            }
             var parameters = ComfyUIGraph.Parameters(
                 prompt: prompt,
                 negativePrompt: negativePrompt ?? "",

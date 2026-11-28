@@ -506,3 +506,59 @@ struct LocalAISettingsView: View {
         chatEndpointNote = String(localized: "Added to Custom Endpoints. Its chat models are in the model picker now.")
     }
 }
+
+// MARK: - Wake-on-LAN
+
+#if os(macOS)
+struct ServerWakeSettingsView: View {
+    @AppStorage(ServerWakeSettings.macAddressKey) private var macAddress = ""
+    @State private var sent = false
+
+    private var entry: String { macAddress.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var address: [UInt8]? { MagicPacket.hardwareAddress(entry) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("If your ComfyUI, LocalAI or Ollama server doesn't answer when you send it work, Ari can wake the computer it runs on and wait up to 90 seconds. Enter the hardware (MAC) address of that computer's network adapter. The computer must be set up to wake from the network, and this Mac must be on the same one.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            HStack {
+                Image(systemName: "powersleep").foregroundColor(.indigo).frame(width: 20)
+                TextField("AA:BB:CC:DD:EE:FF", text: $macAddress)
+                    .textFieldStyle(.roundedBorder)
+                    .disableAutocorrection(true)
+                    .onChange(of: macAddress) { _, _ in sent = false }
+            }
+
+            if !entry.isEmpty && address == nil {
+                Label("That isn't a hardware address. It has twelve digits and letters A to F.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundColor(.red)
+            } else if sent {
+                Label("Wake signal sent.", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundColor(.green)
+            }
+
+            Button {
+                guard let address else { return }
+                sent = MagicPacket.broadcast(MagicPacket.packet(for: address))
+            } label: {
+                HStack {
+                    Image(systemName: "power")
+                    Text("Send Wake Signal")
+                    Spacer()
+                }
+                .foregroundColor(.accentColor)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(address == nil)
+
+            SelfHostedGuideLink()
+        }
+    }
+}
+#endif

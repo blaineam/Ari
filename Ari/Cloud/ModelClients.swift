@@ -1925,6 +1925,8 @@ extension CloudModelClient {
             throw ModelError.invalidURL
         }
 
+        try await ServerWake().prepare(validatedBase)
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1995,6 +1997,10 @@ extension CloudModelClient {
         guard let validatedBase = await EndpointValidator.connectionURL(baseURL),
               let url = URL(string: "\(validatedBase.absoluteString)/api/chat") else {
             throw ModelError.invalidURL
+        }
+
+        try await ServerWake().prepare(validatedBase) {
+            await self.setOutput(to: String(localized: "Waking the server…"))
         }
 
         var request = URLRequest(url: url)

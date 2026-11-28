@@ -337,6 +337,13 @@ extension CloudModelClient {
         handler?(working)
 
         do {
+            try await ServerWake().prepare(client.root) {
+                var waking = working
+                waking.stage = .waking
+                handler?(waking)
+            }
+            handler?(working)
+
             let steps = defaults.object(forKey: LocalAISettings.stepsKey) as? Int
             if isVideo {
                 var video = LocalAIMedia.VideoRequest(model: model, prompt: prompt)

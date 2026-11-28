@@ -323,6 +323,9 @@ struct APISettingsViewiOS: View {
             drawThingsSection
             comfyUISection
             localAISection
+            #if os(macOS)
+            serverWakeFormSection
+            #endif
             localInferenceAPISection
         case .localModels:
             EmptyView()
@@ -996,6 +999,20 @@ struct APISettingsViewiOS: View {
             LocalAISettingsView().padding(.vertical, 4)
         }
     }
+
+    #if os(macOS)
+    @ViewBuilder
+    private var serverWakeFormSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "powersleep").foregroundColor(.indigo)
+                Text("Wake a Sleeping Server").font(.headline)
+            }
+        ) {
+            ServerWakeSettingsView().padding(.vertical, 4)
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var fortressModeSection: some View {
@@ -1832,6 +1849,9 @@ struct APISettingsViewMacOS: View {
             drawThingsSection
             comfyUISection
             localAISection
+            #if os(macOS)
+            serverWakeSection
+            #endif
             localInferenceAPISection
         case .localModels:
             EmptyView()
@@ -2514,6 +2534,25 @@ struct APISettingsViewMacOS: View {
         .background(Color.gray.opacity(0.1))
         .cornerRadius(10)
     }
+
+    #if os(macOS)
+    private var serverWakeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "powersleep")
+                    .foregroundColor(.indigo)
+                    .font(.title3)
+                Text("Wake a Sleeping Server")
+                    .font(.headline)
+                Spacer()
+            }
+            ServerWakeSettingsView()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+    #endif
 
     private var localAISection: some View {
         VStack(alignment: .leading, spacing: 12) {

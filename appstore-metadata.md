@@ -55,6 +55,7 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 • New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
 
 ## whats_new_macos
+• Ari for Mac can now wake a sleeping ComfyUI, LocalAI or Ollama computer on your network when you send it work. Add its hardware address in Settings under Self-Hosted, Wake a Sleeping Server. The computer must be set up to wake from the network.
 • ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
 • Stopping a ComfyUI job now reliably stops it on the server too.
 • New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.

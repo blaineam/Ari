@@ -57,6 +57,7 @@ Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio
 • Nuevo ajuste «Forma» para ComfyUI: «Automático» sigue la imagen adjunta, o elige cuadrado, 16:9, 9:16, 4:3 o 3:4. Los flujos de trabajo importados lo respetan si usan los marcadores de ancho y alto de Ari.
 
 ## whats_new_macos
+• Ari para Mac ahora puede activar un ordenador de tu red con ComfyUI, LocalAI u Ollama que esté en reposo cuando le envías trabajo. Añade su dirección de hardware en los ajustes, en «Activar un servidor en reposo». El ordenador debe estar configurado para activarse desde la red.
 • Los trabajos de ComfyUI ya no fallan por tiempo de espera agotado solo porque el servidor estaba demasiado ocupado para responder en un momento dado. Ari sigue esperando tu imagen o vídeo.
 • Al detener un trabajo de ComfyUI, ahora también se detiene de forma fiable en el servidor.
 • Nuevo ajuste «Forma» para ComfyUI: «Automático» sigue la imagen adjunta, o elige cuadrado, 16:9, 9:16, 4:3 o 3:4. Los flujos de trabajo importados lo respetan si usan los marcadores de ancho y alto de Ari.

@@ -57,6 +57,7 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 • Neue Einstellung „Form“ für ComfyUI: „Automatisch“ richtet sich nach einem angehängten Bild, oder wähle quadratisch, 16:9, 9:16, 4:3 oder 3:4. Importierte Workflows übernehmen sie, wenn sie Aris Platzhalter für Breite und Höhe verwenden.
 
 ## whats_new_macos
+• Ari für den Mac kann jetzt einen schlafenden ComfyUI-, LocalAI- oder Ollama-Computer in deinem Netzwerk aufwecken, wenn du ihm Arbeit schickst. Gib seine Hardware-Adresse in den Einstellungen unter „Schlafenden Server aufwecken“ ein. Der Computer muss für das Aufwecken über das Netzwerk eingerichtet sein.
 • ComfyUI-Aufträge schlagen nicht mehr mit einer Zeitüberschreitung fehl, nur weil der Server kurz zu beschäftigt war, um zu antworten. Ari wartet weiter auf dein Bild oder Video.
 • Wenn du einen ComfyUI-Auftrag stoppst, wird er jetzt zuverlässig auch auf dem Server gestoppt.
 • Neue Einstellung „Form“ für ComfyUI: „Automatisch“ richtet sich nach einem angehängten Bild, oder wähle quadratisch, 16:9, 9:16, 4:3 oder 3:4. Importierte Workflows übernehmen sie, wenn sie Aris Platzhalter für Breite und Höhe verwenden.

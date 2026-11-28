@@ -3,6 +3,9 @@ Ari Changelog
 
 7.3.3
 --------------------
+* Ari for Mac can wake a sleeping ComfyUI, LocalAI or Ollama computer on the
+  same network. Enter its hardware address under Settings › Self-Hosted › Wake
+  a Sleeping Server. Mac only.
 * ComfyUI jobs no longer fail with "The request timed out" because one status
   check went unanswered, as can happen while a large video model loads. Ari
   keeps waiting and gives up only after 10 minutes of silence, or when a

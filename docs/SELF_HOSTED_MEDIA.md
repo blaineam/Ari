@@ -140,3 +140,15 @@ a large model loads. Status checks that time out, lose the connection or return
 an outage Ari checks `/queue` so a job lost to a restart fails instead of
 being polled forever. The result download is tried up to four times. Queuing
 the job is never retried, so a job can't be queued twice.
+
+## Waking a sleeping server (Mac only)
+
+`ServerWake` runs before ComfyUI and LocalAI generation and before Ollama chat.
+If a hardware address is set, the server is another machine on the local
+network, and nothing answers at its address, Ari broadcasts a Wake-on-LAN magic
+packet (255.255.255.255 and each interface's broadcast address, ports 9 and 7),
+repeats it every 10 seconds and waits up to 90 seconds. A refused or dropped
+connection counts as awake. Connection checks and model refreshes never wake
+anything. It is Mac only: a packet sent just to the sleeping computer's IP
+address did not wake it over Wi-Fi, and iOS broadcast needs the multicast
+entitlement, which Ari deliberately doesn't request.

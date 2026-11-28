@@ -57,6 +57,7 @@ Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Av
 • Nouveau réglage « Forme » pour ComfyUI : « Automatique » suit l’image jointe, ou choisissez carré, 16:9, 9:16, 4:3 ou 3:4. Les workflows importés l’appliquent s’ils utilisent les espaces réservés de largeur et de hauteur d’Ari.
 
 ## whats_new_macos
+• Ari pour Mac peut désormais réveiller un ordinateur en veille de votre réseau exécutant ComfyUI, LocalAI ou Ollama lorsque vous lui envoyez une tâche. Ajoutez son adresse matérielle dans les réglages, sous « Réveiller un serveur en veille ». L’ordinateur doit être configuré pour être réveillé par le réseau.
 • Les tâches ComfyUI n’échouent plus pour cause de délai dépassé simplement parce que le serveur était momentanément trop occupé pour répondre. Ari continue d’attendre votre image ou votre vidéo.
 • L’arrêt d’une tâche ComfyUI l’arrête désormais de façon fiable sur le serveur aussi.
 • Nouveau réglage « Forme » pour ComfyUI : « Automatique » suit l’image jointe, ou choisissez carré, 16:9, 9:16, 4:3 ou 3:4. Les workflows importés l’appliquent s’ils utilisent les espaces réservés de largeur et de hauteur d’Ari.

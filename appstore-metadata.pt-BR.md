@@ -57,6 +57,7 @@ Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com
 • Novo ajuste “Forma” para o ComfyUI: “Automático” segue a imagem anexada, ou escolha quadrado, 16:9, 9:16, 4:3 ou 3:4. Fluxos de trabalho importados seguem o ajuste quando usam os marcadores de largura e altura do Ari.
 
 ## whats_new_macos
+• O Ari para Mac agora pode despertar um computador em repouso na sua rede com ComfyUI, LocalAI ou Ollama quando você envia um trabalho. Adicione o endereço de hardware dele nos ajustes, em “Despertar um servidor em repouso”. O computador precisa estar configurado para despertar pela rede.
 • Os trabalhos do ComfyUI não falham mais por tempo esgotado só porque o servidor estava momentaneamente ocupado demais para responder. O Ari continua esperando sua imagem ou seu vídeo.
 • Ao parar um trabalho do ComfyUI, agora ele também é interrompido de forma confiável no servidor.
 • Novo ajuste “Forma” para o ComfyUI: “Automático” segue a imagem anexada, ou escolha quadrado, 16:9, 9:16, 4:3 ou 3:4. Fluxos de trabalho importados seguem o ajuste quando usam os marcadores de largura e altura do Ari.

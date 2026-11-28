@@ -57,6 +57,7 @@ Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno stu
 • Nuova impostazione “Forma” per ComfyUI: “Automatico” segue l’immagine allegata, oppure scegli quadrato, 16:9, 9:16, 4:3 o 3:4. I flussi di lavoro importati la rispettano se usano i segnaposto di larghezza e altezza di Ari.
 
 ## whats_new_macos
+• Ari per Mac ora può riattivare un computer in stop sulla tua rete con ComfyUI, LocalAI o Ollama quando gli invii un lavoro. Aggiungi il suo indirizzo hardware nelle impostazioni, in “Riattiva un server in stop”. Il computer deve essere configurato per riattivarsi dalla rete.
 • I lavori di ComfyUI non falliscono più per timeout solo perché il server era momentaneamente troppo occupato per rispondere. Ari continua ad aspettare la tua immagine o il tuo video.
 • Quando interrompi un lavoro di ComfyUI, ora viene fermato in modo affidabile anche sul server.
 • Nuova impostazione “Forma” per ComfyUI: “Automatico” segue l’immagine allegata, oppure scegli quadrato, 16:9, 9:16, 4:3 o 3:4. I flussi di lavoro importati la rispettano se usano i segnaposto di larghezza e altezza di Ari.

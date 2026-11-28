@@ -150,6 +150,7 @@ struct DrawThingsCatalog: Codable, Sendable {
 // MARK: - Progress
 
 enum DrawThingsStage: String, Sendable {
+    case waking
     case connecting
     case encodingText
     case encodingImage
@@ -164,6 +165,7 @@ enum DrawThingsStage: String, Sendable {
 
     var label: String {
         switch self {
+        case .waking: return "Waking the server"
         case .connecting: return "Connecting"
         case .encodingText: return "Reading prompt"
         case .encodingImage: return "Encoding image"
