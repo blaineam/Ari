@@ -286,7 +286,9 @@
 		C0FF0E0300000000000000B1 /* SelfHostedMediaSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */; };
 		C0FF0E0300000000000000B2 /* SelfHostedMediaSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */; };
 		C0FF0E0200000000000000B1 /* LocalAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0200000000000000A1 /* LocalAIClient.swift */; };
+		38BBA45D4382687B6E54B244 /* ServerWake.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA644FF2435FE52C7BBAE87C /* ServerWake.swift */; };
 		C0FF0E0200000000000000B2 /* LocalAIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0200000000000000A1 /* LocalAIClient.swift */; };
+		898219797CAB1923774263E9 /* ServerWake.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA644FF2435FE52C7BBAE87C /* ServerWake.swift */; };
 		C0FF0E0100000000000000B1 /* ComfyUIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0100000000000000A1 /* ComfyUIClient.swift */; };
 		C0FF0E0100000000000000B2 /* ComfyUIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF0E0100000000000000A1 /* ComfyUIClient.swift */; };
 		0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -751,6 +753,7 @@
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
 		C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfHostedMediaSettingsView.swift; sourceTree = "<group>"; };
 		C0FF0E0200000000000000A1 /* LocalAIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIClient.swift; sourceTree = "<group>"; };
+		CA644FF2435FE52C7BBAE87C /* ServerWake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerWake.swift; sourceTree = "<group>"; };
 		C0FF0E0100000000000000A1 /* ComfyUIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComfyUIClient.swift; sourceTree = "<group>"; };
 		AA00000100000002SELFHST1 /* SelfHostLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfHostLoopback.swift; sourceTree = "<group>"; };
 		AA00000100000006GROKAUTH1 /* GrokAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokAuthService.swift; sourceTree = "<group>"; };
@@ -1119,6 +1122,7 @@
 				AA00000100000002FORTRES1 /* FortressMode.swift */,
 				C0FF0E0300000000000000A1 /* SelfHostedMediaSettingsView.swift */,
 				C0FF0E0200000000000000A1 /* LocalAIClient.swift */,
+				CA644FF2435FE52C7BBAE87C /* ServerWake.swift */,
 				C0FF0E0100000000000000A1 /* ComfyUIClient.swift */,
 				AA00000100000002SELFHST1 /* SelfHostLoopback.swift */,
 				AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */,
@@ -1775,6 +1779,7 @@
 				AA00000100000005FORTRES2 /* FortressMode.swift in Sources */,
 				C0FF0E0300000000000000B1 /* SelfHostedMediaSettingsView.swift in Sources */,
 				C0FF0E0200000000000000B1 /* LocalAIClient.swift in Sources */,
+				38BBA45D4382687B6E54B244 /* ServerWake.swift in Sources */,
 				C0FF0E0100000000000000B1 /* ComfyUIClient.swift in Sources */,
 				AA00000100000005SELFHST2 /* SelfHostLoopback.swift in Sources */,
 				AA0000010000001CMEDIAC2 /* MediaItemsCache.swift in Sources */,
@@ -1980,6 +1985,7 @@
 				0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */,
 				C0FF0E0300000000000000B2 /* SelfHostedMediaSettingsView.swift in Sources */,
 				C0FF0E0200000000000000B2 /* LocalAIClient.swift in Sources */,
+				898219797CAB1923774263E9 /* ServerWake.swift in Sources */,
 				C0FF0E0100000000000000B2 /* ComfyUIClient.swift in Sources */,
 				AA00000100000005SELFHST3 /* SelfHostLoopback.swift in Sources */,
 				AA0000010000001DMEDIAC3 /* MediaItemsCache.swift in Sources */,
