@@ -224,6 +224,26 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
         XCTAssertEqual(requests(containing: "/prompt").count, 1, "the job must not be queued twice")
     }
 
+    func testComfyUIRunWakesAServerThatGoesQuietMidJob() async throws {
+        var client = try comfy()
+        client.retryDelay = 0
+        var woken: [URL] = []
+        client.rewake = { woken.append($0) }
+        stubQueuedJob()
+        var polls = 0
+        ProviderStub.route("/history/p1") { _, _ in
+            polls += 1
+            switch polls {
+            case 1: return .json([:])
+            case 2: return .failure(URLError(.timedOut))
+            default: return self.finished
+            }
+        }
+        _ = try await client.run([:], isVideo: true, progress: nil)
+        XCTAssertEqual(woken, [client.root])
+        XCTAssertEqual(requests(containing: "/prompt").count, 1)
+    }
+
     func testComfyUIRunGivesUpAfterALongSilence() async throws {
         var client = try comfy()
         client.retryDelay = 0.01

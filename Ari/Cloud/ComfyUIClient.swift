@@ -756,6 +756,10 @@ struct ComfyUIClient {
     /// one request's timeout while the job itself carries on.
     var outageTolerance: TimeInterval = 600
     var retryDelay: TimeInterval = 5
+    /// Called when a status check goes unanswered mid-job: the computer may
+    /// have gone back to sleep. Does nothing unless wake is set up (Mac only),
+    /// and sends nothing if the machine still answers.
+    var rewake: (URL) async throws -> Void = { _ = try await ServerWake().wakeIfAsleep($0) }
 
     init?(serverURL: String = ComfyUISettings.serverURL, token: String? = ComfyUISettings.token) {
         guard let root = ComfyUIURL.root(from: serverURL) else { return nil }
@@ -991,6 +995,8 @@ struct ComfyUIClient {
                 let since = silentSince ?? Date()
                 silentSince = since
                 if Date().timeIntervalSince(since) >= outageTolerance { throw ComfyUIError.lostContact }
+                // A cancellation here is picked up at the top of the loop.
+                try? await rewake(root)
                 try? await pause(retryDelay)
                 continue
             }

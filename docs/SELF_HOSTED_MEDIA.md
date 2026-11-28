@@ -149,6 +149,7 @@ network, and nothing answers at its address, Ari broadcasts a Wake-on-LAN magic
 packet (255.255.255.255 and each interface's broadcast address, ports 9 and 7),
 repeats it every 10 seconds and waits up to 90 seconds. A refused or dropped
 connection counts as awake. Connection checks and model refreshes never wake
-anything. It is Mac only: a packet sent just to the sleeping computer's IP
+anything. During a ComfyUI job, an unanswered status check runs the same wake
+step again, in case the computer went back to sleep. It is Mac only: a packet sent just to the sleeping computer's IP
 address did not wake it over Wi-Fi, and iOS broadcast needs the multicast
 entitlement, which Ari deliberately doesn't request.
