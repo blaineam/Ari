@@ -193,6 +193,97 @@ final class SelfHostedMediaNetworkTests: XCTestCase {
         }
     }
 
+    private func stubQueuedJob() {
+        ProviderStub.route("/ws") { _, _ in .failure(URLError(.badServerResponse)) }
+        ProviderStub.route("/prompt") { _, _ in .json(["prompt_id": "p1"]) }
+    }
+
+    private var finished: ProviderStub.Reply {
+        history("p1", outputs: ["9": ["videos": [["filename": "out.mp4", "subfolder": "", "type": "output"]]]])
+    }
+
+    func testComfyUIRunSurvivesUnansweredStatusChecks() async throws {
+        var client = try comfy()
+        client.retryDelay = 0
+        stubQueuedJob()
+        var polls = 0
+        ProviderStub.route("/history/p1") { _, _ in
+            polls += 1
+            switch polls {
+            case 1: return .failure(URLError(.timedOut))
+            case 2: return .failure(URLError(.networkConnectionLost))
+            case 3: return .text("busy", status: 503)
+            case 4: return .json([:])
+            case 5: return .failure(URLError(.timedOut))
+            default: return self.finished
+            }
+        }
+        ProviderStub.route("/queue") { _, _ in .json(["queue_running": [[0, "p1"]], "queue_pending": []]) }
+        let files = try await client.run([:], isVideo: true, progress: nil)
+        XCTAssertEqual(files.map(\.filename), ["out.mp4"])
+        XCTAssertEqual(requests(containing: "/prompt").count, 1, "the job must not be queued twice")
+    }
+
+    func testComfyUIRunGivesUpAfterALongSilence() async throws {
+        var client = try comfy()
+        client.retryDelay = 0.01
+        client.outageTolerance = 0.05
+        stubQueuedJob()
+        ProviderStub.route("/history/p1") { _, _ in .failure(URLError(.timedOut)) }
+        do {
+            _ = try await client.run([:], isVideo: true, progress: nil)
+            XCTFail("expected the run to give up")
+        } catch ComfyUIError.lostContact {}
+        XCTAssertGreaterThan(requests(containing: "/history/p1").count, 1)
+    }
+
+    func testComfyUIRunReportsAJobTheServerForgot() async throws {
+        var client = try comfy()
+        client.retryDelay = 0
+        stubQueuedJob()
+        var polls = 0
+        ProviderStub.route("/history/p1") { _, _ in
+            polls += 1
+            return polls == 1 ? .failure(URLError(.cannotConnectToHost)) : .json([:])
+        }
+        ProviderStub.route("/queue") { _, _ in .json(["queue_running": [], "queue_pending": []]) }
+        do {
+            _ = try await client.run([:], isVideo: false, progress: nil)
+            XCTFail("expected a missing job")
+        } catch ComfyUIError.jobGone {}
+    }
+
+    func testComfyUIDownloadRetriesATimeoutButNotARefusal() async throws {
+        var client = try comfy()
+        client.retryDelay = 0
+        let file = ComfyUIOutputFile(filename: "out.mp4", subfolder: "", type: "output")
+        ProviderStub.enqueue(.failure(URLError(.timedOut)), .data(Data("clip".utf8)))
+        let data = try await client.download(file)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "clip")
+
+        ProviderStub.enqueue(.text("no", status: 404))
+        do {
+            _ = try await client.download(file)
+            XCTFail("a 404 is final")
+        } catch {}
+        XCTAssertEqual(requests(containing: "/view").count, 3)
+    }
+
+    func testStoppingAComfyUIRunInterruptsTheServer() async throws {
+        let client = try comfy()
+        stubQueuedJob()
+        ProviderStub.route("/history/p1") { _, _ in .json([:]) }
+        ProviderStub.route("/interrupt") { _, _ in .json([:]) }
+        let run = Task { try await client.run([:], isVideo: true, progress: nil) }
+        while requests(containing: "/history/p1").isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        run.cancel()
+        do {
+            _ = try await run.value
+            XCTFail("expected cancellation")
+        } catch is CancellationError {}
+        XCTAssertEqual(requests(containing: "/interrupt").count, 1)
+    }
+
     func testComfyUIInterruptAndFreeMemoryPostToTheServer() async throws {
         let client = try comfy()
         ProviderStub.route("/interrupt") { _, _ in .json([:]) }

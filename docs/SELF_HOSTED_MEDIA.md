@@ -131,3 +131,12 @@ LocalAI reports no progress; the row shows an indeterminate "Generating".
 (placeholders, wiring, seeds, LoadImage, UI-format refusal), history and
 rejection parsing, checkpoint listing, URL normalisation, the progress
 tracker, LocalAI request bodies and response shapes, and image routing.
+
+## Slow or unanswered servers
+
+ComfyUI's web server can stop answering for a while during a job, mostly while
+a large model loads. Status checks that time out, lose the connection or return
+502, 503 or 504 are retried for up to 10 minutes of continuous silence. After
+an outage Ari checks `/queue` so a job lost to a restart fails instead of
+being polled forever. The result download is tried up to four times. Queuing
+the job is never retried, so a job can't be queued twice.

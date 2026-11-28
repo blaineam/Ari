@@ -722,6 +722,8 @@ enum ComfyUIError: LocalizedError {
     case http(Int)
     case noOutput
     case unplayableVideo(String)
+    case lostContact
+    case jobGone
 
     var errorDescription: String? {
         switch self {
@@ -735,6 +737,10 @@ enum ComfyUIError: LocalizedError {
             return String(localized: "ComfyUI answered with HTTP \(code).")
         case .noOutput:
             return String(localized: "ComfyUI finished without saving a picture or clip. Make sure the workflow ends in a Save Image or Save Video node.")
+        case .lostContact:
+            return String(localized: "Ari lost contact with ComfyUI. The job may still finish there. Check that the computer is awake and on the network.")
+        case .jobGone:
+            return String(localized: "ComfyUI no longer has this job. It may have restarted. Try again.")
         case .unplayableVideo(let ext):
             return String(localized: "ComfyUI saved a .\(ext) clip, which Apple devices can't play. Set the workflow's video node to save MP4 (H.264).")
         }
@@ -745,6 +751,11 @@ struct ComfyUIClient {
     let root: URL
     let token: String?
     var session: URLSession = UnpinnedSession.shared
+    /// How long the server may stay silent during a job before Ari gives up.
+    /// Loading a large video model can stall ComfyUI's web server well past
+    /// one request's timeout while the job itself carries on.
+    var outageTolerance: TimeInterval = 600
+    var retryDelay: TimeInterval = 5
 
     init?(serverURL: String = ComfyUISettings.serverURL, token: String? = ComfyUISettings.token) {
         guard let root = ComfyUIURL.root(from: serverURL) else { return nil }
@@ -832,6 +843,8 @@ struct ComfyUIClient {
         var request = request("prompt", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["prompt": graph, "client_id": clientID])
+        // Not retried: a lost reply may still have queued the job.
+        request.timeoutInterval = 120
         let (data, response) = try await session.data(for: request)
         let body = try checked(data, response)
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -851,8 +864,53 @@ struct ComfyUIClient {
         var request = URLRequest(url: url)
         request.timeoutInterval = 300
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await session.data(for: request)
-        return try checked(data, response)
+        var attempt = 1
+        while true {
+            do {
+                let (data, response) = try await session.data(for: request)
+                return try checked(data, response)
+            } catch where attempt < 4 && !Task.isCancelled && Self.isTransient(error) {
+                attempt += 1
+                try await pause(retryDelay)
+            }
+        }
+    }
+
+    /// A failure that says nothing about the job: the server or the network
+    /// didn't answer this once.
+    static func isTransient(_ error: Error) -> Bool {
+        if let error = error as? URLError {
+            return [.timedOut, .networkConnectionLost, .notConnectedToInternet,
+                    .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(error.code)
+        }
+        if case ComfyUIError.http(let code) = error { return [502, 503, 504].contains(code) }
+        return false
+    }
+
+    private func pause(_ seconds: TimeInterval) async throws {
+        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+
+    /// Whether the job is still running or waiting (`/queue` entries are
+    /// `[number, prompt_id, …]`).
+    private func isQueued(promptID: String) async throws -> Bool {
+        let (data, response) = try await session.data(for: request("queue"))
+        let body = try checked(data, response)
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let running = json["queue_running"] as? [[Any]],
+              let waiting = json["queue_pending"] as? [[Any]] else { return true }
+        return (running + waiting).contains { $0.count > 1 && $0[1] as? String == promptID }
+    }
+
+    /// One look at the job. After an outage, also makes sure a pending job
+    /// still exists: a restarted server forgets it and would be polled forever.
+    private func check(promptID: String, afterOutage: Bool) async throws -> ComfyUIHistory.State {
+        let state = try await history(promptID: promptID)
+        guard afterOutage, state == .pending, try await !isQueued(promptID: promptID) else { return state }
+        // It may have finished between the two requests.
+        let latest = try await history(promptID: promptID)
+        if latest == .pending { throw ComfyUIError.jobGone }
+        return latest
     }
 
     func interrupt() async {
@@ -905,23 +963,36 @@ struct ComfyUIClient {
         defer { listener?.cancel() }
 
         let started = Date()
+        var silentSince: Date?
         while true {
             if Task.isCancelled {
-                await interrupt()
+                // A cancelled task cancels its own requests, so send the
+                // interrupt from a fresh one.
+                await Task { await interrupt() }.value
                 throw CancellationError()
             }
-            switch try await history(promptID: promptID) {
-            case .finished(let files):
-                var done = DrawThingsProgress()
-                done.stage = .receiving
-                done.fractionCompleted = 1
-                done.isVideo = isVideo
-                progress?(done)
-                return files
-            case .failed(let message):
-                throw ComfyUIError.server(message)
-            case .pending:
-                break
+            do {
+                switch try await check(promptID: promptID, afterOutage: silentSince != nil) {
+                case .finished(let files):
+                    var done = DrawThingsProgress()
+                    done.stage = .receiving
+                    done.fractionCompleted = 1
+                    done.isVideo = isVideo
+                    progress?(done)
+                    return files
+                case .failed(let message):
+                    throw ComfyUIError.server(message)
+                case .pending:
+                    silentSince = nil
+                }
+            } catch {
+                if Task.isCancelled { continue }
+                guard Self.isTransient(error) else { throw error }
+                let since = silentSince ?? Date()
+                silentSince = since
+                if Date().timeIntervalSince(since) >= outageTolerance { throw ComfyUIError.lostContact }
+                try? await pause(retryDelay)
+                continue
             }
             // Pictures take seconds, clips can take many minutes; ease off.
             let waited = Date().timeIntervalSince(started)

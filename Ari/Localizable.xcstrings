@@ -101134,6 +101134,110 @@
           }
         }
       }
+    },
+    "Ari lost contact with ComfyUI. The job may still finish there. Check that the computer is awake and on the network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari hat den Kontakt zu ComfyUI verloren. Der Auftrag wird dort möglicherweise trotzdem fertiggestellt. Prüfe, ob der Computer wach und mit dem Netzwerk verbunden ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari perdió el contacto con ComfyUI. Es posible que el trabajo termine allí de todos modos. Comprueba que el ordenador esté activo y conectado a la red."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari a perdu le contact avec ComfyUI. La tâche peut tout de même s’y terminer. Vérifiez que l’ordinateur est allumé, hors veille et connecté au réseau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari ha perso il contatto con ComfyUI. Il lavoro potrebbe comunque terminare lì. Verifica che il computer sia attivo e connesso alla rete."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUIとの接続が切れました。ジョブはComfyUI側で完了する可能性があります。コンピュータがスリープしておらず、ネットワークに接続されていることを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI와의 연결이 끊겼습니다. 작업은 ComfyUI에서 계속 완료될 수 있습니다. 컴퓨터가 깨어 있고 네트워크에 연결되어 있는지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari perdeu o contato com o ComfyUI. O trabalho ainda pode ser concluído lá. Verifique se o computador está ativo e conectado à rede."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 与 ComfyUI 失去了联系。任务仍可能在那边完成。请确认电脑未进入睡眠且已连接网络。"
+          }
+        }
+      }
+    },
+    "ComfyUI no longer has this job. It may have restarted. Try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI hat diesen Auftrag nicht mehr. Möglicherweise wurde es neu gestartet. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI ya no tiene este trabajo. Es posible que se haya reiniciado. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI n’a plus cette tâche. Il a peut-être redémarré. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI non ha più questo lavoro. Potrebbe essersi riavviato. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUIにこのジョブがありません。再起動した可能性があります。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI에 이 작업이 더 이상 없습니다. 다시 시작되었을 수 있습니다. 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ComfyUI não tem mais este trabalho. Ele pode ter sido reiniciado. Tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ComfyUI 中已没有此任务。它可能已重新启动。请重试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
