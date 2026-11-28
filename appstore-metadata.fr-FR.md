@@ -60,6 +60,17 @@ Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Av
 • Les tâches ComfyUI n’échouent plus pour cause de délai dépassé simplement parce que le serveur était momentanément trop occupé pour répondre. Ari continue d’attendre votre image ou votre vidéo.
 • L’arrêt d’une tâche ComfyUI l’arrête désormais de façon fiable sur le serveur aussi.
 • Nouveau réglage « Forme » pour ComfyUI : « Automatique » suit l’image jointe, ou choisissez carré, 16:9, 9:16, 4:3 ou 3:4. Les workflows importés l’appliquent s’ils utilisent les espaces réservés de largeur et de hauteur d’Ari.
+• Prise en charge de ComfyUI. Créez des images et des clips vidéo avec ComfyUI sur un ordinateur qui vous appartient. Choisissez l’un de ses modèles pour des images rapides, ou importez un workflow exporté depuis ComfyUI pour la vidéo et plus encore. Joignez une photo pour partir d’elle.
+• Prise en charge de LocalAI. Créez des images et des clips avec les modèles de LocalAI, et ajoutez ses modèles de chat et de vision à Ari d’un simple toucher.
+• En mode Forteresse, les deux comptent comme votre propre réseau tant que leur adresse est sur votre réseau.
+• Davantage d’Ari est traduit, dont l’export automatique, l’épinglage et l’archivage, et les recettes Luma.
+• Correction d’un blocage qui pouvait survenir dans une conversation pendant l’exécution d’une file de nouvelles tentatives ou de répétitions.
+• Les commandes de la galerie restent désormais masquées pendant un diaporama.
+• Vous pouvez maintenant supprimer un message contenant une vidéo générée : touchez la vidéo de manière prolongée (ou faites un clic droit) et choisissez de la supprimer.
+• Les conversations qui ne contiennent que des vidéos générées proposent désormais « Exporter les médias générés » et « Afficher la galerie de médias ». L’export enregistre les vidéos en plus des images.
+• L’export automatique enregistre désormais aussi les vidéos générées, ainsi que les images et les vidéos que vos autres appareils créent pour vous, dès qu’elles sont synchronisées.
+• Les vidéos d’une conversation sont maintenant masquées en cas de contenu sensible, comme les images.
+• L’aperçu d’une vidéo dans une conversation privée ne laisse plus de copie déchiffrée.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

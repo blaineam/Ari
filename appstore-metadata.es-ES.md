@@ -60,6 +60,17 @@ Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio
 • Los trabajos de ComfyUI ya no fallan por tiempo de espera agotado solo porque el servidor estaba demasiado ocupado para responder en un momento dado. Ari sigue esperando tu imagen o vídeo.
 • Al detener un trabajo de ComfyUI, ahora también se detiene de forma fiable en el servidor.
 • Nuevo ajuste «Forma» para ComfyUI: «Automático» sigue la imagen adjunta, o elige cuadrado, 16:9, 9:16, 4:3 o 3:4. Los flujos de trabajo importados lo respetan si usan los marcadores de ancho y alto de Ari.
+• Compatibilidad con ComfyUI. Crea imágenes y clips de vídeo con ComfyUI en un ordenador tuyo. Elige cualquiera de sus modelos para imágenes rápidas o importa un flujo de trabajo exportado desde ComfyUI para vídeo y más. Adjunta una foto para partir de ella.
+• Compatibilidad con LocalAI. Crea imágenes y clips con los modelos de LocalAI y añade sus modelos de chat y visión a Ari con un toque.
+• En el Modo Fortaleza, ambos cuentan como tu propia red mientras su dirección esté en tu red.
+• Más partes de Ari están traducidas, como la exportación automática, fijar y archivar, y las recetas de Luma.
+• Se ha corregido un bloqueo que podía producirse en un chat mientras se ejecutaba una cola de reintentos o repeticiones.
+• Los controles de la galería ya no estorban mientras se reproduce un pase de diapositivas.
+• Ya puedes eliminar un mensaje con un vídeo generado: mantén pulsado el vídeo (o haz clic derecho en él) y elige la opción para eliminarlo.
+• Las conversaciones que solo tienen vídeos generados ya ofrecen «Exportar contenido generado» y «Ver galería multimedia». La exportación guarda vídeos además de imágenes.
+• La exportación automática ahora guarda también los vídeos generados, y las imágenes y los vídeos que tus otros dispositivos crean para ti en cuanto se sincronizan.
+• Los vídeos de un chat ya tienen la misma protección de contenido sensible que las imágenes.
+• La vista previa de un vídeo en un chat privado ya no deja una copia descifrada.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

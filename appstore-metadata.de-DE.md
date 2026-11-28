@@ -60,6 +60,17 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 • ComfyUI-Aufträge schlagen nicht mehr mit einer Zeitüberschreitung fehl, nur weil der Server kurz zu beschäftigt war, um zu antworten. Ari wartet weiter auf dein Bild oder Video.
 • Wenn du einen ComfyUI-Auftrag stoppst, wird er jetzt zuverlässig auch auf dem Server gestoppt.
 • Neue Einstellung „Form“ für ComfyUI: „Automatisch“ richtet sich nach einem angehängten Bild, oder wähle quadratisch, 16:9, 9:16, 4:3 oder 3:4. Importierte Workflows übernehmen sie, wenn sie Aris Platzhalter für Breite und Höhe verwenden.
+• Unterstützung für ComfyUI. Erstelle Bilder und Videoclips mit ComfyUI auf einem eigenen Computer. Wähle eines seiner Modelle für schnelle Bilder oder importiere einen aus ComfyUI exportierten Workflow für Videos und mehr. Hänge ein Foto an, um davon auszugehen.
+• Unterstützung für LocalAI. Erstelle Bilder und Clips mit den Modellen von LocalAI und füge seine Chat- und Bilderkennungsmodelle mit einem Tippen zu Ari hinzu.
+• Beide gelten im Festungsmodus als dein eigenes Netzwerk, solange ihre Adresse in deinem Netzwerk liegt.
+• Mehr von Ari ist übersetzt, darunter Auto-Export, Anheften und Archivieren sowie Luma-Rezepte.
+• Ein Einfrieren im Chat wurde behoben, das auftreten konnte, während eine Wiederholungswarteschlange lief.
+• Die Bedienelemente der Mediengalerie bleiben jetzt ausgeblendet, während eine Diashow läuft.
+• Nachrichten mit einem erzeugten Video lassen sich jetzt löschen: Halte das Video gedrückt (oder klicke mit der rechten Maustaste darauf) und wähle die Option zum Löschen.
+• Unterhaltungen, die nur erzeugte Videos enthalten, bieten jetzt „Generierte Medien exportieren“ und „Mediengalerie ansehen“. Exportiert werden Bilder und auch Videos.
+• Der automatische Export sichert jetzt auch erzeugte Videos sowie Bilder und Videos, die deine anderen Geräte für dich erstellen, sobald sie synchronisiert sind.
+• Videos im Chat werden bei sensiblen Inhalten jetzt genauso verdeckt wie Bilder.
+• Die Vorschau eines Videos in einem privaten Chat hinterlässt keine entschlüsselte Kopie mehr.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
