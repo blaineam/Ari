@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.3.4
 --------------------
 * Sensitive content you revealed is blurred again after you leave the app,
   including with an on-device model selected. Before, the reveal could still be

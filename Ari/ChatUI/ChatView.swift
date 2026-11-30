@@ -2064,6 +2064,11 @@ struct ChatView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
+                // sca.reveal-reguard-on-return, for as long as this view is
+                // alive. ContentView does the same, because unloading the local
+                // model destroys this view.
+                SensitiveMediaGuard.shared.reguardRevealedContent()
+
                 // Stop any ongoing repeat requests when app goes to background
                 if isRepeating {
                     shouldStopRepeating = true
