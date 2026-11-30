@@ -51,9 +51,27 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 
 ## whats_new
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
+• ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
+• Stopping a ComfyUI job now reliably stops it on the server too.
+• New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
 
 ## whats_new_macos
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
+• Ari for Mac can now wake a sleeping ComfyUI, LocalAI or Ollama computer on your network when you send it work. Add its hardware address in Settings under Self-Hosted, Wake a Sleeping Server. The computer must be set up to wake from the network.
+• ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
+• Stopping a ComfyUI job now reliably stops it on the server too.
+• New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
+• ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
+• LocalAI support. Make pictures and clips with LocalAI's models, and add its chat and vision models to Ari in one tap.
+• Both count as your own network under Fortress Mode while their address is on your network.
+• More of Ari is translated, including Auto-Export, pinning and archiving, and Luma recipes.
+• Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
+• Media gallery controls now stay out of the way while a slideshow plays.
+• You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
+• Conversations with only generated videos now offer Export Generated Media and View Media Gallery. Export saves videos as well as pictures.
+• Auto-export now saves generated videos too, plus pictures and videos your other devices make for you once they sync.
+• Videos in a chat now get the same sensitive content cover as pictures.
+• Previewing a video in a private chat no longer leaves a decrypted copy behind.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
