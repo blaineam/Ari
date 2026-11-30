@@ -839,10 +839,6 @@ struct ChatView: View {
     // observed so the blur recomputes as media is analyzed, the user reveals,
     // or age verification lands.
     @ObservedObject private var sensitiveGuard = SensitiveMediaGuard.shared
-    // sca.reveal-reguard-on-return: armed on a REAL .background so the next
-    // .active re-blurs revealed sensitive content (a reveal is ephemeral and
-    // must not survive backgrounding). Not armed by transient .inactive churn.
-    @State private var didBackgroundSinceReveal = false
 
     init(_ bot: Bot) {
         self.bot = bot
@@ -2068,14 +2064,6 @@ struct ChatView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
-                // sca.reveal-reguard-on-return: a reveal is EPHEMERAL. Arm the
-                // re-guard on a REAL background so the next .active re-blurs all
-                // revealed sensitive content. We gate on .background (not the
-                // transient .inactive that fires for a control-center pull-down
-                // or the app switcher peek) so only a genuine background→
-                // foreground round-trip clears the reveal.
-                didBackgroundSinceReveal = true
-
                 // Stop any ongoing repeat requests when app goes to background
                 if isRepeating {
                     shouldStopRepeating = true
@@ -2104,13 +2092,6 @@ struct ChatView: View {
                 // Pins and archives made on another device while this one was
                 // away or open in the background.
                 chatModel.adoptOrganizationFromIndex()
-                // sca.reveal-reguard-on-return: returning to the foreground from
-                // a real background re-guards (re-blurs) all previously revealed
-                // sensitive content. The reveal does NOT survive backgrounding.
-                if didBackgroundSinceReveal {
-                    didBackgroundSinceReveal = false
-                    SensitiveMediaGuard.shared.reguardRevealedContent()
-                }
                 // Handle re-authentication for private conversations ONLY if one was active
                 if let privateConvID = pendingPrivateConversationAuth {
                     print("🔓 Need to re-authenticate for private conversation \(privateConvID)")

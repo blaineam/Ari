@@ -1,6 +1,12 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Sensitive content you revealed is blurred again after you leave the app,
+  including with an on-device model selected. Before, the reveal could still be
+  in effect when you came back.
+
 7.3.3
 --------------------
 * Ari for Mac can wake a sleeping ComfyUI, LocalAI or Ollama computer on the

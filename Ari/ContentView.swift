@@ -356,6 +356,13 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:
+                // sca.reveal-reguard-on-return: a reveal is EPHEMERAL, so forget
+                // it on a real background (not the transient .inactive of Control
+                // Center or the app switcher peek). Done here, in the root view:
+                // unloading the local model below destroys ChatView, and anything
+                // it remembered to do on the way back goes with it.
+                SensitiveMediaGuard.shared.reguardRevealedContent()
+
                 // Save conversations before going to background
                 ChatModel.shared.save()
 

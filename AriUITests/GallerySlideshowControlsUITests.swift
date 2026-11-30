@@ -101,7 +101,10 @@ final class GallerySlideshowControlsUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         attach(app, "after-playing")
-        XCTAssertFalse(app.staticTexts["1 / 5"].exists, "the slideshow never left the first slide")
+        // The show is still playing and loops, so on a slow machine a full lap can bring it
+        // back to 1 / 5. Wait for any later slide: one that never advances stays on 1 / 5.
+        let laterSlide = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[2-5] / 5")).firstMatch
+        XCTAssertTrue(laterSlide.waitForExistence(timeout: 8), "the slideshow never left the first slide")
     }
 
     @MainActor
