@@ -827,6 +827,14 @@ struct AriApp: App {
         }
         .defaultSize(width: 1100, height: 740)
         .windowResizability(.contentMinSize)
+
+        Window("Soundboard", id: SoundboardWindow.windowID) {
+            PrivacyBlurWrapper {
+                SoundboardView()
+            }
+        }
+        .defaultSize(width: 620, height: 720)
+        .windowResizability(.contentMinSize)
         #endif
     }
 }

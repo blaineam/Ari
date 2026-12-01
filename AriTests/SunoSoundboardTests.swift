@@ -1,0 +1,344 @@
+//
+//  SunoSoundboardTests.swift
+//  AriTests
+//
+//  Connecting Suno hands Ari a token that can spend the person's credits, so
+//  these are mostly about where that token may go and when it must not be used.
+//  Suno is a stub, the browser is a closure and the sign-in lives in memory.
+//
+
+import XCTest
+@testable import Ari
+
+private final class SunoStubProtocol: URLProtocol {
+    struct Reply {
+        var status = 200
+        var type = "application/json"
+        var body = ""
+        var headers: [String: String] = [:]
+    }
+    /// Answers by request; every request is recorded.
+    nonisolated(unsafe) static var answer: (URLRequest, String) -> Reply = { _, _ in Reply(status: 404) }
+    nonisolated(unsafe) static var seen: [(request: URLRequest, body: String)] = []
+    private static let lock = NSLock()
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+            stream.close()
+        }
+        let body = String(decoding: data, as: UTF8.self)
+        Self.lock.lock()
+        Self.seen.append((request, body))
+        let reply = Self.answer(request, body)
+        Self.lock.unlock()
+        var headers = reply.headers
+        headers["Content-Type"] = reply.type
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status,
+                                       httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    static func configuration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SunoStubProtocol.self]
+        return configuration
+    }
+}
+
+private final class MemorySessionStore: SunoSessionStoring {
+    var session: MCPOAuthSession?
+    var loads = 0
+    func load() -> MCPOAuthSession? { loads += 1; return session }
+    func save(_ new: MCPOAuthSession) -> Bool { session = new; return true }
+    func delete() { session = nil }
+}
+
+private let sunoEndpoint = SunoAccount.endpoint
+private let issuer = "https://auth.example.test/oauth"
+
+private func discoveryReply(_ request: URLRequest, resource: String = "https://api.suno.com/mcp",
+                            statedIssuer: String = issuer,
+                            tokenEndpoint: String = "https://auth.example.test/oauth/token/")
+    -> SunoStubProtocol.Reply? {
+    let path = request.url!.path
+    if path.hasPrefix("/.well-known/oauth-protected-resource") {
+        return .init(body: """
+        {"resource":"\(resource)","authorization_servers":["\(issuer)"],"scopes_supported":["a","b"]}
+        """)
+    }
+    if path.hasPrefix("/.well-known/oauth-authorization-server") {
+        return .init(body: """
+        {"issuer":"\(statedIssuer)","authorization_endpoint":"https://auth.example.test/oauth/authorize/",
+        "token_endpoint":"\(tokenEndpoint)","registration_endpoint":"https://auth.example.test/oauth/register/",
+        "revocation_endpoint":"https://auth.example.test/oauth/revoke/","code_challenge_methods_supported":["S256"]}
+        """)
+    }
+    if path.hasSuffix("/register/") { return .init(status: 201, body: #"{"client_id":"ari-client"}"#) }
+    return nil
+}
+
+private func tokenReply(_ access: String, refresh: String? = nil) -> SunoStubProtocol.Reply {
+    let extra = refresh.map { #","refresh_token":"\#($0)""# } ?? ""
+    return .init(body: #"{"access_token":"\#(access)","token_type":"Bearer","expires_in":3600\#(extra)}"#)
+}
+
+final class MCPOAuthTests: XCTestCase {
+
+    override func setUp() {
+        SunoStubProtocol.seen = []
+        SunoStubProtocol.answer = { request, _ in
+            discoveryReply(request) ?? tokenReply("access-1", refresh: "refresh-1")
+        }
+    }
+
+    private func oauth() -> MCPOAuth {
+        MCPOAuth(session: URLSession(configuration: SunoStubProtocol.configuration()))
+    }
+
+    private static func approve(_ page: URL, extra: String = "") -> URL {
+        let state = URLComponents(url: page, resolvingAgainstBaseURL: false)!
+            .queryItems!.first { $0.name == "state" }!.value!
+        return URL(string: "ari://oauth/mcp?code=the-code&state=\(state)\(extra)")!
+    }
+
+    private func assertFails(_ expected: MCPOAuthError, file: StaticString = #filePath, line: UInt = #line,
+                             _ work: () async throws -> Void) async {
+        do {
+            try await work()
+            XCTFail("expected \(expected)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? MCPOAuthError, expected, file: file, line: line)
+        }
+    }
+
+    func testSignInUsesPKCEAndReturnsTokensBoundToTheConnector() async throws {
+        var opened: URL?
+        let session = try await oauth().signIn(to: sunoEndpoint) { page, scheme in
+            XCTAssertEqual(scheme, "ari")
+            opened = page
+            return Self.approve(page)
+        }
+        XCTAssertEqual(session.accessToken, "access-1")
+        XCTAssertEqual(session.refreshToken, "refresh-1")
+        XCTAssertTrue(session.isFor(sunoEndpoint))
+        XCTAssertFalse(session.isFor(URL(string: "https://evil.example/mcp")!))
+
+        let items = Dictionary(uniqueKeysWithValues: URLComponents(url: try XCTUnwrap(opened), resolvingAgainstBaseURL: false)!
+            .queryItems!.map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(items["code_challenge_method"], "S256")
+        XCTAssertEqual(items["scope"], "a b")
+        XCTAssertEqual(items["resource"], sunoEndpoint.absoluteString)
+        let exchange = try XCTUnwrap(SunoStubProtocol.seen.last)
+        let verifier = try XCTUnwrap(exchange.body.components(separatedBy: "&")
+            .first { $0.hasPrefix("code_verifier=") }?.dropFirst("code_verifier=".count))
+        XCTAssertEqual(MCPOAuth.challenge(for: String(verifier)), items["code_challenge"])
+        XCTAssertFalse(exchange.body.contains("client_secret"))
+    }
+
+    func testTheKnownPKCEExample() {
+        // RFC 7636 appendix B.
+        XCTAssertEqual(MCPOAuth.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+                       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    func testAReplyForAnotherAttemptOrIssuerIsRejected() async {
+        await assertFails(.stateMismatch) {
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { _, _ in
+                URL(string: "ari://oauth/mcp?code=x&state=someone-elses")!
+            }
+        }
+        await assertFails(.stateMismatch) {
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { page, _ in
+                Self.approve(page, extra: "&iss=https://evil.example")
+            }
+        }
+        XCTAssertFalse(SunoStubProtocol.seen.contains { $0.body.contains("grant_type") })
+    }
+
+    func testARefusalIsReportedAndNothingIsExchanged() async {
+        await assertFails(.denied("access_denied")) {
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { page, _ in
+                Self.approve(page, extra: "&error=access_denied")
+            }
+        }
+    }
+
+    func testAResourceOrIssuerThatIsSomeoneElseIsNotTrusted() async {
+        SunoStubProtocol.answer = { request, _ in
+            discoveryReply(request, resource: "https://evil.example/mcp") ?? .init(status: 404)
+        }
+        await assertFails(.discoveryFailed) { _ = try await self.oauth().protectedResource(for: sunoEndpoint) }
+        SunoStubProtocol.answer = { request, _ in
+            discoveryReply(request, statedIssuer: "https://evil.example") ?? .init(status: 404)
+        }
+        await assertFails(.discoveryFailed) {
+            _ = try await self.oauth().authorizationServer(issuer: URL(string: issuer)!)
+        }
+    }
+
+    func testPlainHTTPIsRefused() async {
+        SunoStubProtocol.answer = { request, _ in
+            discoveryReply(request, tokenEndpoint: "http://auth.example.test/token") ?? .init(status: 404)
+        }
+        await assertFails(.insecureURL) {
+            _ = try await self.oauth().authorizationServer(issuer: URL(string: issuer)!)
+        }
+        await assertFails(.insecureURL) {
+            _ = try await self.oauth().signIn(to: URL(string: "http://api.suno.com/mcp")!) { page, _ in page }
+        }
+    }
+
+    private var oldSession: MCPOAuthSession {
+        MCPOAuthSession(resource: sunoEndpoint, clientID: "ari-client",
+                        tokenEndpoint: URL(string: "https://auth.example.test/oauth/token/")!,
+                        revocationEndpoint: nil, accessToken: "old", refreshToken: "refresh-1",
+                        expiresAt: Date(timeIntervalSinceNow: -10))
+    }
+
+    func testRefreshKeepsTheOldRefreshTokenWhenNoneIsReturned() async throws {
+        SunoStubProtocol.answer = { _, _ in tokenReply("access-2") }
+        XCTAssertTrue(oldSession.needsRefresh())
+        let new = try await oauth().refresh(oldSession)
+        XCTAssertEqual(new.accessToken, "access-2")
+        XCTAssertEqual(new.refreshToken, "refresh-1")
+        XCTAssertFalse(new.needsRefresh())
+    }
+
+    func testARefusedRefreshExpiresTheSignInButAServerErrorDoesNot() async {
+        SunoStubProtocol.answer = { _, _ in .init(status: 400, body: #"{"error":"invalid_grant"}"#) }
+        await assertFails(.signInExpired) { _ = try await self.oauth().refresh(self.oldSession) }
+        SunoStubProtocol.answer = { _, _ in .init(status: 503) }
+        do {
+            _ = try await oauth().refresh(oldSession)
+            XCTFail("should throw")
+        } catch {
+            XCTAssertNil(error as? MCPOAuthError, "an outage must not sign the person out")
+        }
+    }
+}
+
+@MainActor
+final class SunoAccountTests: XCTestCase {
+
+    private var store: MemorySessionStore!
+    private var fortress = false
+
+    override func setUp() async throws {
+        store = MemorySessionStore()
+        fortress = false
+        SunoStubProtocol.seen = []
+        SunoStubProtocol.answer = { _, _ in tokenReply("access-2", refresh: "refresh-2") }
+    }
+
+    private func account() -> SunoAccount {
+        SunoAccount(environment: .init(
+            store: store,
+            oauth: MCPOAuth(session: URLSession(configuration: SunoStubProtocol.configuration())),
+            authorize: { _, _ in throw MCPOAuthError.cancelled },
+            isFortressEnabled: { [unowned self] in self.fortress },
+            makeClient: { MCPClient(config: $0, urlSessionConfiguration: SunoStubProtocol.configuration(),
+                                    tokenProvider: $1) }))
+    }
+
+    private func signedIn(expired: Bool = false) {
+        store.session = MCPOAuthSession(
+            resource: sunoEndpoint, clientID: "c",
+            tokenEndpoint: URL(string: "https://auth.example.test/oauth/token/")!,
+            revocationEndpoint: URL(string: "https://auth.example.test/oauth/revoke/")!,
+            accessToken: "access-1", refreshToken: "refresh-1",
+            expiresAt: Date(timeIntervalSinceNow: expired ? -10 : 3600))
+    }
+
+    func testFortressModeBlocksSignInTokensAndConnecting() async {
+        signedIn()
+        fortress = true
+        let suno = account()
+        await suno.signIn()
+        XCTAssertEqual(suno.problem, SunoAccount.Failure.fortressMode.errorDescription)
+        do { _ = try await suno.accessToken(forceRefresh: false); XCTFail("token") } catch {}
+        do { _ = try await suno.connectedClient(); XCTFail("client") } catch {}
+        XCTAssertTrue(SunoStubProtocol.seen.isEmpty, "nothing may leave the device")
+    }
+
+    func testDisconnectForgetsTheSignInEvenInFortressModeWithoutContactingSuno() async {
+        signedIn()
+        fortress = true
+        await account().signOut()
+        XCTAssertNil(store.session)
+        XCTAssertTrue(SunoStubProtocol.seen.isEmpty)
+    }
+
+    func testAnExpiringTokenIsRefreshedAndSaved() async throws {
+        signedIn(expired: true)
+        let token = try await account().accessToken(forceRefresh: false)
+        XCTAssertEqual(token, "access-2")
+        XCTAssertEqual(store.session?.refreshToken, "refresh-2")
+    }
+
+    func testARefusedRefreshSignsOut() async {
+        signedIn(expired: true)
+        SunoStubProtocol.answer = { _, _ in .init(status: 400) }
+        let suno = account()
+        do { _ = try await suno.accessToken(forceRefresh: false); XCTFail("should throw") } catch {}
+        XCTAssertNil(store.session)
+        XCTAssertFalse(suno.isSignedIn)
+    }
+
+    func testCancellingSignInIsNotAnError() async {
+        SunoStubProtocol.answer = { request, _ in discoveryReply(request) ?? .init(status: 404) }
+        let suno = account()
+        await suno.signIn()
+        XCTAssertNil(suno.problem)
+        XCTAssertFalse(suno.isSignedIn)
+    }
+
+    func testARefusedTokenIsRefreshedOnceAndTheStreamedReplyIsRead() async throws {
+        signedIn()
+        SunoStubProtocol.answer = { request, body in
+            if request.url!.host == "auth.example.test" { return tokenReply("access-2") }
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer access-1" {
+                return .init(status: 401)
+            }
+            if body.contains("notifications/") { return .init(status: 202) }
+            let id = (try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])?["id"] as? Int ?? 0
+            let result = body.contains("tools\\/list") || body.contains("tools/list")
+                ? #"{"tools":[{"name":"make_song","description":"Makes a song","inputSchema":{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}}]}"#
+                : #"{"serverInfo":{"name":"stub","version":"1"},"capabilities":{"tools":{}}}"#
+            return .init(type: "text/event-stream",
+                         body: "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}\r\n\r\n")
+        }
+        let details = try await account().toolDescription()
+        XCTAssertTrue(details.contains("make_song: Makes a song"))
+        XCTAssertTrue(details.contains("prompt*: string"))
+        XCTAssertFalse(details.contains("access-"), "no token in what can be copied")
+        XCTAssertEqual(SunoStubProtocol.seen.filter { $0.request.url!.host == "auth.example.test" }.count, 1)
+    }
+
+    func testEventStreamPicksTheAnswerToThisRequest() {
+        let stream = Data("""
+        data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}
+
+        data: {"jsonrpc":"2.0","id":1,"result":{"old":true}}
+
+        data: {"jsonrpc":"2.0",
+        data: "id":2,"result":{"ok":true}}
+
+        """.utf8)
+        let found = MCPClient.message(inEventStream: stream, answering: 2)
+        XCTAssertTrue(found.map { String(decoding: $0, as: UTF8.self).contains("\"ok\":true") } ?? false)
+        XCTAssertNil(MCPClient.message(inEventStream: stream, answering: 3))
+    }
+}

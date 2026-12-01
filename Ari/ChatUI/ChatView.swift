@@ -890,6 +890,7 @@ struct ChatView: View {
     @State private var showingStoryboards = false
     @State private var showingLiveCamera = false
     @State private var showingPhotoStudio = false
+    @State private var showingSoundboard = false
     /// Screenshot scene only; people reach the showcase from the studios.
     @State private var showingShowcase = false
     /// Picture Settings… for one conversation. Presented on the value, never
@@ -2379,6 +2380,11 @@ struct ChatView: View {
         .sheet(isPresented: $showingShowcase) {
             ModelShowcaseView()
         }
+        .sheet(isPresented: $showingSoundboard) {
+            PrivacyBlurWrapper {
+                NavigationStack { SoundboardView() }
+            }
+        }
         #else
         // Only the screenshot scenes ever raise these on the Mac; every real
         // route opens the window instead (see presentPhotoStudio and friends).
@@ -2934,6 +2940,10 @@ struct ChatView: View {
 
             Button(action: { presentPhotoStudio() }) {
                 Label("Photo Studio", systemImage: "photo.artframe")
+            }
+
+            Button(action: { presentSoundboard() }) {
+                Label("Soundboard", systemImage: "music.note.list")
             }
 
             Button(action: { showingDocumentation = true }) {
@@ -15404,6 +15414,14 @@ struct ChatView: View {
         openWindow(id: FilmStudioWindow.windowID)
         #else
         showingStoryboards = true
+        #endif
+    }
+
+    private func presentSoundboard() {
+        #if os(macOS)
+        openWindow(id: SoundboardWindow.windowID)
+        #else
+        showingSoundboard = true
         #endif
     }
 
