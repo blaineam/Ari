@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.4.0
 --------------------
 * Ari can read chat replies in your ElevenLabs voices, using your own API key
   and credits. Add the key in the voice settings, choose a voice and a model,
