@@ -236,9 +236,11 @@ final class SunoWebSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
             #if os(macOS)
             return NSApplication.shared.keyWindow ?? ASPresentationAnchor()
             #else
-            let windows = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            return windows.first { $0.isKeyWindow } ?? ASPresentationAnchor()
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            if let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) { return window }
+            // The sheet is only ever asked for from a visible Soundboard, so
+            // there is a scene to hang it on.
+            return ASPresentationAnchor(windowScene: scenes[0])
             #endif
         }
     }

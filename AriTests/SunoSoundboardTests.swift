@@ -86,7 +86,10 @@ private func discoveryReply(_ request: URLRequest, resource: String = "https://a
         "revocation_endpoint":"https://auth.example.test/oauth/revoke/","code_challenge_methods_supported":["S256"]}
         """)
     }
-    if path.hasSuffix("/register/") { return .init(status: 201, body: #"{"client_id":"ari-client"}"#) }
+    // `URL.path` drops a trailing slash, and Suno's endpoints end in one.
+    if request.url!.absoluteString.hasSuffix("/register/") {
+        return .init(status: 201, body: #"{"client_id":"ari-client"}"#)
+    }
     return nil
 }
 
@@ -142,10 +145,13 @@ final class MCPOAuthTests: XCTestCase {
         XCTAssertEqual(items["scope"], "a b")
         XCTAssertEqual(items["resource"], sunoEndpoint.absoluteString)
         let exchange = try XCTUnwrap(SunoStubProtocol.seen.last)
+        XCTAssertEqual(exchange.request.url?.absoluteString, "https://auth.example.test/oauth/token/",
+                       "the server's address is used exactly, slash and all")
         let verifier = try XCTUnwrap(exchange.body.components(separatedBy: "&")
             .first { $0.hasPrefix("code_verifier=") }?.dropFirst("code_verifier=".count))
         XCTAssertEqual(MCPOAuth.challenge(for: String(verifier)), items["code_challenge"])
         XCTAssertFalse(exchange.body.contains("client_secret"))
+        XCTAssertTrue(exchange.body.contains("grant_type=authorization_code"))
     }
 
     func testTheKnownPKCEExample() {
@@ -165,7 +171,9 @@ final class MCPOAuthTests: XCTestCase {
                 Self.approve(page, extra: "&iss=https://evil.example")
             }
         }
-        XCTAssertFalse(SunoStubProtocol.seen.contains { $0.body.contains("grant_type") })
+        // The exchange is a form ("grant_type="); registration is JSON that
+        // lists "grant_types", so the "=" is what tells them apart.
+        XCTAssertFalse(SunoStubProtocol.seen.contains { $0.body.contains("grant_type=") })
     }
 
     func testARefusalIsReportedAndNothingIsExchanged() async {
