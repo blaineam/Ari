@@ -71,7 +71,9 @@ struct SoundboardView: View {
 
     private var toolSection: some View {
         Section {
-            Button("Check What Suno Offers") { loadDetails() }
+            Button("Check What Suno Offers") { loadDetails { try await suno.toolDescription() } }
+                .disabled(isLoadingDetails)
+            Button(String("Check Song Format")) { loadDetails { try await suno.replyFormat() } }
                 .disabled(isLoadingDetails)
             if isLoadingDetails {
                 ProgressView().controlSize(.small)
@@ -87,13 +89,13 @@ struct SoundboardView: View {
         }
     }
 
-    private func loadDetails() {
+    private func loadDetails(_ load: @escaping () async throws -> String) {
         isLoadingDetails = true
         copied = false
         Task {
             defer { isLoadingDetails = false }
             do {
-                details = try await suno.toolDescription()
+                details = try await load()
                 suno.problem = nil
             } catch {
                 suno.problem = error.localizedDescription

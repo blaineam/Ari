@@ -205,6 +205,125 @@ final class SunoAccount: ObservableObject {
             return lines.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
+
+    /// How Suno's replies are laid out, learned from calls that only read:
+    /// field names and kinds of value, never the values. Nothing is made,
+    /// downloaded or charged.
+    func replyFormat() async throws -> String {
+        let client = try await connectedClient()
+        var report: [String] = []
+        func ask(_ tool: String, _ arguments: [String: Any]) async throws -> MCPToolResult {
+            let result = try await client.callTool(name: tool, arguments: arguments)
+            report.append("== \(tool)\n" + SunoReplyShape.describe(result))
+            return result
+        }
+        _ = try await ask("account-usage", [:])
+        let library = try await ask("library-list", ["limit": 1])
+        if let id = SunoReplyShape.firstSongID(in: library) {
+            _ = try await ask("audio-retrieve", ["id": id])
+            _ = try await ask("audio-wait", ["ids": [id]])
+        } else {
+            report.append("No song id found, so the song calls were skipped.")
+        }
+        return report.joined(separator: "\n\n")
+    }
+}
+
+/// Describes a reply without repeating anything in it, so it can be shared.
+enum SunoReplyShape {
+
+    /// Values that are fixed words from the service, not anyone's data.
+    private static let shownValues: Set<String> = ["status", "media_type", "type"]
+    /// Parts of an address that name a route. Every other part is hidden.
+    private static let routeWords: Set<String> = [
+        "api", "v0", "v1", "audio", "stream", "song", "songs", "download", "playback",
+        "clip", "clips", "image", "video", "assets",
+    ]
+
+    static func describe(_ result: MCPToolResult) -> String {
+        var lines = ["isError: \(result.isError)"]
+        if let structured = result.structured { lines.append("structured: " + shape(structured)) }
+        if let meta = result.meta { lines.append("_meta: " + shape(meta)) }
+        for item in result.content {
+            switch item {
+            case .text(let text): lines.append("text: " + textShape(text))
+            case .image: lines.append("image")
+            case .audio(_, let type): lines.append("audio data: \(type)")
+            case .resource(let uri, let text):
+                lines.append("resource: \(address(uri)) " + (text.map(textShape) ?? ""))
+            case .resourceLink(let uri, _, let type):
+                lines.append("link: \(address(uri)) \(type ?? "")")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func textShape(_ text: String) -> String {
+        if let object = json(text) { return "JSON " + shape(object) }
+        return "plain text, \(text.count) characters"
+    }
+
+    private static func json(_ text: String) -> Any? {
+        let object = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        return object is [String: Any] || object is [Any] ? object : nil
+    }
+
+    static func shape(_ value: Any, key: String = "", depth: Int = 0) -> String {
+        guard depth < 6 else { return "…" }
+        switch value {
+        case let object as [String: Any]:
+            let fields = object.keys.sorted().map { name in
+                // A key can itself be an id.
+                let shown = looksLikeName(name) ? name : "<key>"
+                return "\(shown): \(shape(object[name]!, key: name, depth: depth + 1))"
+            }
+            return "{" + fields.joined(separator: ", ") + "}"
+        case let list as [Any]:
+            guard let first = list.first else { return "[]" }
+            return "[\(list.count) × \(shape(first, key: key, depth: depth + 1))]"
+        case let number as NSNumber:
+            return CFGetTypeID(number) == CFBooleanGetTypeID() ? "bool" : "number"
+        case let text as String:
+            if text.contains("://") { return address(text) }
+            if shownValues.contains(key), looksLikeName(text) { return "\"\(text)\"" }
+            return "string"
+        case is NSNull:
+            return "null"
+        default:
+            return "?"
+        }
+    }
+
+    private static func looksLikeName(_ text: String) -> Bool {
+        text.range(of: "^[A-Za-z_./-]{1,40}$", options: .regularExpression) != nil
+    }
+
+    /// Scheme, server, route words and file type only. No ids, names or
+    /// signed query strings.
+    static func address(_ text: String) -> String {
+        guard let parts = URLComponents(string: text), let scheme = parts.scheme else { return "address" }
+        let path = parts.path.split(separator: "/").map { piece -> String in
+            if routeWords.contains(String(piece)) { return String(piece) }
+            let type = (String(piece) as NSString).pathExtension.lowercased()
+            return ["mp3", "m4a", "wav", "mp4", "m3u8", "jpeg", "jpg", "png", "html"].contains(type)
+                ? "….\(type)" : "…"
+        }
+        return "url \(scheme)://\(parts.host ?? "")/\(path.joined(separator: "/"))"
+            + (parts.query == nil ? "" : "?…")
+    }
+
+    /// The first song in a library reply, whichever field the list is in.
+    static func firstSongID(in result: MCPToolResult) -> String? {
+        var objects: [Any] = result.structured.map { [$0] } ?? []
+        objects += result.content.compactMap { $0.textValue.flatMap(json) }
+        for object in objects {
+            let list = (object as? [Any])
+                ?? ["items", "data", "clips", "songs", "audio", "results"]
+                    .lazy.compactMap { (object as? [String: Any])?[$0] as? [Any] }.first
+            if let id = (list?.first as? [String: Any])?["id"] as? String { return id }
+        }
+        return nil
+    }
 }
 
 /// Suno's own sign-in page in the system's authentication sheet. Ari never

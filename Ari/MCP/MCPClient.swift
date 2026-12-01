@@ -53,6 +53,8 @@ struct MCPToolResult {
     let isError: Bool
     /// The machine-readable half of a result, when the server sends one.
     var structured: [String: Any]? = nil
+    /// `_meta`, where a server puts what its own player needs.
+    var meta: [String: Any]? = nil
 }
 
 /// Content item returned from a tool call
@@ -532,7 +534,8 @@ class MCPClient: ObservableObject {
             }
 
             return MCPToolResult(content: content, isError: isError,
-                                 structured: dict["structuredContent"] as? [String: Any])
+                                 structured: dict["structuredContent"] as? [String: Any],
+                                 meta: dict["_meta"] as? [String: Any])
         }
 
         return MCPToolResult(content: [.text("No response")], isError: true)

@@ -404,6 +404,21 @@ final class SunoAccountTests: XCTestCase {
         XCTAssertEqual(SunoStubProtocol.seen.filter { $0.request.url!.host == "auth.example.test" }.count, 1)
     }
 
+    func testTheReplyFormatCarriesNoValues() {
+        let song = #"{"items":[{"id":"6f1c2d3e-aaaa-bbbb-cccc-1234567890ab","title":"My Secret Song","status":"complete","play_count":3,"liked":false,"audio_url":"https://cdn.example.test/jane_doe/6f1c2d3e.mp3?sig=abc123","metadata":{"lyrics":"private words"},"6f1c2d3e-aaaa":1}],"next_cursor":null}"#
+        let result = MCPToolResult(content: [.text(song), .text("Hello Jane")], isError: false)
+        let report = SunoReplyShape.describe(result)
+        for secret in ["6f1c2d3e", "Secret", "private words", "jane_doe", "abc123", "Jane"] {
+            XCTAssertFalse(report.contains(secret), "\(secret) leaked: \(report)")
+        }
+        XCTAssertTrue(report.contains("audio_url: url https://cdn.example.test/…/….mp3?…"), report)
+        XCTAssertTrue(report.contains(#"status: "complete""#), report)
+        XCTAssertTrue(report.contains("play_count: number"), report)
+        XCTAssertTrue(report.contains("liked: bool"), report)
+        XCTAssertTrue(report.contains("next_cursor: null"), report)
+        XCTAssertEqual(SunoReplyShape.firstSongID(in: result), "6f1c2d3e-aaaa-bbbb-cccc-1234567890ab")
+    }
+
     func testEventStreamPicksTheAnswerToThisRequest() {
         let stream = Data("""
         data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}
