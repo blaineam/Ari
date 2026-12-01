@@ -40,12 +40,29 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     /// than half of it arriving in one voice and half in another.
     private var abandonedNeural = false
     private var replyPlayer: AVAudioPlayer?
+
+    // MARK: Cloud replies
+    //
+    // An ElevenLabs voice uses the same sentence queue as a Mi Speaks one; only
+    // the renderer differs.
+
+    private let injectedCloudVoice: CloudVoiceRendering?
+    private var cloudVoice: CloudVoiceRendering { injectedCloudVoice ?? ElevenLabsVoiceStore.shared }
+    private enum ReplyRenderer { case miSpeaks, cloud }
+    /// Chosen when a reply starts queueing and kept to its end, so one reply is
+    /// not read in two voices.
+    private var replyRenderer: ReplyRenderer?
+    /// Set by any part of a reply that came from a private conversation. Such
+    /// text is never sent to a cloud voice.
+    private var replyIsPrivate = false
+    private enum ReplyError: Error { case staysOnDevice }
+
     /// A file per sentence, because several exist at once now: one playing
     /// while the next is still being rendered. Each is deleted the moment it
     /// has been heard.
-    private static func replyFile() -> URL {
+    private static func replyFile(_ fileExtension: String) -> URL {
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("ari-reply-\(UUID().uuidString).caf")
+            .appendingPathComponent("ari-reply-\(UUID().uuidString).\(fileExtension)")
     }
 
     /// Splits off every complete sentence, leaving the rest in the buffer.
@@ -134,8 +151,11 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     ///     records utterances instead of making sound.
     ///   - bridge: Where neural renders come from. Tests pass one over a temp
     ///     container.
+    ///   - cloudVoice: The ElevenLabs voice. Tests pass a recording one.
     init(synthesizer: AVSpeechSynthesizer? = nil,
-         bridge: MiSpeaksBridge? = nil) {
+         bridge: MiSpeaksBridge? = nil,
+         cloudVoice: CloudVoiceRendering? = nil) {
+        self.injectedCloudVoice = cloudVoice
         self.synthesizer = synthesizer ?? AVSpeechSynthesizer()
         self.bridge = bridge ?? MiSpeaksBridge.shared
         super.init()
@@ -153,7 +173,17 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     func setAIResponseComplete(_ complete: Bool) {
         aiResponseComplete = complete
-        guard complete else { return }
+        guard complete else {
+            // A new turn. Forget the last reply's choices once it has drained.
+            if renderTask == nil, renderQueue.isEmpty, playQueue.isEmpty, replyPlayer == nil {
+                pendingText = ""
+                replyFinished = false
+                abandonedNeural = false
+                replyRenderer = nil
+                replyIsPrivate = false
+            }
+            return
+        }
         replyFinished = true
         // Whatever never reached a full stop is still worth saying.
         let tail = pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -245,10 +275,18 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         }
     }
 
-    func speak(_ text: String, completion: (() -> Void)? = nil) {
-        guard !text.isEmpty else { return }
+    private func chooseRenderer() -> ReplyRenderer? {
+        if !replyIsPrivate, cloudVoice.isReadyForReplies { return .cloud }
+        return usesNeuralReplies ? .miSpeaks : nil
+    }
 
-        if usesNeuralReplies, !abandonedNeural {
+    /// - Parameter isPrivate: Whether the text is from a private conversation.
+    func speak(_ text: String, isPrivate: Bool = false, completion: (() -> Void)? = nil) {
+        guard !text.isEmpty else { return }
+        if isPrivate { replyIsPrivate = true }
+        if replyRenderer == nil, !abandonedNeural { replyRenderer = chooseRenderer() }
+
+        if replyRenderer != nil, !abandonedNeural {
             // Queued sentence by sentence, so the first one can be rendered and
             // played while the rest is still arriving.
             pendingText += (pendingText.isEmpty ? "" : " ") + text
@@ -284,6 +322,8 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         pendingText = ""
         replyFinished = false
         abandonedNeural = false
+        replyRenderer = nil
+        replyIsPrivate = false
         isSpeaking = false
     }
 
@@ -295,9 +335,12 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         guard renderTask == nil, !renderQueue.isEmpty, !abandonedNeural else { return }
         renderTask = Task { [weak self] in
             await self?.renderLoop()
-            await MainActor.run { self?.renderTask = nil }
-            await MainActor.run { self?.pumpRenderQueue() }
-            await MainActor.run { self?.finishIfDone() }
+            // A cancelled task has been replaced: `renderTask` may already be
+            // the next reply's, and is not this one's to clear.
+            guard !Task.isCancelled else { return }
+            self?.renderTask = nil
+            self?.pumpRenderQueue()
+            self?.finishIfDone()
         }
     }
 
@@ -305,17 +348,18 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         while !renderQueue.isEmpty, !abandonedNeural {
             let sentence = renderQueue.removeFirst()
             do {
-                let rendered = try await bridge.speak(
-                    sentence,
-                    voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
-                    rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
-                )
-                let destination = Self.replyFile()
-                try? FileManager.default.removeItem(at: destination)
-                try FileManager.default.moveItem(at: rendered, to: destination)
+                let destination = try await renderToFile(sentence)
+                // Stopped while this was rendering: nobody wants to hear it.
+                guard !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: destination)
+                    return
+                }
                 playQueue.append(destination)
                 playNextIfIdle()
             } catch {
+                // Stopping cancels the request, which arrives here as an error.
+                // It must not be mistaken for a failed voice and read aloud.
+                guard !Task.isCancelled else { return }
                 // One voice per reply: rather than finish the answer in a
                 // different voice from the one it started in, everything still
                 // unsaid is handed to the system synthesiser together.
@@ -333,6 +377,28 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
                 return
             }
         }
+    }
+
+    private func renderToFile(_ sentence: String) async throws -> URL {
+        let rate = UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
+        if replyRenderer == .cloud {
+            // Checked for every sentence: a private one may have joined, or
+            // Fortress Mode or the setting may have changed, mid-reply.
+            guard !replyIsPrivate, cloudVoice.isReadyForReplies else { throw ReplyError.staysOnDevice }
+            let audio = try await cloudVoice.render(sentence, rate: rate)
+            let destination = Self.replyFile("mp3")
+            try audio.write(to: destination, options: .atomic)
+            return destination
+        }
+        let rendered = try await bridge.speak(
+            sentence,
+            voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
+            rate: rate
+        )
+        let destination = Self.replyFile("caf")
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: rendered, to: destination)
+        return destination
     }
 
     private func playNextIfIdle() {
@@ -356,6 +422,8 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
               renderQueue.isEmpty, renderTask == nil, !synthesizer.isSpeaking else { return }
         replyFinished = false
         abandonedNeural = false
+        replyRenderer = nil
+        replyIsPrivate = false
         finishedSpeaking()
     }
 

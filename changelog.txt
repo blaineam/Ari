@@ -1,6 +1,19 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Ari can read chat replies in your ElevenLabs voices, using your own API key
+  and credits. Add the key in the voice settings, choose a voice and a model,
+  and turn on Read chat replies with ElevenLabs. Ari first says what will be
+  sent and asks you to allow it. It is off until you do.
+* Private conversations are always read on this device. Fortress Mode turns
+  ElevenLabs voices off.
+* If ElevenLabs cannot read a reply, for example when credits run out, Ari
+  reads the rest in the system voice and shows why in the voice settings.
+* Stopping a reply while a sentence is still being prepared no longer risks
+  that sentence being read aloud anyway.
+
 7.3.4
 --------------------
 * Sensitive content you revealed is blurred again after you leave the app,

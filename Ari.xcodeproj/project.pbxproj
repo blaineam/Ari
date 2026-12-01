@@ -183,7 +183,11 @@
 		0DAA70260000000000002600 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
 		0DAA70270000000000002700 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
 		0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
+		0DE11AB500000000000100B1 /* ElevenLabsVoiceSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE11AB500000000000100F1 /* ElevenLabsVoiceSections.swift */; };
+		0DE11AB500000000000000B1 /* ElevenLabsVoiceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE11AB500000000000000F1 /* ElevenLabsVoiceStore.swift */; };
 		0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
+		0DE11AB500000000000100B2 /* ElevenLabsVoiceSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE11AB500000000000100F1 /* ElevenLabsVoiceSections.swift */; };
+		0DE11AB500000000000000B2 /* ElevenLabsVoiceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE11AB500000000000000F1 /* ElevenLabsVoiceStore.swift */; };
 		0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
 		0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
 		0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
@@ -375,7 +379,9 @@
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		0DTESSERA0050000000000002 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		3F19D4E9B6BD52CD9CF4776A /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB486 /* MillerKit */; };
+		0DE11AB500000000000200B1 /* ElevenLabsVoice in Frameworks */ = {isa = PBXBuildFile; productRef = 0DE11AB500000000000200D1 /* ElevenLabsVoice */; };
 		3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB487 /* MillerKit */; };
+		0DE11AB500000000000200B2 /* ElevenLabsVoice in Frameworks */ = {isa = PBXBuildFile; productRef = 0DE11AB500000000000200D2 /* ElevenLabsVoice */; };
 		4C6214085DE74DF18A67A427 /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */; };
@@ -711,6 +717,8 @@
 		0DAA70220000000000002200 /* PhotoSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoSelection.swift; path = Media/PhotoSelection.swift; sourceTree = "<group>"; };
 		0DAA70250000000000002500 /* PhotoInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoInfill.swift; path = Media/PhotoInfill.swift; sourceTree = "<group>"; };
 		0DAA70280000000000002800 /* MiSpeaksBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiSpeaksBridge.swift; path = Audio/MiSpeaksBridge.swift; sourceTree = "<group>"; };
+		0DE11AB500000000000100F1 /* ElevenLabsVoiceSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ElevenLabsVoiceSections.swift; path = Audio/ElevenLabsVoiceSections.swift; sourceTree = "<group>"; };
+		0DE11AB500000000000000F1 /* ElevenLabsVoiceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ElevenLabsVoiceStore.swift; path = Audio/ElevenLabsVoiceStore.swift; sourceTree = "<group>"; };
 		0DAA702B0000000000002B00 /* VoicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoicePickerView.swift; path = Audio/VoicePickerView.swift; sourceTree = "<group>"; };
 		0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioHandoff.swift; path = Media/PhotoStudioHandoff.swift; sourceTree = "<group>"; };
 		0DAA7A1C0000000000001C00 /* LumaRecipeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LumaRecipeBridge.swift; path = Media/LumaRecipeBridge.swift; sourceTree = "<group>"; };
@@ -856,6 +864,7 @@
 				0DHF00040000000000000001 /* HuggingFace in Frameworks */,
 				0DTESSERA0040000000000001 /* Tessera in Frameworks */,
 				3F19D4E9B6BD52CD9CF4776A /* MillerKit in Frameworks */,
+				0DE11AB500000000000200B1 /* ElevenLabsVoice in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -878,6 +887,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */,
+				0DE11AB500000000000200B2 /* ElevenLabsVoice in Frameworks */,
 				0DTESSERA0050000000000002 /* Tessera in Frameworks */,
 				0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */,
 				0DCKPT0000000000000000B4 /* CheckpointKit in Frameworks */,
@@ -1037,6 +1047,8 @@
 				0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */,
 				0DAA702B0000000000002B00 /* VoicePickerView.swift */,
 				0DAA70280000000000002800 /* MiSpeaksBridge.swift */,
+				0DE11AB500000000000100F1 /* ElevenLabsVoiceSections.swift */,
+				0DE11AB500000000000000F1 /* ElevenLabsVoiceStore.swift */,
 				0DAA70250000000000002500 /* PhotoInfill.swift */,
 				0DAA70220000000000002200 /* PhotoSelection.swift */,
 				0DAA701F0000000000001F00 /* FilmNarrator.swift */,
@@ -1372,6 +1384,7 @@
 				0DST00030000000000000003 /* Hub */,
 				0DHF00030000000000000001 /* HuggingFace */,
 				B69ABEA7A0B55D7F127CB486 /* MillerKit */,
+				0DE11AB500000000000200D1 /* ElevenLabsVoice */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -1454,6 +1467,7 @@
 				0DFFA9E62FD006BE00286A0D /* Hub */,
 				0DFFA9E72FD006BE00286A0D /* HuggingFace */,
 				B69ABEA7A0B55D7F127CB487 /* MillerKit */,
+				0DE11AB500000000000200D2 /* ElevenLabsVoice */,
 				0DAA5E020000000000000201 /* StableDiffusionKit */,
 				0DCKPT0000000000000000D2 /* CheckpointKit */,
 			);
@@ -1855,6 +1869,8 @@
 				0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */,
 				0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */,
+				0DE11AB500000000000100B1 /* ElevenLabsVoiceSections.swift in Sources */,
+				0DE11AB500000000000000B1 /* ElevenLabsVoiceStore.swift in Sources */,
 				0DAA70260000000000002600 /* PhotoInfill.swift in Sources */,
 				0DAA70230000000000002300 /* PhotoSelection.swift in Sources */,
 				0DAA70200000000000002000 /* FilmNarrator.swift in Sources */,
@@ -2056,6 +2072,8 @@
 				0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */,
 				0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */,
+				0DE11AB500000000000100B2 /* ElevenLabsVoiceSections.swift in Sources */,
+				0DE11AB500000000000000B2 /* ElevenLabsVoiceStore.swift in Sources */,
 				0DAA70270000000000002700 /* PhotoInfill.swift in Sources */,
 				0DAA70240000000000002400 /* PhotoSelection.swift in Sources */,
 				0DAA70210000000000002100 /* FilmNarrator.swift in Sources */,
@@ -3720,12 +3738,22 @@
 			repositoryURL = "https://github.com/blaineam/MillerKit";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.0;
+				minimumVersion = 1.4.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0DE11AB500000000000200D2 /* ElevenLabsVoice */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */;
+			productName = ElevenLabsVoice;
+		};
+		0DE11AB500000000000200D1 /* ElevenLabsVoice */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */;
+			productName = ElevenLabsVoice;
+		};
 		0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */;

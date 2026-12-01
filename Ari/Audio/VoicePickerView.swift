@@ -18,6 +18,7 @@
 
 import SwiftUI
 import AVFoundation
+import ElevenLabsVoice
 
 /// Plays a preview, and knows when it stopped.
 ///
@@ -62,6 +63,26 @@ final class NarrationPreviewer: NSObject, ObservableObject {
         utterance.rate = Float(rate)
         playing = id
         synthesizer.speak(utterance)
+    }
+
+    /// Fetches the sample from ElevenLabs and plays it. A failure is left
+    /// silent: the store says why, which another voice would only hide.
+    func speakCloud(_ text: String, voiceID: String, rate: Double, id: String) {
+        let wasPlaying = playing == id
+        stop()
+        guard !wasPlaying else { return }
+        rendering = id
+        Task { [weak self] in
+            let audio = try? await ElevenLabsVoiceStore.shared.preview(text, voiceID: voiceID, rate: rate)
+            // Another row was chosen while this one was on its way.
+            guard let self, self.rendering == id else { return }
+            self.rendering = nil
+            guard let audio, let sound = try? AVAudioPlayer(data: audio) else { return }
+            sound.delegate = self
+            self.player = sound
+            self.playing = id
+            sound.play()
+        }
     }
 
     /// Renders through Mi Speaks and plays the result.
@@ -119,6 +140,7 @@ struct VoicePickerView: View {
     @AppStorage("Speech_Rate") private var rate: Double = 0.5
     @AppStorage("Speech_ShowAllLanguages") private var showAllLanguages = false
     @ObservedObject private var miSpeaks = MiSpeaksBridge.shared
+    @ObservedObject private var elevenLabs = ElevenLabsVoiceStore.shared
 
     @StateObject private var previewer = NarrationPreviewer()
 
@@ -162,6 +184,10 @@ struct VoicePickerView: View {
                 MiSpeaksRow()
             }
 
+            ElevenLabsVoiceSections { voice in
+                elevenLabsRow(voice)
+            }
+
             Section {
                 HStack {
                     Text("Speed")
@@ -171,7 +197,7 @@ struct VoicePickerView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 44)
                 }
-                Text("Applies to both Studio and system voices. Kokoro has no expressiveness control of its own — the character comes from the voice you pick.")
+                Text("Applies to every voice; ElevenLabs voices go from 0.7x to 1.2x. Kokoro has no expressiveness control of its own — the character comes from the voice you pick.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -214,6 +240,21 @@ struct VoicePickerView: View {
             chosenMiSpeaksVoice = voice.id
         } play: {
             previewStudio(voice)
+        }
+    }
+
+    private func elevenLabsRow(_ voice: ElevenLabsVoice) -> some View {
+        row(
+            id: voice.id,
+            name: voice.name,
+            detail: voice.category?.capitalized ?? "ElevenLabs",
+            badge: nil,
+            selected: elevenLabs.selectedVoiceID == voice.id,
+            busy: previewer.rendering == voice.id
+        ) {
+            elevenLabs.select(voice)
+        } play: {
+            previewer.speakCloud(Self.sample, voiceID: voice.id, rate: rate, id: voice.id)
         }
     }
 

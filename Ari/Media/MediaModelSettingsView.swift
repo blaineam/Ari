@@ -23,7 +23,12 @@ struct MediaModelSettingsView: View {
     @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
     @State private var choosingVoice = false
 
+    @ObservedObject private var elevenLabs = ElevenLabsVoiceStore.shared
+
     private var chosenVoiceName: String {
+        if elevenLabs.isReadyForReplies {
+            return "ElevenLabs · \(elevenLabs.selectedVoiceName ?? "")"
+        }
         guard !chosenVoice.isEmpty,
               let voice = AVSpeechSynthesisVoice(identifier: chosenVoice) else {
             return "Best available"

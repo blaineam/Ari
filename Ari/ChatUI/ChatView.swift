@@ -10894,7 +10894,7 @@ struct ChatView: View {
                         self.spokenText = chunkToSpeak
                         self.spokenWordCount += wordsToMark
                         self.waitingForTTSToFinish = true
-                        self.speak()
+                        self.speak(conversationID: conversation.id)
                     }
                 }
             }
@@ -11017,7 +11017,7 @@ struct ChatView: View {
                 if !remainingText.isEmpty {
                     self.spokenText = remainingText
                     self.spokenWordCount += remainingWords.count
-                    self.speak()
+                    self.speak(conversationID: conversationID)
                 }
             }
 
@@ -11286,7 +11286,7 @@ struct ChatView: View {
                         self.spokenText = chunkToSpeak
                         self.spokenWordCount += wordsToMark
                         self.waitingForTTSToFinish = true
-                        self.speak()
+                        self.speak(conversationID: targetChat.id)
                     }
                 }
             }
@@ -11315,7 +11315,7 @@ struct ChatView: View {
                     if !remainingText.isEmpty {
                         self.spokenText = remainingText
                         self.spokenWordCount += remainingWords.count
-                        self.speak()
+                        self.speak(conversationID: targetChat.id)
                     }
                 }
                 
@@ -15063,7 +15063,8 @@ struct ChatView: View {
         }
     }
     
-    func speak() {
+    /// - Parameter conversationID: The conversation the text answers, when known.
+    func speak(conversationID: UUID? = nil) {
         guard !spokenText.isEmpty else { return }
 
         // Dedupe here rather than at the call sites. Two completion handlers
@@ -15082,7 +15083,11 @@ struct ChatView: View {
 
         spokenAccumulated += (spokenAccumulated.isEmpty ? "" : " ") + spokenText
         isTTSSpeaking = true
-        speechManager.speak(spokenText)
+        // Either one being private keeps the text on the device: the reply's own
+        // conversation, or the one on screen when the reply's is not known.
+        let isPrivate = chatModel.current?.isPrivate == true
+            || chatModel.privateConversations.contains { $0.id == conversationID }
+        speechManager.speak(spokenText, isPrivate: isPrivate)
         spokenText = ""
     }
 
