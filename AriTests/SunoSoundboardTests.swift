@@ -111,10 +111,21 @@ final class MCPOAuthTests: XCTestCase {
         MCPOAuth(session: URLSession(configuration: SunoStubProtocol.configuration()))
     }
 
+    private static func query(_ page: URL, _ name: String) -> String {
+        URLComponents(url: page, resolvingAgainstBaseURL: false)!
+            .queryItems!.first { $0.name == name }!.value!
+    }
+
     private static func approve(_ page: URL, extra: String = "") -> URL {
-        let state = URLComponents(url: page, resolvingAgainstBaseURL: false)!
-            .queryItems!.first { $0.name == "state" }!.value!
-        return URL(string: "ari://oauth/mcp?code=the-code&state=\(state)\(extra)")!
+        URL(string: "\(query(page, "redirect_uri"))?code=the-code&state=\(query(page, "state"))\(extra)")!
+    }
+
+    /// What the browser does: asks the receiver for an address.
+    private static func visit(_ address: String) async throws -> Int {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (_, response) = try await session.data(from: URL(string: address)!)
+        return (response as! HTTPURLResponse).statusCode
     }
 
     private func assertFails(_ expected: MCPOAuthError, file: StaticString = #filePath, line: UInt = #line,
@@ -129,8 +140,8 @@ final class MCPOAuthTests: XCTestCase {
 
     func testSignInUsesPKCEAndReturnsTokensBoundToTheConnector() async throws {
         var opened: URL?
-        let session = try await oauth().signIn(to: sunoEndpoint) { page, scheme in
-            XCTAssertEqual(scheme, "ari")
+        let session = try await oauth().signIn(to: sunoEndpoint) { page, receiver in
+            XCTAssertEqual(Self.query(page, "redirect_uri"), receiver.redirectURI)
             opened = page
             return Self.approve(page)
         }
@@ -144,6 +155,17 @@ final class MCPOAuthTests: XCTestCase {
         XCTAssertEqual(items["code_challenge_method"], "S256")
         XCTAssertEqual(items["scope"], "a b")
         XCTAssertEqual(items["resource"], sunoEndpoint.absoluteString)
+        let redirect = try XCTUnwrap(URL(string: items["redirect_uri"] ?? ""))
+        XCTAssertEqual(redirect.scheme, "http")
+        XCTAssertEqual(redirect.host, "127.0.0.1")
+        XCTAssertEqual(redirect.path, "/callback")
+        XCTAssertGreaterThan(redirect.port ?? 0, 0)
+        let registration = try XCTUnwrap(SunoStubProtocol.seen.first {
+            $0.request.url!.absoluteString.hasSuffix("/register/")
+        })
+        let registered = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(registration.body.utf8)) as? [String: Any])
+        XCTAssertEqual(registered["redirect_uris"] as? [String], [redirect.absoluteString],
+                       "the exact port is registered")
         let exchange = try XCTUnwrap(SunoStubProtocol.seen.last)
         XCTAssertEqual(exchange.request.url?.absoluteString, "https://auth.example.test/oauth/token/",
                        "the server's address is used exactly, slash and all")
@@ -162,8 +184,8 @@ final class MCPOAuthTests: XCTestCase {
 
     func testAReplyForAnotherAttemptOrIssuerIsRejected() async {
         await assertFails(.stateMismatch) {
-            _ = try await self.oauth().signIn(to: sunoEndpoint) { _, _ in
-                URL(string: "ari://oauth/mcp?code=x&state=someone-elses")!
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { _, receiver in
+                URL(string: "\(receiver.redirectURI)?code=x&state=someone-elses")!
             }
         }
         await assertFails(.stateMismatch) {
@@ -182,6 +204,53 @@ final class MCPOAuthTests: XCTestCase {
                 Self.approve(page, extra: "&error=access_denied")
             }
         }
+    }
+
+    func testTheReceiverTakesOnlyThisAttemptsReplyThenCloses() async throws {
+        var address = ""
+        _ = try await oauth().signIn(to: sunoEndpoint) { page, receiver in
+            address = receiver.redirectURI
+            let state = Self.query(page, "state")
+            let root = address.replacingOccurrences(of: "/callback", with: "")
+            let strayState = try await Self.visit("\(address)?code=planted&state=someone-elses")
+            let strayPath = try await Self.visit("\(root)/elsewhere?state=\(state)")
+            XCTAssertEqual(strayState, 404)
+            XCTAssertEqual(strayPath, 404)
+            let real = try await Self.visit("\(address)?code=the-code&state=\(state)")
+            XCTAssertEqual(real, 200)
+            return try await receiver.callback()
+        }
+        XCTAssertTrue(SunoStubProtocol.seen.last?.body.contains("code=the-code") == true)
+        try await Task.sleep(for: .milliseconds(300))
+        do {
+            _ = try await Self.visit(address)
+            XCTFail("nothing should be listening after the attempt")
+        } catch {}
+    }
+
+    func testClosingTheSheetEndsTheWait() async {
+        await assertFails(.cancelled) {
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { _, receiver in
+                _ = Task {
+                    try await Task.sleep(for: .milliseconds(100))
+                    receiver.stop()
+                }
+                return try await receiver.callback()
+            }
+        }
+    }
+
+    func testARefusedRegistrationSaysWhatTheServerSaid() async {
+        SunoStubProtocol.answer = { request, _ in
+            if request.url!.absoluteString.hasSuffix("/register/") {
+                return .init(status: 400, body: #"{"error":"invalid_redirect_uri","error_description":"Not allowed"}"#)
+            }
+            return discoveryReply(request) ?? .init(status: 404)
+        }
+        await assertFails(.registrationRefused("HTTP 400: invalid_redirect_uri - Not allowed")) {
+            _ = try await self.oauth().signIn(to: sunoEndpoint) { page, _ in page }
+        }
+        XCTAssertEqual(MCPOAuth.refusalReason(nil, status: 403), "HTTP 403")
     }
 
     func testAResourceOrIssuerThatIsSomeoneElseIsNotTrusted() async {

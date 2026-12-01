@@ -79,7 +79,7 @@ final class SunoAccount: ObservableObject {
             Environment(
                 store: SunoKeychainStore(),
                 oauth: MCPOAuth(),
-                authorize: { try await SunoWebSignIn.shared.open($0, callbackScheme: $1) },
+                authorize: { try await SunoWebSignIn.shared.open($0, receiver: $1) },
                 isFortressEnabled: { FortressMode.shared.isEnabled },
                 makeClient: { MCPClient(config: $0, urlSessionConfiguration: .ephemeral, tokenProvider: $1) }
             )
@@ -214,20 +214,29 @@ final class SunoWebSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     static let shared = SunoWebSignIn()
     private var current: ASWebAuthenticationSession?
 
-    func open(_ page: URL, callbackScheme: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: page, callbackURLScheme: callbackScheme) { url, error in
-                if let url {
-                    continuation.resume(returning: url)
-                } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
-                    continuation.resume(throwing: MCPOAuthError.cancelled)
-                } else {
-                    continuation.resume(throwing: error ?? MCPOAuthError.cancelled)
-                }
+    /// The reply arrives at `receiver`, not through the sheet, so whichever
+    /// finishes first ends the other: a reply closes the sheet, and closing
+    /// the sheet stops the wait.
+    func open(_ page: URL, receiver: MCPLoopbackReceiver) async throws -> URL {
+        var sheetError: Error?
+        // The system requires a scheme here; nothing is ever sent to it.
+        let session = ASWebAuthenticationSession(url: page, callbackURLScheme: "ari") { _, error in
+            if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
+                sheetError = error
             }
-            session.presentationContextProvider = self
-            current = session
-            if !session.start() { continuation.resume(throwing: MCPOAuthError.cancelled) }
+            receiver.stop()
+        }
+        session.presentationContextProvider = self
+        current = session
+        defer {
+            session.cancel()
+            current = nil
+        }
+        guard session.start() else { throw MCPOAuthError.cancelled }
+        do {
+            return try await receiver.callback()
+        } catch {
+            throw sheetError ?? error
         }
     }
 

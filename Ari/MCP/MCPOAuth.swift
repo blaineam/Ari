@@ -14,9 +14,15 @@
 //    - redirects are refused on every request made here;
 //    - the sign-in is bound to this attempt by PKCE (S256) and `state`.
 //
+//  The reply comes back to an address on this device only
+//  (http://127.0.0.1:<port>/callback, RFC 8252). The listener is opened before
+//  registering, so the server is told the exact port, and it is closed as soon
+//  as the attempt ends. Anything else that reaches it is turned away.
+//
 
 import CryptoKit
 import Foundation
+import Network
 
 struct MCPOAuthSession: Codable, Equatable {
     /// The connector these tokens are for. They are never sent anywhere else.
@@ -43,7 +49,8 @@ enum MCPOAuthError: LocalizedError, Equatable {
     case insecureURL
     case discoveryFailed
     case unsupportedServer
-    case registrationRefused
+    /// What the server said, so a refusal can be understood.
+    case registrationRefused(String)
     case cancelled
     case stateMismatch
     case denied(String)
@@ -55,7 +62,8 @@ enum MCPOAuthError: LocalizedError, Equatable {
         case .insecureURL: return String(localized: "Sign-in needs a secure (https) connection.")
         case .discoveryFailed: return String(localized: "This server did not say how to sign in.")
         case .unsupportedServer: return String(localized: "This server's sign-in method isn't supported.")
-        case .registrationRefused: return String(localized: "This server would not let Ari register to sign in.")
+        case .registrationRefused(let reason):
+            return String(localized: "This server would not let Ari register to sign in. It replied: \(reason)")
         case .cancelled: return String(localized: "Sign-in was cancelled.")
         case .stateMismatch: return String(localized: "The sign-in reply didn't match this attempt. Try again.")
         case .denied(let reason): return String(localized: "Sign-in was refused: \(reason)")
@@ -67,11 +75,8 @@ enum MCPOAuthError: LocalizedError, Equatable {
 
 struct MCPOAuth {
 
-    /// Opens the approval page and returns the URL the browser came back with.
-    typealias Authorizer = @MainActor (_ page: URL, _ callbackScheme: String) async throws -> URL
-
-    static let callbackScheme = "ari"
-    static let redirectURI = "ari://oauth/mcp"
+    /// Opens the approval page and returns the address the reply came back to.
+    typealias Authorizer = @MainActor (_ page: URL, _ receiver: MCPLoopbackReceiver) async throws -> URL
 
     private let session: URLSession
     private let now: () -> Date
@@ -87,19 +92,25 @@ struct MCPOAuth {
         try Self.requireSecure(endpoint)
         let resource = try await protectedResource(for: endpoint)
         let server = try await authorizationServer(issuer: resource.issuer)
-        let clientID = try await register(at: server.registrationEndpoint)
+        let receiver = try await MCPLoopbackReceiver.start()
+        defer { receiver.stop() }
+        let redirectURI = receiver.redirectURI
+        let clientID = try await register(at: server.registrationEndpoint, redirectURI: redirectURI)
 
         let verifier = Self.randomToken()
         let state = Self.randomToken()
         let page = try Self.authorizationPage(
-            server.authorizationEndpoint, clientID: clientID, scopes: resource.scopes,
-            resource: endpoint, state: state, challenge: Self.challenge(for: verifier))
+            server.authorizationEndpoint, clientID: clientID, redirectURI: redirectURI,
+            scopes: resource.scopes, resource: endpoint, state: state,
+            challenge: Self.challenge(for: verifier))
 
-        let callback = try await authorize(page, Self.callbackScheme)
-        let code = try Self.code(from: callback, state: state, issuer: resource.issuer)
+        receiver.expect(state: state)
+        let callback = try await authorize(page, receiver)
+        let code = try Self.code(from: callback, redirectURI: redirectURI, state: state,
+                                 issuer: resource.issuer)
 
         let tokens = try await tokens(at: server.tokenEndpoint, form: [
-            "grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirectURI,
+            "grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI,
             "client_id": clientID, "code_verifier": verifier, "resource": endpoint.absoluteString,
         ])
         return MCPOAuthSession(
@@ -190,23 +201,36 @@ struct MCPOAuth {
 
     // MARK: Steps
 
-    private func register(at endpoint: URL) async throws -> String {
+    private func register(at endpoint: URL, redirectURI: String) async throws -> String {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "client_name": "Ari Helper",
-            "redirect_uris": [Self.redirectURI],
+            "application_type": "native",
+            "redirect_uris": [redirectURI],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
         ], options: [.sortedKeys])
-        guard let object = try? await json(request), let id = object["client_id"] as? String, !id.isEmpty
-        else { throw MCPOAuthError.registrationRefused }
+        let (data, status) = try await send(request)
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        guard (200..<300).contains(status), let id = object?["client_id"] as? String, !id.isEmpty
+        else { throw MCPOAuthError.registrationRefused(Self.refusalReason(object, status: status)) }
         return id
     }
 
-    static func authorizationPage(_ endpoint: URL, clientID: String, scopes: [String], resource: URL,
+    /// The status and the standard error fields only, kept to one short line.
+    static func refusalReason(_ object: [String: Any]?, status: Int) -> String {
+        let said = ["error", "error_description", "detail"]
+            .compactMap { object?[$0] as? String }
+            .joined(separator: " - ")
+            .components(separatedBy: .newlines).joined(separator: " ")
+        return said.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(said.prefix(200))"
+    }
+
+    static func authorizationPage(_ endpoint: URL, clientID: String, redirectURI: String,
+                                  scopes: [String], resource: URL,
                                   state: String, challenge: String) throws -> URL {
         guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         else { throw MCPOAuthError.unsupportedServer }
@@ -226,10 +250,12 @@ struct MCPOAuth {
         return url
     }
 
-    static func code(from callback: URL, state: String, issuer: URL) throws -> String {
+    static func code(from callback: URL, redirectURI: String, state: String, issuer: URL) throws -> String {
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-        guard callback.scheme == callbackScheme, callback.host == "oauth", callback.path == "/mcp",
+        guard let expected = URL(string: redirectURI),
+              callback.scheme == expected.scheme, callback.host == expected.host,
+              callback.port == expected.port, callback.path == expected.path,
               value("state") == state
         else { throw MCPOAuthError.stateMismatch }
         // Not every server sends `iss`; one that does must send the right one.
@@ -331,6 +357,162 @@ struct MCPOAuth {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// A one-attempt web server on this device that catches the sign-in reply.
+///
+/// All of its state is touched only on `queue`.
+final class MCPLoopbackReceiver: @unchecked Sendable {
+
+    static let path = "/callback"
+    /// A sign-in reply is far smaller than this.
+    private static let requestLimit = 16 * 1024
+
+    private let queue = DispatchQueue(label: "com.blaineam.Ari.mcp-sign-in")
+    private var listener: NWListener?
+    private var port: UInt16 = 0
+    private var state: String?
+    private var reply: URL?
+    private var waiter: CheckedContinuation<URL, Error>?
+    private var isStopped = false
+
+    var redirectURI: String { "http://127.0.0.1:\(queue.sync { port })\(Self.path)" }
+
+    static func start() async throws -> MCPLoopbackReceiver {
+        let receiver = MCPLoopbackReceiver()
+        try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
+            receiver.queue.async { receiver.listen(ready: ready) }
+        }
+        return receiver
+    }
+
+    /// Only a reply carrying this `state` is accepted.
+    func expect(state: String) {
+        queue.sync { self.state = state }
+    }
+
+    /// Waits for the reply. Throws `cancelled` if the attempt ends first.
+    func callback() async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                if let reply = self.reply {
+                    continuation.resume(returning: reply)
+                } else if self.isStopped || self.waiter != nil {
+                    continuation.resume(throwing: MCPOAuthError.cancelled)
+                } else {
+                    self.waiter = continuation
+                }
+            }
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.isStopped = true
+            self.listener?.cancel()
+            self.listener = nil
+            self.waiter?.resume(throwing: MCPOAuthError.cancelled)
+            self.waiter = nil
+        }
+    }
+
+    /// `ready` is nil when reopening on the port already registered, which
+    /// iOS can make necessary after Ari has been in the background.
+    private func listen(ready: CheckedContinuation<Void, Error>?) {
+        var ready = ready
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        // Loopback only: nothing on the network can reach this.
+        parameters.requiredLocalEndpoint = .hostPort(
+            host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port) ?? .any)
+        let listener: NWListener
+        do {
+            listener = try NWListener(using: parameters)
+        } catch {
+            ready?.resume(throwing: error)
+            return
+        }
+        var wasReady = false
+        listener.stateUpdateHandler = { [weak self, weak listener] newState in
+            guard let self, let listener else { return }
+            switch newState {
+            case .ready:
+                wasReady = true
+                self.port = listener.port?.rawValue ?? 0
+                ready?.resume()
+                ready = nil
+            case .failed(let error):
+                listener.cancel()
+                if let waiting = ready {
+                    waiting.resume(throwing: error)
+                    ready = nil
+                } else if wasReady, !self.isStopped {
+                    self.listen(ready: nil)
+                }
+            case .cancelled:
+                ready?.resume(throwing: MCPOAuthError.cancelled)
+                ready = nil
+            default:
+                break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return connection.cancel() }
+            connection.start(queue: self.queue)
+            self.read(connection, soFar: Data())
+        }
+        self.listener = listener
+        listener.start(queue: queue)
+    }
+
+    private func read(_ connection: NWConnection, soFar: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: Self.requestLimit) {
+            [weak self] data, _, isComplete, error in
+            guard let self else { return connection.cancel() }
+            var buffer = soFar
+            if let data { buffer.append(data) }
+            if buffer.range(of: Data("\r\n\r\n".utf8)) != nil {
+                self.answer(connection, request: buffer)
+            } else if isComplete || error != nil || buffer.count >= Self.requestLimit {
+                connection.cancel()
+            } else {
+                self.read(connection, soFar: buffer)
+            }
+        }
+    }
+
+    private func answer(_ connection: NWConnection, request: Data) {
+        let url = Self.replyURL(inRequest: request, port: port, state: state)
+        let accepted = url != nil && reply == nil && !isStopped
+        let text = accepted ? String(localized: "You can return to Ari now.") : "Not found"
+        let body = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">"
+            + "<p style=\"font: 17px -apple-system, sans-serif; text-align: center\">\(text)</p>"
+        let head = "HTTP/1.1 \(accepted ? "200 OK" : "404 Not Found")\r\n"
+            + "Content-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\n"
+            + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+        // The page is sent before the attempt is told, so closing the browser
+        // does not cut it off.
+        connection.send(content: Data((head + body).utf8), completion: .contentProcessed { [weak self] _ in
+            connection.cancel()
+            guard accepted, let self, let url, self.reply == nil else { return }
+            self.reply = url
+            self.waiter?.resume(returning: url)
+            self.waiter = nil
+        })
+    }
+
+    /// The address a request asked for, if it is the reply to this attempt.
+    static func replyURL(inRequest request: Data, port: UInt16, state: String?) -> URL? {
+        let line = String(decoding: request, as: UTF8.self).prefix { !$0.isNewline }
+        let parts = line.split(separator: " ")
+        guard parts.count == 3, parts[0] == "GET", parts[1].hasPrefix("/"), let state,
+              let url = URL(string: "http://127.0.0.1:\(port)\(parts[1])"),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.path == path,
+              components.queryItems?.first(where: { $0.name == "state" })?.value == state
+        else { return nil }
+        return url
     }
 }
 
