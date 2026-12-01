@@ -23,7 +23,7 @@ Ari is on your wrist too: the Apple Watch app remote-controls Ari on iPhone. Dic
 
 Conversations show up in Spotlight — including by what's in their images. Ari reads text and objects in chat pictures on-device so you can search for "that screenshot with the receipt". Private media is never indexed. With Sensitive Content Warning on, flagged images blur behind "Show Anyway" (verified adults can opt out).
 
-More to love: Text-to-Speech (device voice or Ava); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
+More to love: Text-to-Speech (device voice, Ava, or ElevenLabs with your API key); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
 
 On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: on iOS 27 and macOS 27 the model sees them directly; on OS 26 Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
@@ -50,12 +50,14 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
+• New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
 • ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
 • Stopping a ComfyUI job now reliably stops it on the server too.
 • New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
 
 ## whats_new_macos
+• New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
 • Ari for Mac can now wake a sleeping ComfyUI, LocalAI or Ollama computer on your network when you send it work. Add its hardware address in Settings under Self-Hosted, Wake a Sleeping Server. The computer must be set up to wake from the network.
 • ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.

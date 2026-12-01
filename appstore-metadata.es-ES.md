@@ -25,7 +25,7 @@ Ari también en tu muñeca: la app para Apple Watch controla Ari en el iPhone. D
 
 Tus conversaciones aparecen en Spotlight, incluso por el contenido de sus imágenes. Ari reconoce texto y objetos en el dispositivo para que busques «esa captura con el recibo». El contenido privado nunca se indexa. Con el aviso de contenido sensible, las imágenes marcadas se difuminan tras «Mostrar igualmente» (los adultos verificados pueden desactivarlo).
 
-Y más: texto a voz (voz del sistema o Ava); mantén pulsado para copiar o reintentar con otro modelo; resaltado de sintaxis con copia en un toque; chats anteriores sincronizados con iCloud.
+Y más: texto a voz (voz del sistema, Ava o ElevenLabs con tu clave API); mantén pulsado para copiar o reintentar con otro modelo; resaltado de sintaxis con copia en un toque; chats anteriores sincronizados con iCloud.
 
 Con Apple Intelligence (iOS 26 / macOS 26 o posterior), Ari usa por defecto el modelo de fundación del dispositivo: privado, sin clave de API y sin red. Adjunta imágenes: en iOS 27 y macOS 27 el modelo las ve directamente; en OS 26, Ari las describe en local con Vision (texto, tablas, códigos de barras, sujetos). ¿Prefieres visión completa? Elige un modelo en el menú.
 
@@ -41,9 +41,9 @@ En el Mac, abre una Code Session sobre una carpeta de proyecto con Grok y sus he
 
 Nota: para máxima privacidad con iCloud, activa la Protección de Datos Avanzada. Sin ella, las conversaciones quedan en tu cuenta de iCloud, pero sin cifrado de extremo a extremo.
 
-Con tecnología opcional de Gemma 4 (HuggingFace) para chat sin conexión y comprensión de imágenes.
+Gemma 4 (HuggingFace) opcional: chat sin conexión y análisis de imágenes.
 
-¡Descarga Ari y ten tu asistente de IA siempre a mano!
+¡Descarga Ari y llévalo siempre contigo!
 
 ## keywords
 IA,chat,inteligencia artificial,asistente,generador texto,llm local,privada,api,ia offline
@@ -52,12 +52,14 @@ IA,chat,inteligencia artificial,asistente,generador texto,llm local,privada,api,
 Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio de cine, editor de fotos y una cámara que responde.
 
 ## whats_new
+• Novedad: escucha las respuestas del chat con tus voces de ElevenLabs, usando tu clave de API y tus créditos. Está desactivado hasta que lo permitas. Los chats privados y el modo Fortress nunca lo usan. El plan gratuito de ElevenLabs es solo para uso no comercial.
 • El contenido sensible que muestras ahora vuelve a difuminarse cuando sales de Ari, también si tienes seleccionado un modelo en el dispositivo. Antes podía seguir visible al volver.
 • Los trabajos de ComfyUI ya no fallan por tiempo de espera agotado solo porque el servidor estaba demasiado ocupado para responder en un momento dado. Ari sigue esperando tu imagen o vídeo.
 • Al detener un trabajo de ComfyUI, ahora también se detiene de forma fiable en el servidor.
 • Nuevo ajuste «Forma» para ComfyUI: «Automático» sigue la imagen adjunta, o elige cuadrado, 16:9, 9:16, 4:3 o 3:4. Los flujos de trabajo importados lo respetan si usan los marcadores de ancho y alto de Ari.
 
 ## whats_new_macos
+• Novedad: escucha las respuestas del chat con tus voces de ElevenLabs, usando tu clave de API y tus créditos. Está desactivado hasta que lo permitas. Los chats privados y el modo Fortress nunca lo usan. El plan gratuito de ElevenLabs es solo para uso no comercial.
 • El contenido sensible que muestras ahora vuelve a difuminarse cuando sales de Ari, también si tienes seleccionado un modelo en el dispositivo. Antes podía seguir visible al volver.
 • Ari para Mac ahora puede activar un ordenador de tu red con ComfyUI, LocalAI u Ollama que esté en reposo cuando le envías trabajo. Añade su dirección de hardware en los ajustes, en «Activar un servidor en reposo». El ordenador debe estar configurado para activarse desde la red.
 • Los trabajos de ComfyUI ya no fallan por tiempo de espera agotado solo porque el servidor estaba demasiado ocupado para responder en un momento dado. Ari sigue esperando tu imagen o vídeo.

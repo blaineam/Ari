@@ -25,7 +25,7 @@ Catalogue Raccourcis complet : interrogez Ari avec tout modèle (Apple Intellige
 
 Vos conversations apparaissent dans Spotlight, images comprises : Ari en lit le texte et les objets sur l'appareil — cherchez « cette capture avec le reçu ». Les médias privés ne sont jamais indexés ; l'avertissement de contenu sensible floute les images signalées derrière « Afficher quand même ».
 
-Et aussi : synthèse vocale (voix de l'appareil ou Ava) ; appui long pour copier ou relancer sur un autre modèle ; coloration syntaxique et copie du code ; historique synchronisé via iCloud.
+Et aussi : synthèse vocale (voix de l'appareil, Ava ou ElevenLabs avec votre clé API) ; appui long pour copier ou relancer sur un autre modèle ; coloration syntaxique et copie du code ; historique synchronisé via iCloud.
 
 Avec Apple Intelligence (iOS/macOS 26 ou ultérieur), Ari utilise par défaut le modèle de fondation sur l'appareil — privé, sans clé API, sans réseau. Images jointes : sur OS 27 le modèle les voit directement ; sur OS 26, Ari les décrit avec Vision (texte, tableaux, codes-barres, sujets). Ou choisissez un modèle visuel complet au menu.
 
@@ -52,12 +52,14 @@ GPT 5,chat,IA,intelligence artificielle,assistant,llm,api,locale,privé,hors lig
 Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Avec un studio vidéo, un éditeur photo et un appareil photo qui répond.
 
 ## whats_new
+• Nouveau : écoutez les réponses avec vos voix ElevenLabs, avec votre clé API et vos crédits. La fonction reste désactivée tant que vous ne l'autorisez pas. Les discussions privées et le mode Fortress ne l'utilisent jamais. L'offre gratuite d'ElevenLabs est réservée à un usage non commercial.
 • Le contenu sensible que vous affichez est désormais de nouveau flouté après avoir quitté Ari, y compris lorsqu’un modèle sur l’appareil est sélectionné. Auparavant, il pouvait rester visible à votre retour.
 • Les tâches ComfyUI n’échouent plus pour cause de délai dépassé simplement parce que le serveur était momentanément trop occupé pour répondre. Ari continue d’attendre votre image ou votre vidéo.
 • L’arrêt d’une tâche ComfyUI l’arrête désormais de façon fiable sur le serveur aussi.
 • Nouveau réglage « Forme » pour ComfyUI : « Automatique » suit l’image jointe, ou choisissez carré, 16:9, 9:16, 4:3 ou 3:4. Les workflows importés l’appliquent s’ils utilisent les espaces réservés de largeur et de hauteur d’Ari.
 
 ## whats_new_macos
+• Nouveau : écoutez les réponses avec vos voix ElevenLabs, avec votre clé API et vos crédits. La fonction reste désactivée tant que vous ne l'autorisez pas. Les discussions privées et le mode Fortress ne l'utilisent jamais. L'offre gratuite d'ElevenLabs est réservée à un usage non commercial.
 • Le contenu sensible que vous affichez est désormais de nouveau flouté après avoir quitté Ari, y compris lorsqu’un modèle sur l’appareil est sélectionné. Auparavant, il pouvait rester visible à votre retour.
 • Ari pour Mac peut désormais réveiller un ordinateur en veille de votre réseau exécutant ComfyUI, LocalAI ou Ollama lorsque vous lui envoyez une tâche. Ajoutez son adresse matérielle dans les réglages, sous « Réveiller un serveur en veille ». L’ordinateur doit être configuré pour être réveillé par le réseau.
 • Les tâches ComfyUI n’échouent plus pour cause de délai dépassé simplement parce que le serveur était momentanément trop occupé pour répondre. Ari continue d’attendre votre image ou votre vidéo.
