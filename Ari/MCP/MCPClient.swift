@@ -51,6 +51,8 @@ struct MCPPropertySchema: Codable {
 struct MCPToolResult {
     let content: [MCPContent]
     let isError: Bool
+    /// The machine-readable half of a result, when the server sends one.
+    var structured: [String: Any]? = nil
 }
 
 /// Content item returned from a tool call
@@ -58,6 +60,9 @@ enum MCPContent {
     case text(String)
     case image(data: String, mimeType: String)
     case resource(uri: String, text: String?)
+    case audio(data: String, mimeType: String)
+    /// A file the server points to rather than sends.
+    case resourceLink(uri: String, name: String?, mimeType: String?)
 
     var textValue: String? {
         switch self {
@@ -320,6 +325,9 @@ class MCPClient: ObservableObject {
     @Published var resources: [MCPResource] = []
 
     private var session: URLSession
+    /// The signed-in token for a connector that uses sign-in. `true` asks for
+    /// a fresh one, after the server has refused the last.
+    private let tokenProvider: ((_ forceRefresh: Bool) async throws -> String)?
     private var sessionID: String?
     private var requestID: Int = 0
     private let protocolVersion = "2025-03-26"
@@ -335,8 +343,10 @@ class MCPClient: ObservableObject {
 
     /// - Parameter urlSessionConfiguration: test seam (a stub URLProtocol);
     ///   the app always uses `.default`.
-    init(config: MCPServerConfig, urlSessionConfiguration: URLSessionConfiguration = .default) {
+    init(config: MCPServerConfig, urlSessionConfiguration: URLSessionConfiguration = .default,
+         tokenProvider: ((_ forceRefresh: Bool) async throws -> String)? = nil) {
         self.config = config
+        self.tokenProvider = tokenProvider
         let urlConfig = urlSessionConfiguration
         urlConfig.timeoutIntervalForRequest = 30
         urlConfig.timeoutIntervalForResource = 300
@@ -420,11 +430,11 @@ class MCPClient: ObservableObject {
             // Best-effort DELETE to terminate session
             var request = URLRequest(url: config.endpoint)
             request.httpMethod = "DELETE"
-            applyHeaders(to: &request)
+            try? await authorize(&request, forceRefresh: false)
             if let sid = sessionID {
                 request.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id")
             }
-            _ = try? await session.data(for: request)
+            _ = try? await transfer(request)
         }
 
         sessionID = nil
@@ -491,11 +501,27 @@ class MCPClient: ObservableObject {
                            let mimeType = item["mimeType"] as? String {
                             content.append(.image(data: data, mimeType: mimeType))
                         }
+                    case "audio":
+                        if let data = item["data"] as? String,
+                           let mimeType = item["mimeType"] as? String {
+                            content.append(.audio(data: data, mimeType: mimeType))
+                        }
+                    case "resource_link":
+                        if let uri = item["uri"] as? String {
+                            content.append(.resourceLink(uri: uri, name: item["name"] as? String,
+                                                         mimeType: item["mimeType"] as? String))
+                        }
                     case "resource":
                         if let resource = item["resource"] as? [String: Any],
                            let uri = resource["uri"] as? String {
                             let text = resource["text"] as? String
-                            content.append(.resource(uri: uri, text: text))
+                            let mimeType = resource["mimeType"] as? String
+                            if let blob = resource["blob"] as? String,
+                               let mimeType, mimeType.hasPrefix("audio/") {
+                                content.append(.audio(data: blob, mimeType: mimeType))
+                            } else {
+                                content.append(.resource(uri: uri, text: text))
+                            }
                         }
                     default:
                         if let text = item["text"] as? String {
@@ -505,7 +531,8 @@ class MCPClient: ObservableObject {
                 }
             }
 
-            return MCPToolResult(content: content, isError: isError)
+            return MCPToolResult(content: content, isError: isError,
+                                 structured: dict["structuredContent"] as? [String: Any])
         }
 
         return MCPToolResult(content: [.text("No response")], isError: true)
@@ -570,7 +597,7 @@ class MCPClient: ObservableObject {
         }
         #endif
 
-        return try await sendHTTPRequest(body: body)
+        return try await sendHTTPRequest(body: body, id: id)
     }
 
     private func sendNotification(method: String, params: [String: AnyCodable]?) async throws {
@@ -594,7 +621,48 @@ class MCPClient: ObservableObject {
 
     // MARK: - HTTP Transport
 
-    private func sendHTTPRequest(body: Data) async throws -> Any {
+    /// The request with its headers, including the sign-in token if there is one.
+    private func authorize(_ request: inout URLRequest, forceRefresh: Bool) async throws {
+        applyHeaders(to: &request)
+        if let tokenProvider {
+            // Never over plain http.
+            guard config.endpoint.scheme?.lowercased() == "https" else { throw MCPOAuthError.insecureURL }
+            let token = try await tokenProvider(forceRefresh)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+    }
+
+    /// A redirect would take the token and the request wherever it pointed.
+    private func transfer(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if tokenProvider != nil || request.value(forHTTPHeaderField: "Authorization") != nil {
+            return try await session.data(for: request, delegate: MCPRedirectRefuser())
+        }
+        return try await session.data(for: request)
+    }
+
+    /// Streamable HTTP lets a server answer with an event stream. This reads
+    /// the whole stream and returns the event that answers request `id`.
+    static func message(inEventStream data: Data, answering id: Int) -> Data? {
+        let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n")
+        for event in text.components(separatedBy: "\n\n") {
+            let payload = event.split(separator: "\n", omittingEmptySubsequences: false)
+                .filter { $0.hasPrefix("data:") }
+                .map { line -> Substring in
+                    let value = line.dropFirst(5)
+                    return value.first == " " ? value.dropFirst() : value
+                }
+                .joined(separator: "\n")
+            let candidate = Data(payload.utf8)
+            guard let object = try? JSONSerialization.jsonObject(with: candidate) as? [String: Any],
+                  (object["id"] as? NSNumber)?.intValue == id,
+                  object["result"] != nil || object["error"] != nil
+            else { continue }
+            return candidate
+        }
+        return nil
+    }
+
+    private func sendHTTPRequest(body: Data, id: Int, isRetry: Bool = false) async throws -> Any {
         // Validate endpoint scheme to prevent file:// or other dangerous URL schemes
         guard let scheme = config.endpoint.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
@@ -605,10 +673,10 @@ class MCPClient: ObservableObject {
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        applyHeaders(to: &request)
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        try await authorize(&request, forceRefresh: isRetry)
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await transfer(request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw MCPError.invalidResponse
@@ -625,6 +693,10 @@ class MCPClient: ObservableObject {
         case 200, 202:
             break
         case 401:
+            // Refused before it ran, so asking again cannot do anything twice.
+            if tokenProvider != nil, !isRetry {
+                return try await sendHTTPRequest(body: body, id: id, isRetry: true)
+            }
             throw MCPError.authenticationRequired
         case 403:
             throw MCPError.accessForbidden
@@ -645,7 +717,15 @@ class MCPClient: ObservableObject {
 
         // Parse JSON-RPC response
         let decoder = JSONDecoder()
-        let rpcResponse = try decoder.decode(JSONRPCResponse.self, from: data)
+        var payload = data
+        if httpResponse.value(forHTTPHeaderField: "Content-Type")?.lowercased()
+            .hasPrefix("text/event-stream") == true {
+            guard let message = Self.message(inEventStream: data, answering: id) else {
+                throw MCPError.invalidResponse
+            }
+            payload = message
+        }
+        let rpcResponse = try decoder.decode(JSONRPCResponse.self, from: payload)
 
         if let error = rpcResponse.error {
             throw MCPError.rpcError(code: error.code, message: error.message)
@@ -659,9 +739,10 @@ class MCPClient: ObservableObject {
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyHeaders(to: &request)
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        try await authorize(&request, forceRefresh: false)
 
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await transfer(request)
 
         if let httpResponse = response as? HTTPURLResponse,
            let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id") {
