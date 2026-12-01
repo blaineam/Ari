@@ -25,6 +25,8 @@ Conversations show up in Spotlight — including by what's in their images. Ari 
 
 More to love: Text-to-Speech (device voice, Ava, or ElevenLabs with your API key); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
 
+Soundboard makes songs with your own Suno account.
+
 On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: on iOS 27 and macOS 27 the model sees them directly; on OS 26 Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
 Download on-device models with a tap — Google's Gemma 4 for chat, Stable Diffusion converted for Core ML for pictures — or import a model folder of your own. Self-host with Ollama or any OpenAI-compatible server (LM Studio, vLLM, llama.cpp, LiteLLM), or generate images with Draw Things over gRPC.
@@ -41,8 +43,6 @@ Note: For strongest privacy with iCloud sync, enable Advanced Data Protection. W
 
 Optionally powered by Gemma 4 (HuggingFace) for offline chat and image understanding.
 
-Download Ari and keep your AI assistant at your fingertips!
-
 ## keywords
 GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, api, private llm
 
@@ -51,6 +51,7 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 
 ## whats_new
 • New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
+• New: Soundboard, beside Photo Studio and Film Studio. Connect your own Suno account, describe a song, and play and keep what Suno makes. It uses your Suno credits, and Ari asks before every request. Fortress Mode turns it off.
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
 • ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
 • Stopping a ComfyUI job now reliably stops it on the server too.
@@ -58,6 +59,7 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 
 ## whats_new_macos
 • New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
+• New: Soundboard, beside Photo Studio and Film Studio. Connect your own Suno account, describe a song, and play and keep what Suno makes. It uses your Suno credits, and Ari asks before every request. Fortress Mode turns it off.
 • Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
 • Ari for Mac can now wake a sleeping ComfyUI, LocalAI or Ollama computer on your network when you send it work. Add its hardware address in Settings under Self-Hosted, Wake a Sleeping Server. The computer must be set up to wake from the network.
 • ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.

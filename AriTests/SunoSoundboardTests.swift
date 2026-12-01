@@ -434,3 +434,194 @@ final class SunoAccountTests: XCTestCase {
         XCTAssertNil(MCPClient.message(inEventStream: stream, answering: 3))
     }
 }
+
+// MARK: - Songs
+
+private func toolResult(_ json: String, isError: Bool = false) -> MCPToolResult {
+    MCPToolResult(content: [.text(json)], isError: isError)
+}
+
+final class SunoReplyTests: XCTestCase {
+
+    private let clip = #"{"id":"c1","title":"Rain","status":"complete","created_at":"2026-12-01T10:00:00.123Z","cover_image_url":"https://cdn1.suno.ai/c1.jpeg","song_url":"https://suno.com/song/c1","error":null,"metadata":{"duration":93.5,"lyrics":"la la","style":"folk","type":"generate"}}"#
+
+    func testCreationIdsAreReadFromClipIds() {
+        XCTAssertEqual(SunoReply.clipIDs(in: toolResult(#"{"clip_ids":["a","b"],"status":"pending"}"#)), ["a", "b"])
+        XCTAssertEqual(SunoReply.clipIDs(in: toolResult(#"{"id":"solo"}"#)), ["solo"])
+        XCTAssertEqual(SunoReply.clipIDs(in: toolResult("not json")), [])
+    }
+
+    func testAWaitReplyBecomesSongs() throws {
+        let songs = SunoReply.songs(in: toolResult(#"{"clips":[\#(clip)],"id":"c1"}"#))
+        let song = try XCTUnwrap(songs.first)
+        XCTAssertEqual(songs.count, 1)
+        XCTAssertEqual(song.title, "Rain")
+        XCTAssertEqual(song.duration, 93.5)
+        XCTAssertEqual(song.lyrics, "la la")
+        XCTAssertEqual(song.status, "complete")
+        XCTAssertTrue(song.isFinished)
+        XCTAssertEqual(song.songPage?.absoluteString, "https://suno.com/song/c1")
+    }
+
+    func testAnErrorOrUnsafeAddressIsHandled() throws {
+        let bad = #"{"id":"c2","title":"","status":"streaming","error":{"message":"x"},"cover_image_url":"http://insecure.example/x.jpg","song_url":"javascript:alert(1)"}"#
+        let song = try XCTUnwrap(SunoReply.song(try XCTUnwrap(JSONSerialization.jsonObject(with: Data(bad.utf8)) as? [String: Any])))
+        XCTAssertEqual(song.status, "error")
+        XCTAssertNil(song.coverURL, "only https addresses are used")
+        XCTAssertNil(song.songPage)
+        XCTAssertFalse(song.title.isEmpty)
+    }
+
+    func testCreditsAndDownloadAnswers() {
+        let usage = #"{"suno_account":{"credits_remaining":120,"download_credits_remaining":4,"plan":{"name":"Pro","period":"month"}}}"#
+        XCTAssertEqual(SunoReply.credits(in: toolResult(usage)), SunoCredits(songs: 120, downloads: 4))
+        XCTAssertEqual(SunoReply.download(in: toolResult(#"{"status":"requires_credit"}"#)), .needsCredit)
+        XCTAssertEqual(SunoReply.download(in: toolResult(#"{"status":"processing"}"#)), .preparing)
+        XCTAssertEqual(SunoReply.download(in: toolResult(#"{"url":"https://cdn.example.test/a.mp3"}"#)),
+                       .ready(URL(string: "https://cdn.example.test/a.mp3")!))
+        XCTAssertNil(SunoReply.download(in: toolResult(#"{"url":"http://cdn.example.test/a.mp3"}"#)))
+    }
+
+    func testARefusalCarriesSunosWords() {
+        XCTAssertThrowsError(try SunoReply.check(toolResult(#"{"error":"insufficient credits"}"#, isError: true))) {
+            XCTAssertEqual($0 as? SunoSongError, .refused("insufficient credits"))
+        }
+    }
+}
+
+@MainActor
+final class SoundboardModelTests: XCTestCase {
+
+    private var store: MemorySessionStore!
+    private var folder: URL!
+    private var fortress = false
+    nonisolated(unsafe) private static var recorded: [(tool: String, arguments: [String: Any])] = []
+    nonisolated private static let lock = NSLock()
+    private var calls: [(tool: String, arguments: [String: Any])] {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        return Self.recorded
+    }
+
+    override func setUp() async throws {
+        store = MemorySessionStore()
+        store.session = MCPOAuthSession(
+            resource: sunoEndpoint, clientID: "c",
+            tokenEndpoint: URL(string: "https://auth.example.test/oauth/token/")!,
+            revocationEndpoint: nil, accessToken: "access-1", refreshToken: "refresh-1",
+            expiresAt: Date(timeIntervalSinceNow: 3600))
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        fortress = false
+        Self.recorded = []
+        SunoStubProtocol.seen = []
+        SunoStubProtocol.answer = { request, body in
+            if body.contains("notifications/") { return .init(status: 202) }
+            let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
+            let id = object["id"] as? Int ?? 0
+            var result = #"{"serverInfo":{"name":"stub","version":"1"},"capabilities":{"tools":{}}}"#
+            switch object["method"] as? String {
+            case "tools/list": result = #"{"tools":[]}"#
+            case "tools/call":
+                let params = object["params"] as? [String: Any] ?? [:]
+                let name = params["name"] as? String ?? ""
+                let arguments = params["arguments"] as? [String: Any] ?? [:]
+                result = Self.answer(name, arguments)
+            default: break
+            }
+            return .init(type: "text/event-stream",
+                         body: "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}\r\n\r\n")
+        }
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    /// Called from the stub's queue.
+    nonisolated private static func answer(_ tool: String, _ arguments: [String: Any]) -> String {
+        func text(_ json: String) -> String {
+            let escaped = json.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            return #"{"isError":false,"content":[{"type":"text","text":"\#(escaped)"}]}"#
+        }
+        lock.lock()
+        recorded.append((tool, arguments))
+        lock.unlock()
+        switch tool {
+        case "account-usage":
+            return text(#"{"suno_account":{"credits_remaining":50,"download_credits_remaining":2}}"#)
+        case "audio-create":
+            return text(#"{"clip_ids":["a1","a2"]}"#)
+        case "audio-wait":
+            let clip = { (id: String) in #"{"id":"\#(id)","title":"Song \#(id)","status":"complete","metadata":{"duration":60,"lyrics":"words"}}"# }
+            return text(#"{"clips":[\#(clip("a1")),\#(clip("a2"))]}"#)
+        case "audio-download":
+            return arguments["confirm"] as? Bool == true
+                ? text(#"{"url":"https://cdn.example.test/a1.mp3"}"#)
+                : text(#"{"status":"requires_credit"}"#)
+        default:
+            return text("{}")
+        }
+    }
+
+    private func model() -> SoundboardModel {
+        let suno = SunoAccount(environment: .init(
+            store: store,
+            oauth: MCPOAuth(session: URLSession(configuration: SunoStubProtocol.configuration())),
+            authorize: { _, _ in throw MCPOAuthError.cancelled },
+            isFortressEnabled: { [unowned self] in self.fortress },
+            makeClient: { MCPClient(config: $0, urlSessionConfiguration: SunoStubProtocol.configuration(),
+                                    tokenProvider: $1) }))
+        return SoundboardModel(account: suno, store: SunoSongStore(folder: folder),
+                               download: { _ in Data("mp3".utf8) })
+    }
+
+    private func settle(_ board: SoundboardModel) async {
+        for _ in 0..<100 where !(board.songs.count == 2 && board.songs.allSatisfy(\.isFinished)) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    func testMakingSongsAsksForTwoWaitsAndNeverSetsMaxMode() async throws {
+        let board = model()
+        board.prompt = "  a quiet song about rain "
+        await board.makeSongs()
+        await settle(board)
+        XCTAssertEqual(board.songs.map(\.title).sorted(), ["Song a1", "Song a2"])
+        XCTAssertTrue(board.songs.allSatisfy { $0.status == "complete" })
+        XCTAssertEqual(board.prompt, "")
+        XCTAssertEqual(board.credits, SunoCredits(songs: 50, downloads: 2))
+        let create = try XCTUnwrap(calls.first { $0.tool == "audio-create" })
+        XCTAssertEqual(create.arguments["description"] as? String, "a quiet song about rain")
+        XCTAssertNil(create.arguments["max_mode"])
+        XCTAssertNil(create.arguments["instrumental"])
+        XCTAssertFalse((create.arguments["idempotency_key"] as? String ?? "").isEmpty)
+        XCTAssertEqual(calls.filter { $0.tool == "audio-create" }.count, 1, "one request, one charge")
+        XCTAssertEqual(SunoSongStore(folder: folder).load().count, 2, "kept for next time")
+    }
+
+    func testSavingAsksBeforeSpendingADownloadCredit() async throws {
+        let board = model()
+        board.prompt = "x"
+        await board.makeSongs()
+        await settle(board)
+        let song = try XCTUnwrap(board.songs.first { $0.id == "a1" })
+        await board.save(song)
+        XCTAssertEqual(board.creditQuestion?.id, "a1")
+        XCTAssertNil(board.file(for: song))
+        XCTAssertFalse(calls.contains { $0.tool == "audio-download" && $0.arguments["confirm"] as? Bool == true })
+        board.creditQuestion = nil
+        await board.save(song, confirmed: true)
+        let saved = try XCTUnwrap(board.songs.first { $0.id == "a1" })
+        XCTAssertNotNil(board.file(for: saved))
+        board.remove(saved)
+        XCTAssertNil(board.file(for: saved))
+        XCTAssertEqual(board.songs.count, 1)
+    }
+
+    func testFortressModeSendsNothing() async {
+        fortress = true
+        let board = model()
+        board.prompt = "x"
+        await board.makeSongs()
+        XCTAssertNotNil(board.message)
+        XCTAssertTrue(board.songs.isEmpty)
+        XCTAssertTrue(SunoStubProtocol.seen.isEmpty)
+    }
+}

@@ -13,6 +13,15 @@ Ari Changelog
   reads the rest in the system voice and shows why in the voice settings.
 * Stopping a reply while a sentence is still being prepared no longer risks
   that sentence being read aloud anyway.
+* New Soundboard, beside Photo Studio and Film Studio: connect your own Suno
+  account, describe a song, and play and keep the result. Suno makes 2 songs
+  for each request and uses your Suno credits, and Ari asks before every
+  request. Saving a song to Ari can use one of your Suno download credits,
+  and Ari asks first. You sign in on Suno's own page, and Ari never sees your
+  password. Only what you type in Soundboard is sent to Suno, never your
+  conversations. Fortress Mode turns Soundboard off. iPhone, iPad and Mac.
+* On Mac, signing in to Suno uses a short-lived connection on this Mac that
+  only your own sign-in page can reach; it closes as soon as you finish.
 
 7.3.4
 --------------------

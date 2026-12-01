@@ -27,6 +27,8 @@ Unterhaltungen erscheinen in Spotlight – auch anhand ihrer Bildinhalte. Ari er
 
 Außerdem: Text-to-Speech (Gerätestimme, Ava oder ElevenLabs mit eigenem API-Schlüssel); Langdruck zum Kopieren oder Wiederholen mit anderem Modell; Syntaxhervorhebung mit Code-Kopie per Tipp; frühere Chats via iCloud.
 
+Soundboard macht Songs mit deinem eigenen Suno-Konto.
+
 Mit Apple Intelligence (ab iOS/macOS 26) nutzt Ari standardmäßig das lokale Foundation-Modell – privat, ohne API-Schlüssel, ohne Netz. Bilder anhängen: Auf iOS 27 und macOS 27 sieht das Modell sie direkt; auf OS 26 beschreibt Ari sie lokal mit dem Vision-Framework (Text, Tabellen, Barcodes, Motive). Oder wähl ein echtes Vision-Modell im Menü.
 
 Modelle lädst du mit einem Tippen – Googles Gemma 4 zum Chatten, für Core ML umgewandeltes Stable Diffusion für Bilder – oder importierst einen eigenen Modellordner. Hoste selbst mit Ollama oder jedem OpenAI-kompatiblen Server (LM Studio, vLLM, llama.cpp, LiteLLM), oder erzeuge Bilder mit Draw Things über gRPC.
@@ -43,8 +45,6 @@ Hinweis: Für maximalen Schutz bei iCloud-Sync aktiviere den erweiterten Datensc
 
 Optional mit Gemma 4 (HuggingFace) für Offline-Chat und Bildverständnis.
 
-Lade Ari und hab deinen KI-Assistenten immer griffbereit!
-
 ## keywords
 KI Chat,Chatbot,GPT,LLM,Textgenerator,Assistent,lokale KI,offline KI,privat,API
 
@@ -53,6 +53,7 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 
 ## whats_new
 • Neu: Chat-Antworten mit deinen eigenen ElevenLabs-Stimmen anhören, mit deinem API-Schlüssel und Guthaben. Die Funktion bleibt aus, bis du sie erlaubst. Private Chats und der Fortress-Modus nutzen sie nie. Der kostenlose ElevenLabs-Tarif ist nur für nicht kommerzielle Nutzung.
+• Neu: Soundboard, neben Foto-Studio und Film-Studio. Verbinde dein eigenes Suno-Konto, beschreibe einen Song und höre und behalte, was Suno daraus macht. Es verbraucht deine Suno-Credits, und Ari fragt vor jeder Anfrage nach. Der Fortress-Modus schaltet es aus.
 • Aufgedeckte sensible Inhalte werden jetzt wieder unkenntlich gemacht, nachdem du Ari verlassen hast, auch wenn ein Modell auf dem Gerät ausgewählt ist. Bisher konnten sie bei deiner Rückkehr sichtbar bleiben.
 • ComfyUI-Aufträge schlagen nicht mehr mit einer Zeitüberschreitung fehl, nur weil der Server kurz zu beschäftigt war, um zu antworten. Ari wartet weiter auf dein Bild oder Video.
 • Wenn du einen ComfyUI-Auftrag stoppst, wird er jetzt zuverlässig auch auf dem Server gestoppt.
@@ -60,6 +61,7 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 
 ## whats_new_macos
 • Neu: Chat-Antworten mit deinen eigenen ElevenLabs-Stimmen anhören, mit deinem API-Schlüssel und Guthaben. Die Funktion bleibt aus, bis du sie erlaubst. Private Chats und der Fortress-Modus nutzen sie nie. Der kostenlose ElevenLabs-Tarif ist nur für nicht kommerzielle Nutzung.
+• Neu: Soundboard, neben Foto-Studio und Film-Studio. Verbinde dein eigenes Suno-Konto, beschreibe einen Song und höre und behalte, was Suno daraus macht. Es verbraucht deine Suno-Credits, und Ari fragt vor jeder Anfrage nach. Der Fortress-Modus schaltet es aus.
 • Aufgedeckte sensible Inhalte werden jetzt wieder unkenntlich gemacht, nachdem du Ari verlassen hast, auch wenn ein Modell auf dem Gerät ausgewählt ist. Bisher konnten sie bei deiner Rückkehr sichtbar bleiben.
 • Ari für den Mac kann jetzt einen schlafenden ComfyUI-, LocalAI- oder Ollama-Computer in deinem Netzwerk aufwecken, wenn du ihm Arbeit schickst. Gib seine Hardware-Adresse in den Einstellungen unter „Schlafenden Server aufwecken“ ein. Der Computer muss für das Aufwecken über das Netzwerk eingerichtet sein.
 • ComfyUI-Aufträge schlagen nicht mehr mit einer Zeitüberschreitung fehl, nur weil der Server kurz zu beschäftigt war, um zu antworten. Ari wartet weiter auf dein Bild oder Video.
