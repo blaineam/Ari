@@ -13,15 +13,17 @@ enum SoundboardWindow {
 }
 
 struct SoundboardView: View {
-    @ObservedObject private var suno = SunoAccount.shared
+    @ObservedObject private var suno: SunoAccount
     @StateObject private var board: SoundboardModel
     @ObservedObject private var player: SunoSongPlayer
     @Environment(\.dismiss) private var dismiss
 
     @State private var askingToMake = false
 
-    init() {
-        let model = SoundboardModel()
+    init(account: SunoAccount? = nil, board: SoundboardModel? = nil) {
+        let account = account ?? .shared
+        _suno = ObservedObject(wrappedValue: account)
+        let model = board ?? SoundboardModel(account: account)
         _board = StateObject(wrappedValue: model)
         _player = ObservedObject(wrappedValue: model.player)
     }

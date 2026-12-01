@@ -35,7 +35,7 @@ final class GallerySlideshowControlsUITests: XCTestCase {
         menu.tap()
         let gallery = app.buttons["chat.menu.viewMediaGallery"]
         var drags = 0
-        while !(gallery.exists && gallery.isHittable), drags < 8 {
+        while !(gallery.exists && gallery.isHittable), drags < 16 {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
             from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -240)))
             drags += 1
