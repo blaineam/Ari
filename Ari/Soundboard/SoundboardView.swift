@@ -877,7 +877,7 @@ enum SoundboardStyle {
 /// player is loaded here and kept alive: minimizing the dock keeps the music going.
 /// Only suno.com is loaded.
 @MainActor
-final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
+final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     @Published private(set) var track: SoundboardTrack?
     @Published var isMinimized = false
     @Published private(set) var isPlaying = false
@@ -897,11 +897,10 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     var onNext: (() -> Void)?
     var onPrevious: (() -> Void)?
 
-    /// Suno's embed page shows a play button and sets the real audio only when it
-    /// is pressed (calling play() on the page's placeholder audio breaks it), so
-    /// this presses that one button, then makes sure the song does not repeat and
-    /// tells Ari when it ends so the next song can follow. It only touches the
-    /// player's own button and audio element; nothing leaves the page.
+    /// Reports the player's own audio events to Ari (playing, paused, ended, and the
+    /// system's Next and Previous) and keeps the song from repeating. The page's play
+    /// button is pressed from Ari's side (`start`), because a page that is not on
+    /// screen has its own timers paused. Nothing leaves the page.
     private static let hook = """
     (function () {
       if (window.__ariHooked) { return; }
@@ -928,17 +927,19 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
       function scan() { document.querySelectorAll('audio').forEach(hook); }
       scan();
       new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
-      var tries = 0;
-      var lastClick = 0;
-      var timer = setInterval(function () {
-        var media = document.querySelector('audio');
-        var button = document.querySelector('button');
-        tries += 1;
-        if (media && media.src.indexOf('blob:') === 0) { clearInterval(timer); return; }
-        // A press that has not produced the real audio yet is given time before the next.
-        if (media && button && Date.now() - lastClick > 2500) { lastClick = Date.now(); button.click(); }
-        if (tries >= 20) { clearInterval(timer); }
-      }, 700);
+    })();
+    """
+
+    /// Suno's embed page sets the real audio only when its one play button is
+    /// pressed (calling play() on the placeholder audio breaks it). Answers whether
+    /// the song's audio is there yet, pressing the button when it is not.
+    private static let startScript = """
+    (function () {
+      var media = document.querySelector('audio');
+      if (media && media.src.indexOf('blob:') === 0) { return 'ready'; }
+      var button = document.querySelector('button');
+      if (button) { button.click(); return 'pressed'; }
+      return 'waiting';
     })();
     """
 
@@ -969,6 +970,7 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         controller.add(WeakScriptHandler(self), name: "ariEnded")
         configuration.userContentController = controller
         let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = self
         #if os(iOS)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -996,6 +998,8 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
                 return
             }
             guard ObjectIdentifier(self.webView) == sender else { return }
+            // The old page is only being kept alive; what it reports no longer counts.
+            if self.pending != nil { return }
             switch word {
             case "ended": self.isPlaying = false; self.onEnded?()
             case "playing":
@@ -1005,6 +1009,30 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
             case "next": self.onNext?()
             case "previous": self.onPrevious?()
             default: break
+            }
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let page = ObjectIdentifier(webView)
+        Task { @MainActor [weak self] in self?.start(page: page) }
+    }
+
+    /// Presses the embed page's play button from here, again every couple of
+    /// seconds until the song's audio is there. Works with the app in the background.
+    private func start(page: ObjectIdentifier) {
+        guard !showsFullPage, track != nil else { return }
+        let view: WKWebView
+        if let pending, ObjectIdentifier(pending) == page { view = pending }
+        else if ObjectIdentifier(webView) == page { view = webView }
+        else { return }
+        let id = track?.id
+        Task { [weak self, weak view] in
+            for _ in 0..<10 {
+                guard let self, let view, self.track?.id == id, !self.showsFullPage else { return }
+                let state = try? await view.evaluateJavaScript(Self.startScript) as? String
+                if state == "ready" { return }
+                try? await Task.sleep(for: .seconds(2))
             }
         }
     }
