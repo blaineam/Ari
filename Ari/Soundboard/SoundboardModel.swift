@@ -772,7 +772,10 @@ struct SongProposal: Equatable {
             return nil
         }
         func text(_ key: String, limit: Int) -> String? {
-            let value = (object[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // Smaller models often send tags as a list.
+            let raw = (object[key] as? String)
+                ?? (object[key] as? [String])?.joined(separator: ", ") ?? ""
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             return value.isEmpty ? nil : String(value.prefix(limit))
         }
         title = text("title", limit: 100)
@@ -782,6 +785,21 @@ struct SongProposal: Equatable {
         voice = SunoVoice(rawValue: (object["voice"] as? String)?.lowercased() ?? "any") ?? .any
         instrumental = object["instrumental"] as? Bool ?? false
         guard request != nil else { return nil }
+    }
+
+    /// A reply's fenced block as a proposal. Models sometimes label it `json`, so
+    /// that is accepted when it plainly describes a song.
+    static func from(language: String?, content: String) -> SongProposal? {
+        switch language?.lowercased() {
+        case fenceLanguage:
+            return SongProposal(json: content)
+        case "json":
+            guard let object = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any],
+                  object["title"] != nil, object["style"] != nil || object["lyrics"] != nil else { return nil }
+            return SongProposal(json: content)
+        default:
+            return nil
+        }
     }
 
     /// Lyrics, or a style for an instrumental, make a custom request; otherwise a
@@ -800,11 +818,15 @@ struct SongProposal: Equatable {
     /// The text given to the assistant, once per conversation, when Suno is ready.
     static let assistantHint = """
     [Soundboard] The user has Suno connected. When they ask you to make, write or compose a song \
-    or music, write a short reply and include exactly one fenced block with the language `song` \
-    holding JSON: {"title": "...", "style": "genre and mood tags", "lyrics": "full lyrics with \
-    [Verse] and [Chorus] lines", "voice": "male" or "female" or "any", "instrumental": false}. \
-    Leave out "lyrics" to let Suno write them from "description" instead. Never say a song has \
-    been made: the app shows a Make button, and the user decides. Do not name real artists or \
-    songs in "style". Only use the block when asked for a song or music.
+    or music, write one short sentence and then include exactly one fenced code block whose \
+    language is `song` (not json), holding JSON like this example:
+    ```song
+    {"title": "Paws on the Porch", "style": "country, warm, nostalgic", "lyrics": "[Verse 1]\\nLine one\\nLine two\\n\\n[Chorus]\\nLine three\\nLine four", "voice": "male", "instrumental": false}
+    ```
+    "style" is one string of genre and mood tags. Write the complete lyrics yourself in "lyrics", \
+    using [Verse] and [Chorus] lines and \\n for line breaks, unless the user wants Suno to write \
+    them (then leave "lyrics" out and add "description"). Never say a song has been made: the app \
+    shows a Make button and the user decides. Do not name real artists or songs. Only use the \
+    block when asked for a song or music.
     """
 }

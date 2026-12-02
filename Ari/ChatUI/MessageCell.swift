@@ -99,8 +99,7 @@ struct MessageCell: View {
 
     @ViewBuilder
       private func codeBlock(_ configuration: CodeBlockConfiguration) -> some View {
-        if configuration.language == SongProposal.fenceLanguage,
-           let proposal = SongProposal(json: configuration.content) {
+        if let proposal = SongProposal.from(language: configuration.language, content: configuration.content) {
             SongProposalCard(proposal: proposal)
         } else {
             plainCodeBlock(configuration)

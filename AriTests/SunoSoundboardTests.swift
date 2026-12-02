@@ -828,6 +828,13 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertEqual(instrumental.request?.instrumental, true)
         XCTAssertNil(SongProposal(json: #"{"title":"only a title"}"#), "nothing to make from")
         XCTAssertNil(SongProposal(json: "not json"))
+        let tagged = try XCTUnwrap(SongProposal.from(language: "json",
+            content: #"{"title":"Paws","style":["country","warm"],"lyrics":"","voice":"male","instrumental":false}"#))
+        XCTAssertEqual(tagged.style, "country, warm", "tags sent as a list are joined")
+        XCTAssertEqual(tagged.request?.description, "country, warm", "no lyrics: Suno writes them from the style")
+        XCTAssertNil(SongProposal.from(language: "json", content: #"{"title":"A page","description":"not a song"}"#),
+                     "other json is left as code")
+        XCTAssertNil(SongProposal.from(language: "swift", content: #"{"title":"x","style":"y"}"#))
         XCTAssertTrue(SongProposal.assistantHint.contains("[Soundboard]"))
 
         let account = makeAccount()
