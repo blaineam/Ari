@@ -955,6 +955,11 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
 
     private static let muteScript = "document.querySelectorAll('audio').forEach(function (a) { a.muted = true; });"
 
+    /// How a page is loaded; tests replace it so nothing reaches the network.
+    nonisolated(unsafe) static var loadPage: (WKWebView, URL) -> Void = { view, url in
+        view.load(URLRequest(url: url))
+    }
+
     override init() {
         webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         super.init()
@@ -985,7 +990,7 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
     private func discard(_ view: WKWebView) {
         view.configuration.userContentController.removeAllUserScripts()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "ariEnded")
-        view.load(URLRequest(url: URL(string: "about:blank")!))
+        Self.loadPage(view, URL(string: "about:blank")!)
     }
 
     nonisolated func userContentController(_ controller: WKUserContentController,
@@ -993,26 +998,32 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         guard message.name == "ariEnded", let word = message.body as? String,
               let source = message.webView else { return }
         let sender = ObjectIdentifier(source)
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if let pending = self.pending, ObjectIdentifier(pending) == sender {
-                // Only the arrival of the next song matters from a page still loading.
-                if word == "playing" { self.promotePending() }
-                return
-            }
-            guard ObjectIdentifier(self.webView) == sender else { return }
-            // The old page is only being kept alive; what it reports no longer counts.
-            if self.pending != nil { return }
-            switch word {
-            case "ended": self.isPlaying = false; self.onEnded?()
-            case "playing":
-                self.isPlaying = true
-                self.markStarting(false)
-            case "paused": self.isPlaying = false
-            case "next": self.onNext?()
-            case "previous": self.onPrevious?()
-            default: break
-            }
+        Task { @MainActor [weak self] in self?.receive(word, from: sender) }
+    }
+
+    /// The id of the page loading the next song, if there is one.
+    var loadingPageID: ObjectIdentifier? { pending.map { ObjectIdentifier($0) } }
+    var currentPageID: ObjectIdentifier { ObjectIdentifier(webView) }
+
+    /// What a page's player reported: playing, paused, ended, next or previous.
+    func receive(_ word: String, from sender: ObjectIdentifier) {
+        if let pending, ObjectIdentifier(pending) == sender {
+            // Only the arrival of the next song matters from a page still loading.
+            if word == "playing" { promotePending() }
+            return
+        }
+        guard ObjectIdentifier(webView) == sender else { return }
+        // The old page is only being kept alive; what it reports no longer counts.
+        if pending != nil { return }
+        switch word {
+        case "ended": isPlaying = false; onEnded?()
+        case "playing":
+            isPlaying = true
+            markStarting(false)
+        case "paused": isPlaying = false
+        case "next": onNext?()
+        case "previous": onPrevious?()
+        default: break
         }
     }
 
@@ -1074,19 +1085,19 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
             if let stale = pending { discard(stale) }
             let incoming = makeWebView()
             pending = incoming
-            incoming.load(URLRequest(url: url))
+            Self.loadPage(incoming, url)
         } else {
-            webView.load(URLRequest(url: url))
+            Self.loadPage(webView, url)
         }
     }
 
     func reload() {
         if let stale = pending { discard(stale); pending = nil }
         guard let url = address else {
-            webView.load(URLRequest(url: URL(string: "about:blank")!))
+            Self.loadPage(webView, URL(string: "about:blank")!)
             return
         }
-        webView.load(URLRequest(url: url))
+        Self.loadPage(webView, url)
     }
 
     /// The embeddable player; the full song page asks phones to get the Suno app.
@@ -1118,7 +1129,7 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         isPlaying = false
         markStarting(false)
         if let stale = pending { discard(stale); pending = nil }
-        webView.load(URLRequest(url: URL(string: "about:blank")!))
+        Self.loadPage(webView, URL(string: "about:blank")!)
     }
 }
 
