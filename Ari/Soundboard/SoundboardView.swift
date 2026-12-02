@@ -881,6 +881,10 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var track: SoundboardTrack?
     @Published var isMinimized = false
     @Published private(set) var isPlaying = false
+    /// True from asking for a song until it is playing, so the system's controls
+    /// keep showing "playing" across the change from one song to the next.
+    @Published private(set) var isStarting = false
+    private var startingTimeout: Task<Void, Never>?
     @Published var showsFullPage = false
     let webView: WKWebView
     /// Called when Suno's player reports the song has finished.
@@ -966,8 +970,13 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         Task { @MainActor [weak self] in
             switch word {
             case "ended": self?.isPlaying = false; self?.onEnded?()
-            case "playing": self?.isPlaying = true
-            case "paused": self?.isPlaying = false
+            case "playing":
+                self?.isPlaying = true
+                self?.markStarting(false)
+                self?.startKeepAlive()
+            case "paused":
+                self?.isPlaying = false
+                self?.pauseKeepAliveIfIdle()
             case "next": self?.onNext?()
             case "previous": self?.onPrevious?()
             default: break
@@ -982,8 +991,10 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         track = next
         showsFullPage = false
         isPlaying = false
+        markStarting(next != nil)
         #if os(iOS)
         if next != nil {
+            startKeepAlive()
             // Playback category, so the music continues with the screen locked or
             // Ari in the background, and shows in the system's media controls.
             try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -1009,6 +1020,59 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         return URL(string: "https://suno.com/embed/\(track.id)")
     }
 
+    private func markStarting(_ starting: Bool) {
+        startingTimeout?.cancel()
+        isStarting = starting
+        guard starting else { return }
+        // A song that never starts must not look like it is playing forever.
+        startingTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            self?.isStarting = false
+            self?.pauseKeepAliveIfIdle()
+        }
+    }
+
+    #if os(iOS)
+    /// Silence played underneath while a song is loading or playing. Between two
+    /// songs the page has no audio for a moment, and without something playing iOS
+    /// stops the app in the background, so a skip from the lock screen would end
+    /// the music. It is paused whenever nothing is playing or about to.
+    private var keepAlive: AVAudioPlayer?
+
+    private func startKeepAlive() {
+        if keepAlive == nil {
+            keepAlive = try? AVAudioPlayer(data: Self.silence)
+            keepAlive?.numberOfLoops = -1
+        }
+        keepAlive?.play()
+    }
+
+    private func pauseKeepAliveIfIdle() {
+        Task { [weak self] in
+            // A pause also fires as a song ends, just before the next one starts.
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !self.isPlaying, !self.isStarting else { return }
+            self.keepAlive?.pause()
+        }
+    }
+
+    private static let silence: Data = {
+        let rate = 8000, samples = 8000
+        var data = Data()
+        func put<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + samples * 2))
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
+        put(UInt32(rate)); put(UInt32(rate * 2)); put(UInt16(2)); put(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); put(UInt32(samples * 2))
+        data.append(Data(count: samples * 2))
+        return data
+    }()
+    #else
+    private func startKeepAlive() {}
+    private func pauseKeepAliveIfIdle() {}
+    #endif
+
     func togglePlayback() {
         webView.evaluateJavaScript(Self.toggleScript, completionHandler: nil)
     }
@@ -1016,6 +1080,11 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     func stop() {
         track = nil
         isPlaying = false
+        markStarting(false)
+        #if os(iOS)
+        keepAlive?.stop()
+        keepAlive = nil
+        #endif
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 }
@@ -1159,6 +1228,7 @@ final class SoundboardMediaControls: ObservableObject {
             player.$duration.map { _ in }.eraseToAnyPublisher(),
             web.$track.map { _ in }.eraseToAnyPublisher(),
             web.$isPlaying.map { _ in }.eraseToAnyPublisher(),
+            web.$isStarting.map { _ in }.eraseToAnyPublisher(),
         ])
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.refresh() }
@@ -1228,9 +1298,10 @@ final class SoundboardMediaControls: ObservableObject {
         let track: SoundboardTrack
         if let current = web.track {
             track = current
-            info[MPNowPlayingInfoPropertyPlaybackRate] = web.isPlaying ? 1.0 : 0.0
+            let active = web.isPlaying || web.isStarting
+            info[MPNowPlayingInfoPropertyPlaybackRate] = active ? 1.0 : 0.0
             if let length = current.duration { info[MPMediaItemPropertyPlaybackDuration] = length }
-            center.playbackState = web.isPlaying ? .playing : .paused
+            center.playbackState = active ? .playing : .paused
         } else if let current = board.currentTrack {
             track = current
             let player = board.player
