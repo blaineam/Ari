@@ -3,6 +3,8 @@ Ari Changelog
 
 7.4.0
 --------------------
+* Soundboard playlists: group songs into named playlists from a song's menu,
+  play a whole playlist, and the play-through follows the playlist's order.
 * Soundboard: Edit and Make New puts what made a song back in the composer to
   change; songs play on through the list with previous and next; Suno songs
   start as soon as you tap play.

@@ -13,6 +13,15 @@ import AVFoundation
 import Combine
 import Foundation
 
+// MARK: - Playlists
+
+/// A named, ordered list of songs the person puts together.
+struct SoundboardPlaylist: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var trackIDs: [String] = []
+}
+
 // MARK: - The collection kept on this device
 
 struct SunoSongStore {
@@ -34,6 +43,21 @@ struct SunoSongStore {
         guard let data = try? Data(contentsOf: index),
               let tracks = try? JSONDecoder().decode([SoundboardTrack].self, from: data) else { return [] }
         return tracks
+    }
+
+    private var playlistIndex: URL { folder.appendingPathComponent("playlists.json") }
+
+    func loadPlaylists() -> [SoundboardPlaylist] {
+        guard let data = try? Data(contentsOf: playlistIndex),
+              let lists = try? JSONDecoder().decode([SoundboardPlaylist].self, from: data) else { return [] }
+        return lists
+    }
+
+    func savePlaylists(_ lists: [SoundboardPlaylist]) {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(lists).write(to: playlistIndex, options: .atomic)
+        } catch {}
     }
 
     func save(_ tracks: [SoundboardTrack]) {
@@ -201,6 +225,9 @@ final class SoundboardModel: ObservableObject {
     static let sourceKey = "Soundboard_Source"
     static let lengthKey = "Soundboard_Seconds"
 
+    @Published private(set) var playlists: [SoundboardPlaylist] = []
+    /// The playlist being looked at; nil shows all music.
+    @Published var selectedPlaylistID: String?
     @Published private(set) var isSyncing = false
     /// Counts edits, so the screen can scroll back to the composer.
     @Published private(set) var editSignal = 0
@@ -243,6 +270,7 @@ final class SoundboardModel: ObservableObject {
                 prompt: prompt, seconds: seconds, instrumental: instrumental)
         }
         self.tracks = store.load()
+        self.playlists = store.loadPlaylists()
         self.source = defaults.string(forKey: Self.sourceKey).flatMap(SoundboardSource.init) ?? .suno
         let saved = defaults.double(forKey: Self.lengthKey)
         self.seconds = ElevenLabsMusic.lengthRange.contains(saved) ? saved : 60
@@ -476,11 +504,12 @@ final class SoundboardModel: ObservableObject {
     func playPrevious() async { await step(-1) }
 
     private func step(_ direction: Int) async {
-        guard let id = nowPlayingID, let at = tracks.firstIndex(where: { $0.id == id }) else { return }
+        let list = queue
+        guard let id = nowPlayingID, let at = list.firstIndex(where: { $0.id == id }) else { return }
         var index = at + direction
-        while tracks.indices.contains(index) {
-            if isPlayable(tracks[index]) {
-                await play(tracks[index])
+        while list.indices.contains(index) {
+            if isPlayable(list[index]) {
+                await play(list[index])
                 return
             }
             index += direction
@@ -491,14 +520,74 @@ final class SoundboardModel: ObservableObject {
     var hasPrevious: Bool { neighbor(-1) }
 
     private func neighbor(_ direction: Int) -> Bool {
-        guard let id = nowPlayingID, let at = tracks.firstIndex(where: { $0.id == id }) else { return false }
+        let list = queue
+        guard let id = nowPlayingID, let at = list.firstIndex(where: { $0.id == id }) else { return false }
         var index = at + direction
-        while tracks.indices.contains(index) {
-            if isPlayable(tracks[index]) { return true }
+        while list.indices.contains(index) {
+            if isPlayable(list[index]) { return true }
             index += direction
         }
         return false
     }
+
+    // MARK: Playlists
+
+    var selectedPlaylist: SoundboardPlaylist? { playlists.first { $0.id == selectedPlaylistID } }
+
+    /// What the screen lists: the chosen playlist in its own order, else everything.
+    var visibleTracks: [SoundboardTrack] {
+        guard let list = selectedPlaylist else { return tracks }
+        return list.trackIDs.compactMap { id in tracks.first { $0.id == id } }
+    }
+
+    /// What plays through: the list on screen, or all music if the playing song
+    /// is not in it.
+    private var queue: [SoundboardTrack] {
+        let shown = visibleTracks
+        if let id = nowPlayingID, shown.contains(where: { $0.id == id }) { return shown }
+        return tracks
+    }
+
+    /// Plays the visible list from its first playable song.
+    func playAll() async {
+        if let first = visibleTracks.first(where: { isPlayable($0) }) { await play(first) }
+    }
+
+    @discardableResult
+    func createPlaylist(named name: String, adding track: SoundboardTrack? = nil) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let list = SoundboardPlaylist(name: String(trimmed.prefix(60)), trackIDs: track.map { [$0.id] } ?? [])
+        playlists.append(list)
+        persistPlaylists()
+        return list.id
+    }
+
+    func renamePlaylist(_ id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let at = playlists.firstIndex(where: { $0.id == id }) else { return }
+        playlists[at].name = String(trimmed.prefix(60))
+        persistPlaylists()
+    }
+
+    func deletePlaylist(_ id: String) {
+        playlists.removeAll { $0.id == id }
+        if selectedPlaylistID == id { selectedPlaylistID = nil }
+        persistPlaylists()
+    }
+
+    /// Adds, or takes the song out if it is already in the playlist.
+    func toggle(_ track: SoundboardTrack, in id: String) {
+        guard let at = playlists.firstIndex(where: { $0.id == id }) else { return }
+        if playlists[at].trackIDs.contains(track.id) {
+            playlists[at].trackIDs.removeAll { $0 == track.id }
+        } else {
+            playlists[at].trackIDs.append(track.id)
+        }
+        persistPlaylists()
+    }
+
+    private func persistPlaylists() { store.savePlaylists(playlists) }
 
     // MARK: Editing
 
@@ -550,7 +639,9 @@ final class SoundboardModel: ObservableObject {
         if player.currentID == track.id { player.stop() }
         store.remove(track)
         tracks.removeAll { $0.id == track.id }
+        for index in playlists.indices { playlists[index].trackIDs.removeAll { $0 == track.id } }
         persist()
+        persistPlaylists()
     }
 
     var currentTrack: SoundboardTrack? {

@@ -731,6 +731,37 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertEqual(board.webTrack?.id, "b")
     }
 
+    func testPlaylistsKeepOrderPersistAndDriveThePlayThrough() async throws {
+        let songs = ["a", "b", "c"].map {
+            SoundboardTrack(id: $0, title: $0, songPage: URL(string: "https://suno.com/song/\($0)"),
+                            status: "complete", created: Date())
+        }
+        SunoSongStore(folder: folder).save(songs)
+        let board = model()
+        let id = try XCTUnwrap(board.createPlaylist(named: "  Road trip ", adding: songs[2]))
+        XCTAssertNil(board.createPlaylist(named: "   "), "a playlist needs a name")
+        board.toggle(songs[0], in: id)
+        board.selectedPlaylistID = id
+        XCTAssertEqual(board.visibleTracks.map(\.id), ["c", "a"], "the playlist's own order")
+        await board.playAll()
+        XCTAssertEqual(board.webTrack?.id, "c")
+        await board.playNext()
+        XCTAssertEqual(board.webTrack?.id, "a", "plays through the playlist, skipping b")
+        XCTAssertFalse(board.hasNext)
+        board.toggle(songs[0], in: id)
+        XCTAssertEqual(board.visibleTracks.map(\.id), ["c"])
+        let again = model()
+        XCTAssertEqual(again.playlists.first?.name, "Road trip")
+        XCTAssertEqual(again.playlists.first?.trackIDs, ["c"])
+        board.remove(songs[2])
+        XCTAssertEqual(board.playlists.first?.trackIDs, [], "a removed song leaves its playlists")
+        board.renamePlaylist(id, to: "Drive")
+        XCTAssertEqual(board.playlists.first?.name, "Drive")
+        board.deletePlaylist(id)
+        XCTAssertNil(board.selectedPlaylistID)
+        XCTAssertTrue(board.playlists.isEmpty)
+    }
+
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
         compose = { prompt, seconds, instrumental in

@@ -25,6 +25,8 @@ struct SoundboardView: View {
     @State private var askingToMake = false
     @State private var keyDraft = ""
     @State private var lyricsTrack: SoundboardTrack?
+    @State private var naming: PlaylistNaming?
+    @State private var nameDraft = ""
 
     init(account: SunoAccount? = nil, board: SoundboardModel? = nil) {
         let account = account ?? .shared
@@ -117,6 +119,19 @@ struct SoundboardView: View {
         }
         .sheet(item: $lyricsTrack) { track in
             LyricsSheet(track: track)
+        }
+        .alert(naming?.title ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("Playlist name", text: $nameDraft)
+            Button(naming?.buttonTitle ?? "") {
+                switch naming {
+                case .new(let track):
+                    if let id = board.createPlaylist(named: nameDraft, adding: track) { board.selectedPlaylistID = id }
+                case .rename(let id): board.renamePlaylist(id, to: nameDraft)
+                case nil: break
+                }
+                naming = nil
+            }
+            Button("Cancel", role: .cancel) { naming = nil }
         }
         .onChange(of: board.webTrack) { _, track in web.load(track) }
         .onAppear { web.onEnded = { Task { await board.playNext() } } }
@@ -393,25 +408,102 @@ struct SoundboardView: View {
             .padding(.vertical, 28)
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Your Music").font(.title3.weight(.semibold))
+                playlistBar
+                HStack {
+                    Text(verbatim: board.selectedPlaylist?.name ?? String(localized: "Your Music"))
+                        .font(.title3.weight(.semibold)).lineLimit(1)
+                    Spacer()
+                    if board.selectedPlaylist != nil, board.visibleTracks.contains(where: { board.isPlayable($0) }) {
+                        Button { Task { await board.playAll() } } label: {
+                            Label("Play", systemImage: "play.fill").font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent).tint(.purple)
+                        .controlSize(.small)
+                    }
+                }
+                if board.visibleTracks.isEmpty {
+                    Text("No songs in this playlist yet. Use the menu on a song to add it.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 24)
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 16)], spacing: 18) {
-                    ForEach(board.tracks) { track in
+                    ForEach(board.visibleTracks) { track in
                         TrackCard(
                             track: track,
                             isPlaying: player.currentID == track.id && player.isPlaying,
                             isLoading: player.currentID == track.id && player.isLoading,
                             isSaved: board.file(for: track) != nil,
                             isSaving: board.savingID == track.id,
+                            playlists: board.playlists,
+                            currentPlaylistID: board.selectedPlaylistID,
                             play: { Task { await board.play(track) } },
                             save: { Task { await board.save(track) } },
                             showLyrics: { lyricsTrack = track },
                             edit: { board.edit(track) },
+                            toggleIn: { board.toggle(track, in: $0) },
+                            newPlaylist: { nameDraft = ""; naming = .new(track) },
                             remove: { board.remove(track) }
                         )
                     }
                 }
             }
         }
+    }
+
+    // MARK: Playlists
+
+    private var playlistBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(String(localized: "All Music"), selected: board.selectedPlaylistID == nil) {
+                    board.selectedPlaylistID = nil
+                }
+                ForEach(board.playlists) { list in
+                    chip(list.name, selected: board.selectedPlaylistID == list.id) {
+                        board.selectedPlaylistID = list.id
+                    }
+                    .contextMenu {
+                        Button { nameDraft = list.name; naming = .rename(list.id) } label: {
+                            Label("Rename Playlist", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) { board.deletePlaylist(list.id) } label: {
+                            Label("Delete Playlist", systemImage: "trash")
+                        }
+                    }
+                }
+                Button { nameDraft = ""; naming = .new(nil) } label: {
+                    Label("New Playlist", systemImage: "plus").font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().strokeBorder(.secondary.opacity(0.5)))
+                }
+                .buttonStyle(.plain)
+                if let list = board.selectedPlaylist {
+                    Menu {
+                        Button { nameDraft = list.name; naming = .rename(list.id) } label: {
+                            Label("Rename Playlist", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) { board.deletePlaylist(list.id) } label: {
+                            Label("Delete Playlist", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.secondary)
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Playlist options")
+                }
+            }
+        }
+    }
+
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title).font(.subheadline.weight(.medium)).lineLimit(1)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Capsule().fill(selected ? AnyShapeStyle(SoundboardStyle.accent)
+                                                    : AnyShapeStyle(.white.opacity(0.10))))
+                .foregroundStyle(selected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Now playing
@@ -484,10 +576,14 @@ private struct TrackCard: View {
     let isLoading: Bool
     let isSaved: Bool
     let isSaving: Bool
+    let playlists: [SoundboardPlaylist]
+    let currentPlaylistID: String?
     let play: () -> Void
     let save: () -> Void
     let showLyrics: () -> Void
     let edit: () -> Void
+    let toggleIn: (String) -> Void
+    let newPlaylist: () -> Void
     let remove: () -> Void
 
     private var canPlay: Bool {
@@ -554,6 +650,25 @@ private struct TrackCard: View {
                     }
                     if track.lyrics != nil {
                         Button { showLyrics() } label: { Label("Lyrics", systemImage: "text.alignleft") }
+                    }
+                    if track.status == "complete" {
+                        Menu {
+                            ForEach(playlists) { list in
+                                Button { toggleIn(list.id) } label: {
+                                    if list.trackIDs.contains(track.id) {
+                                        Label { Text(verbatim: list.name) } icon: { Image(systemName: "checkmark") }
+                                    } else {
+                                        Text(verbatim: list.name)
+                                    }
+                                }
+                            }
+                            Button { newPlaylist() } label: { Label("New Playlist", systemImage: "plus") }
+                        } label: { Label("Add to Playlist", systemImage: "music.note.list") }
+                    }
+                    if let current = currentPlaylistID {
+                        Button { toggleIn(current) } label: {
+                            Label("Remove from This Playlist", systemImage: "minus.circle")
+                        }
                     }
                     if track.isFinished, track.remakeText != nil {
                         Button { edit() } label: { Label("Edit and Make New", systemImage: "square.and.pencil") }
@@ -868,5 +983,25 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
     init(_ target: WKScriptMessageHandler) { self.target = target }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         target?.userContentController(controller, didReceive: message)
+    }
+}
+
+
+/// What the naming alert is for.
+private enum PlaylistNaming {
+    case new(SoundboardTrack?)
+    case rename(String)
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .new: return "New Playlist"
+        case .rename: return "Rename Playlist"
+        }
+    }
+    var buttonTitle: LocalizedStringKey {
+        switch self {
+        case .new: return "Create"
+        case .rename: return "Rename"
+        }
     }
 }
