@@ -72,6 +72,8 @@ final class SoundboardPlayer: ObservableObject {
     @Published private(set) var duration: Double = 0
     /// Called once when the loaded track cannot be played.
     var onFailure: ((String) -> Void)?
+    /// Called when the loaded track plays to its end.
+    var onFinished: (() -> Void)?
 
     private var player: AVPlayer?
     private var timeObserver: Any?
@@ -133,6 +135,7 @@ final class SoundboardPlayer: ObservableObject {
                     self.position = 0
                     self.isPlaying = false
                     next.seek(to: .zero)
+                    self.onFinished?()
                 }
             }.store(in: &cancellables)
         timeObserver = next.addPeriodicTimeObserver(
@@ -199,6 +202,8 @@ final class SoundboardModel: ObservableObject {
     static let lengthKey = "Soundboard_Seconds"
 
     @Published private(set) var isSyncing = false
+    /// Counts edits, so the screen can scroll back to the composer.
+    @Published private(set) var editSignal = 0
     /// The song whose Suno page is open for listening.
     @Published var webTrack: SoundboardTrack?
     @Published var prompt = ""
@@ -242,6 +247,7 @@ final class SoundboardModel: ObservableObject {
         let saved = defaults.double(forKey: Self.lengthKey)
         self.seconds = ElevenLabsMusic.lengthRange.contains(saved) ? saved : 60
         player.onFailure = { [weak self] text in self?.message = text }
+        player.onFinished = { [weak self] in Task { await self?.playNext() } }
     }
 
     static func fetch(_ url: URL) async throws -> Data {
@@ -299,7 +305,7 @@ final class SoundboardModel: ObservableObject {
             let now = Date()
             for id in ids where !tracks.contains(where: { $0.id == id }) {
                 tracks.insert(SoundboardTrack(id: id, title: String(localized: "Making song…"),
-                                              status: "pending", created: now), at: 0)
+                                              status: "pending", created: now, prompt: text), at: 0)
             }
             persist()
             prompt = ""
@@ -319,7 +325,7 @@ final class SoundboardModel: ObservableObject {
         let id = "eleven-" + UUID().uuidString
         let title = String(text.prefix(48))
         var pending = SoundboardTrack(id: id, title: title, style: text, status: "pending",
-                                      created: Date(), source: .elevenLabs)
+                                      created: Date(), source: .elevenLabs, prompt: text)
         tracks.insert(pending, at: 0)
         do {
             let audio = try await compose(text, seconds, instrumental)
@@ -381,6 +387,7 @@ final class SoundboardModel: ObservableObject {
             guard let at = tracks.firstIndex(where: { $0.id == track.id }) else { continue }
             var merged = track
             merged.fileName = tracks[at].fileName
+            merged.prompt = tracks[at].prompt
             tracks[at] = merged
         }
         persist()
@@ -449,6 +456,63 @@ final class SoundboardModel: ObservableObject {
         } else {
             message = String(localized: "Save this song to Ari to listen to it here.")
         }
+    }
+
+    // MARK: Playlist
+
+    /// Finished music that can be played from here: a saved file, or a Suno
+    /// song with a page to play at.
+    func isPlayable(_ track: SoundboardTrack) -> Bool {
+        guard track.status == "complete" else { return false }
+        return file(for: track) != nil || (track.source == .suno && track.songPage != nil)
+    }
+
+    /// The song that is playing, whether in Ari's player or Suno's.
+    var nowPlayingID: String? { webTrack?.id ?? player.currentID }
+
+    /// Plays the next (or previous) playable song in the list, so a run of songs
+    /// plays through. Stops at the end of the list.
+    func playNext() async { await step(1) }
+    func playPrevious() async { await step(-1) }
+
+    private func step(_ direction: Int) async {
+        guard let id = nowPlayingID, let at = tracks.firstIndex(where: { $0.id == id }) else { return }
+        var index = at + direction
+        while tracks.indices.contains(index) {
+            if isPlayable(tracks[index]) {
+                await play(tracks[index])
+                return
+            }
+            index += direction
+        }
+    }
+
+    var hasNext: Bool { neighbor(1) }
+    var hasPrevious: Bool { neighbor(-1) }
+
+    private func neighbor(_ direction: Int) -> Bool {
+        guard let id = nowPlayingID, let at = tracks.firstIndex(where: { $0.id == id }) else { return false }
+        var index = at + direction
+        while tracks.indices.contains(index) {
+            if isPlayable(tracks[index]) { return true }
+            index += direction
+        }
+        return false
+    }
+
+    // MARK: Editing
+
+    /// Puts what made a song into the composer, to change and make anew. The song
+    /// itself is never changed.
+    func edit(_ track: SoundboardTrack) {
+        guard let text = track.remakeText else { return }
+        source = track.source
+        prompt = text
+        if track.source == .elevenLabs, let length = track.duration {
+            seconds = min(max(length.rounded(), ElevenLabsMusic.lengthRange.lowerBound),
+                          ElevenLabsMusic.lengthRange.upperBound)
+        }
+        editSignal += 1
     }
 
     // MARK: Syncing

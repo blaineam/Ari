@@ -40,13 +40,16 @@ struct SoundboardTrack: Codable, Identifiable, Equatable {
     /// The saved copy inside Ari, once there is one.
     var fileName: String?
     var source: SoundboardSource = .suno
+    /// What was typed to make it, kept so it can be edited and made again.
+    var prompt: String?
 
     init(id: String, title: String, duration: Double? = nil, lyrics: String? = nil, style: String? = nil,
          coverURL: URL? = nil, songPage: URL? = nil, status: String, created: Date,
-         fileName: String? = nil, source: SoundboardSource = .suno) {
+         fileName: String? = nil, source: SoundboardSource = .suno, prompt: String? = nil) {
         self.id = id; self.title = title; self.duration = duration; self.lyrics = lyrics
         self.style = style; self.coverURL = coverURL; self.songPage = songPage
         self.status = status; self.created = created; self.fileName = fileName; self.source = source
+        self.prompt = prompt
     }
 
     /// Older saved collections have no source: they were all Suno's.
@@ -62,7 +65,17 @@ struct SoundboardTrack: Codable, Identifiable, Equatable {
                   status: try c.decode(String.self, forKey: .status),
                   created: try c.decode(Date.self, forKey: .created),
                   fileName: try c.decodeIfPresent(String.self, forKey: .fileName),
-                  source: try c.decodeIfPresent(SoundboardSource.self, forKey: .source) ?? .suno)
+                  source: try c.decodeIfPresent(SoundboardSource.self, forKey: .source) ?? .suno,
+                  prompt: try c.decodeIfPresent(String.self, forKey: .prompt))
+    }
+
+    /// Text to start an edit from: what was typed, else the style Suno wrote, else the title.
+    var remakeText: String? {
+        for text in [prompt, style, title] {
+            let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
     }
 
     var isFinished: Bool { status == "complete" || status == "error" }

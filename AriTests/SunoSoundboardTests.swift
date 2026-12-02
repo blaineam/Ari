@@ -688,6 +688,49 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0.tool == "library-list" }.count, 2)
     }
 
+    func testEditingPutsThePromptBackInTheComposerAndLeavesTheSongAlone() async throws {
+        let board = model()
+        board.prompt = "a quiet song about rain"
+        await board.makeMusic()
+        await settle(board)
+        let song = try XCTUnwrap(board.tracks.first { $0.id == "a1" })
+        XCTAssertEqual(song.prompt, "a quiet song about rain")
+        let before = board.editSignal
+        board.edit(song)
+        XCTAssertEqual(board.prompt, "a quiet song about rain")
+        XCTAssertEqual(board.source, .suno)
+        XCTAssertEqual(board.editSignal, before + 1)
+        XCTAssertEqual(board.tracks.count, 2, "nothing is replaced until a new song is made")
+        var older = SoundboardTrack(id: "o", title: "Old", style: "lo-fi, calm", status: "complete", created: Date())
+        XCTAssertEqual(older.remakeText, "lo-fi, calm", "a synced song starts from its style")
+        older.style = nil
+        XCTAssertEqual(older.remakeText, "Old")
+    }
+
+    func testNextAndPreviousStepThroughPlayableSongsAndStopAtTheEnds() async throws {
+        let pages = ["a", "b", "c"].map {
+            SoundboardTrack(id: $0, title: $0, songPage: URL(string: "https://suno.com/song/\($0)"),
+                            status: "complete", created: Date())
+        }
+        var skipped = SoundboardTrack(id: "x", title: "x", status: "complete", created: Date())
+        skipped.songPage = nil
+        SunoSongStore(folder: folder).save([pages[0], skipped, pages[1], pages[2]])
+        let board = model()
+        await board.play(board.tracks[0])
+        XCTAssertEqual(board.webTrack?.id, "a")
+        XCTAssertFalse(board.hasPrevious)
+        XCTAssertTrue(board.hasNext)
+        await board.playNext()
+        XCTAssertEqual(board.webTrack?.id, "b", "a song with nothing to play is skipped")
+        await board.playNext()
+        XCTAssertEqual(board.webTrack?.id, "c")
+        XCTAssertFalse(board.hasNext)
+        await board.playNext()
+        XCTAssertEqual(board.webTrack?.id, "c", "the end of the list stays put")
+        await board.playPrevious()
+        XCTAssertEqual(board.webTrack?.id, "b")
+    }
+
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
         compose = { prompt, seconds, instrumental in

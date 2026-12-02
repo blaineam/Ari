@@ -3,6 +3,9 @@ Ari Changelog
 
 7.4.0
 --------------------
+* Soundboard: Edit and Make New puts what made a song back in the composer to
+  change; songs play on through the list with previous and next; Suno songs
+  start as soon as you tap play.
 * Soundboard now brings in the songs you already made on Suno, on any device
   you sign in on, and a song that is not saved plays in Suno's own player,
   docked at the bottom of Soundboard, which you can minimize while it keeps playing (Suno does not allow other apps to stream its songs). A long wait for songs is no longer reported as a timeout.

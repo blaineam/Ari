@@ -37,11 +37,12 @@ struct SoundboardView: View {
     var body: some View {
         ZStack {
             SoundboardBackdrop()
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                     sourcePicker
-                    composer
+                    composer.id("composer")
                     library
                 }
                 .padding(.horizontal, 20)
@@ -50,11 +51,15 @@ struct SoundboardView: View {
                 .frame(maxWidth: 860)
                 .frame(maxWidth: .infinity)
             }
+            .onChange(of: board.editSignal) { _, _ in
+                withAnimation { proxy.scrollTo("composer", anchor: .top) }
+            }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if web.track != nil {
-                    SunoWebDock(web: web) { board.webTrack = nil }
+                    SunoWebDock(web: web, board: board) { board.webTrack = nil }
                 }
                 if board.currentTrack != nil { nowPlaying }
             }
@@ -114,6 +119,7 @@ struct SoundboardView: View {
             LyricsSheet(track: track)
         }
         .onChange(of: board.webTrack) { _, track in web.load(track) }
+        .onAppear { web.onEnded = { Task { await board.playNext() } } }
     }
 
     // MARK: Header
@@ -399,6 +405,7 @@ struct SoundboardView: View {
                             play: { Task { await board.play(track) } },
                             save: { Task { await board.save(track) } },
                             showLyrics: { lyricsTrack = track },
+                            edit: { board.edit(track) },
                             remove: { board.remove(track) }
                         )
                     }
@@ -421,6 +428,11 @@ struct SoundboardView: View {
                         Text(verbatim: track.source.name).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
+                    Button { Task { await board.playPrevious() } } label: {
+                        Image(systemName: "backward.fill").frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain).disabled(!board.hasPrevious)
+                    .accessibilityLabel("Previous song")
                     Button {
                         player.toggle()
                     } label: {
@@ -431,6 +443,11 @@ struct SoundboardView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                    Button { Task { await board.playNext() } } label: {
+                        Image(systemName: "forward.fill").frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain).disabled(!board.hasNext)
+                    .accessibilityLabel("Next song")
                     Button {
                         player.stop()
                     } label: {
@@ -470,6 +487,7 @@ private struct TrackCard: View {
     let play: () -> Void
     let save: () -> Void
     let showLyrics: () -> Void
+    let edit: () -> Void
     let remove: () -> Void
 
     private var canPlay: Bool {
@@ -536,6 +554,9 @@ private struct TrackCard: View {
                     }
                     if track.lyrics != nil {
                         Button { showLyrics() } label: { Label("Lyrics", systemImage: "text.alignleft") }
+                    }
+                    if track.isFinished, track.remakeText != nil {
+                        Button { edit() } label: { Label("Edit and Make New", systemImage: "square.and.pencil") }
                     }
                     if let page = track.songPage {
                         Link(destination: page) { Label("Open on Suno", systemImage: "arrow.up.right.square") }
@@ -669,24 +690,65 @@ enum SoundboardStyle {
 /// player is loaded here and kept alive: minimizing the dock keeps the music going.
 /// Only suno.com is loaded.
 @MainActor
-final class SunoWebPlayer: ObservableObject {
+final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var track: SoundboardTrack?
     @Published var isMinimized = false
     @Published var showsFullPage = false
     let webView: WKWebView
+    /// Called when Suno's player reports the song has finished.
+    var onEnded: (() -> Void)?
 
-    init() {
+    /// Starts the song when the player appears, makes sure it does not repeat, and
+    /// tells Ari when it ends so the next song can follow. It only reads the
+    /// player's own audio element; nothing leaves the page.
+    private static let hook = """
+    (function () {
+      if (window.__ariHooked) { return; }
+      window.__ariHooked = true;
+      function hook(media) {
+        if (media.__ari) { return; }
+        media.__ari = true;
+        media.loop = false;
+        media.addEventListener('ended', function () {
+          window.webkit.messageHandlers.ariEnded.postMessage('ended');
+        });
+        try { var p = media.play(); if (p && p.catch) { p.catch(function () {}); } } catch (e) {}
+      }
+      function scan() { document.querySelectorAll('audio,video').forEach(hook); }
+      scan();
+      new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(function () {
+        if (document.querySelector('audio,video')) { return; }
+        var button = document.querySelector('button[aria-label*="lay" i]');
+        if (button) { button.click(); }
+      }, 1200);
+    })();
+    """
+
+    override init() {
         let configuration = WKWebViewConfiguration()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif
+        let controller = WKUserContentController()
+        controller.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentEnd,
+                                              forMainFrameOnly: true))
+        configuration.userContentController = controller
         webView = WKWebView(frame: .zero, configuration: configuration)
+        super.init()
+        controller.add(WeakScriptHandler(self), name: "ariEnded")
         #if os(iOS)
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         #endif
+    }
+
+    nonisolated func userContentController(_ controller: WKUserContentController,
+                                           didReceive message: WKScriptMessage) {
+        guard message.name == "ariEnded" else { return }
+        Task { @MainActor [weak self] in self?.onEnded?() }
     }
 
     func load(_ next: SoundboardTrack?) {
@@ -739,6 +801,7 @@ private struct SunoWebSurface: NSViewRepresentable {
 /// the player shrinks out of sight but keeps playing.
 private struct SunoWebDock: View {
     @ObservedObject var web: SunoWebPlayer
+    @ObservedObject var board: SoundboardModel
     let onClose: () -> Void
 
     var body: some View {
@@ -760,6 +823,12 @@ private struct SunoWebDock: View {
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.borderless)
                     }
+                    Button { Task { await board.playPrevious() } } label: { Image(systemName: "backward.fill") }
+                        .buttonStyle(.borderless).disabled(!board.hasPrevious)
+                        .accessibilityLabel("Previous song")
+                    Button { Task { await board.playNext() } } label: { Image(systemName: "forward.fill") }
+                        .buttonStyle(.borderless).disabled(!board.hasNext)
+                        .accessibilityLabel("Next song")
                     Button {
                         withAnimation(.snappy) { web.isMinimized.toggle() }
                     } label: {
@@ -784,5 +853,15 @@ private struct SunoWebDock: View {
             .background(.ultraThinMaterial)
             .overlay(alignment: .top) { Divider() }
         }
+    }
+}
+
+
+/// Keeps the page's message handler from holding the player alive.
+private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+    private weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(controller, didReceive: message)
     }
 }
