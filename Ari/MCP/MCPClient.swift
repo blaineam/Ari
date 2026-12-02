@@ -350,7 +350,7 @@ class MCPClient: ObservableObject {
         self.config = config
         self.tokenProvider = tokenProvider
         let urlConfig = urlSessionConfiguration
-        urlConfig.timeoutIntervalForRequest = 30
+        urlConfig.timeoutIntervalForRequest = 90
         urlConfig.timeoutIntervalForResource = 300
         self.session = URLSession(configuration: urlConfig)
     }

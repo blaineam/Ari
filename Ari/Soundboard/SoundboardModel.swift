@@ -267,8 +267,15 @@ final class SoundboardModel: ObservableObject {
         defer { isStarting = false }
         message = nil
         do {
-            let ids = try await account.startSongs(description: text, instrumental: instrumental,
-                                                   key: UUID().uuidString)
+            // One key for both tries: if the first answer is lost to a timeout after
+            // Suno already started the songs, the retry returns them without charging again.
+            let key = UUID().uuidString
+            let ids: [String]
+            do {
+                ids = try await account.startSongs(description: text, instrumental: instrumental, key: key)
+            } catch where Self.isTimeout(error) {
+                ids = try await account.startSongs(description: text, instrumental: instrumental, key: key)
+            }
             let now = Date()
             for id in ids where !tracks.contains(where: { $0.id == id }) {
                 tracks.insert(SoundboardTrack(id: id, title: String(localized: "Making song…"),
@@ -325,12 +332,16 @@ final class SoundboardModel: ObservableObject {
         guard watching[key] == nil else { return }
         watching[key] = Task { [weak self] in
             // Each check waits up to a minute on Suno's side.
-            for _ in 0..<12 {
+            // A wait that runs past the connection's limit is not a failure: the songs
+            // are still being made, so ask again.
+            for _ in 0..<24 {
                 guard let self, !Task.isCancelled else { break }
                 do {
                     let latest = try await self.account.checkSongs(ids: ids)
                     self.merge(latest)
                     if latest.allSatisfy(\.isFinished) { break }
+                } catch where Self.isTimeout(error) {
+                    try? await Task.sleep(for: .seconds(2))
                 } catch {
                     self.message = error.localizedDescription
                     break
@@ -338,6 +349,11 @@ final class SoundboardModel: ObservableObject {
             }
             self?.watching[key] = nil
         }
+    }
+
+    nonisolated static func isTimeout(_ error: Error) -> Bool {
+        if (error as? URLError)?.code == .timedOut { return true }
+        return (error as NSError).code == NSURLErrorTimedOut || error.localizedDescription.lowercased().contains("timed out")
     }
 
     private func merge(_ latest: [SoundboardTrack]) {
