@@ -85,6 +85,9 @@ final class ElevenLabsVoiceStore: ObservableObject, CloudVoiceRendering {
 
     var hasKey: Bool { apiKey != nil }
 
+    /// For Soundboard's music, which goes through the same key.
+    var currentKey: String? { apiKey }
+
     /// On means the person agreed, on this device, to what it sends.
     var repliesEnabled: Bool {
         get { environment.defaults.bool(forKey: Self.enabledKey) }

@@ -20,6 +20,15 @@ Ari Changelog
   and Ari asks first. You sign in on Suno's own page, and Ari never sees your
   password. Only what you type in Soundboard is sent to Suno, never your
   conversations. Fortress Mode turns Soundboard off. iPhone, iPad and Mac.
+* Soundboard can also make music with your own ElevenLabs account (a paid
+  ElevenLabs plan is needed). Choose a length, describe the music, and Ari asks
+  before using your ElevenLabs credits. The key is the one you saved for
+  ElevenLabs voices.
+* Songs play right inside Ari, with a player that shows the time and lets you
+  move through the song. Suno songs stream from Suno without using a download
+  credit; saving one to Ari keeps it for offline listening.
+* Film Studio can render shots with a ComfyUI video workflow on your own
+  server. Choose ComfyUI under Rendered by, then the workflow.
 * On Mac, signing in to Suno uses a short-lived connection on this Mac that
   only your own sign-in page can reach; it closes as soon as you finish.
 

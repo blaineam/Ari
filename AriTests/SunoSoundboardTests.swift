@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import ElevenLabsVoice
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
@@ -576,13 +577,23 @@ final class SoundboardModelTests: XCTestCase {
                                     tokenProvider: $1) }))
     }
 
+    private func isolatedDefaults() -> UserDefaults {
+        let name = "SoundboardTests-\(folder.lastPathComponent)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    private var compose: ((String, Double, Bool) async throws -> Data)?
+
     private func model(account: SunoAccount) -> SoundboardModel {
         SoundboardModel(account: account, store: SunoSongStore(folder: folder),
-                        download: { _ in Data("mp3".utf8) })
+                        defaults: isolatedDefaults(), download: { _ in Data("mp3".utf8) },
+                        compose: compose)
     }
 
     private func settle(_ board: SoundboardModel) async {
-        for _ in 0..<100 where !(board.songs.count == 2 && board.songs.allSatisfy(\.isFinished)) {
+        for _ in 0..<100 where !(board.tracks.count == 2 && board.tracks.allSatisfy(\.isFinished)) {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
@@ -590,10 +601,10 @@ final class SoundboardModelTests: XCTestCase {
     func testMakingSongsAsksForTwoWaitsAndNeverSetsMaxMode() async throws {
         let board = model()
         board.prompt = "  a quiet song about rain "
-        await board.makeSongs()
+        await board.makeMusic()
         await settle(board)
-        XCTAssertEqual(board.songs.map(\.title).sorted(), ["Song a1", "Song a2"])
-        XCTAssertTrue(board.songs.allSatisfy { $0.status == "complete" })
+        XCTAssertEqual(board.tracks.map(\.title).sorted(), ["Song a1", "Song a2"])
+        XCTAssertTrue(board.tracks.allSatisfy { $0.status == "complete" })
         XCTAssertEqual(board.prompt, "")
         XCTAssertEqual(board.credits, SunoCredits(songs: 50, downloads: 2))
         let create = try XCTUnwrap(calls.first { $0.tool == "audio-create" })
@@ -608,40 +619,40 @@ final class SoundboardModelTests: XCTestCase {
     func testSavingAsksBeforeSpendingADownloadCredit() async throws {
         let board = model()
         board.prompt = "x"
-        await board.makeSongs()
+        await board.makeMusic()
         await settle(board)
-        let song = try XCTUnwrap(board.songs.first { $0.id == "a1" })
+        let song = try XCTUnwrap(board.tracks.first { $0.id == "a1" })
         await board.save(song)
         XCTAssertEqual(board.creditQuestion?.id, "a1")
         XCTAssertNil(board.file(for: song))
         XCTAssertFalse(calls.contains { $0.tool == "audio-download" && $0.arguments["confirm"] as? Bool == true })
         board.creditQuestion = nil
         await board.save(song, confirmed: true)
-        let saved = try XCTUnwrap(board.songs.first { $0.id == "a1" })
+        let saved = try XCTUnwrap(board.tracks.first { $0.id == "a1" })
         XCTAssertNotNil(board.file(for: saved))
         board.remove(saved)
         XCTAssertNil(board.file(for: saved))
-        XCTAssertEqual(board.songs.count, 1)
+        XCTAssertEqual(board.tracks.count, 1)
     }
 
     #if canImport(UIKit)
     func testTheScreenShowsEverySongState() async throws {
         let kept = try SunoSongStore(folder: folder).write(Data("mp3".utf8), id: "done")
-        var done = SunoSong(id: "done", title: "Finished", status: "complete", created: Date())
+        var done = SoundboardTrack(id: "done", title: "Finished", status: "complete", created: Date())
         done.duration = 75
         done.lyrics = "words"
         done.fileName = kept
         done.songPage = URL(string: "https://suno.com/song/done")
-        let unsaved = SunoSong(id: "new", title: "Unsaved", status: "complete", created: Date())
-        let making = SunoSong(id: "wip", title: "Making", status: "pending", created: Date())
-        let failed = SunoSong(id: "bad", title: "Failed", status: "error", created: Date())
+        let unsaved = SoundboardTrack(id: "new", title: "Unsaved", status: "complete", created: Date())
+        let making = SoundboardTrack(id: "wip", title: "Making", status: "pending", created: Date())
+        let failed = SoundboardTrack(id: "bad", title: "Failed", status: "error", created: Date())
         SunoSongStore(folder: folder).save([done, unsaved, making, failed])
         let account = makeAccount()
         account.reload()
         let board = model(account: account)
         board.prompt = "a song"
         XCTAssertTrue(account.isSignedIn)
-        XCTAssertNotNil(board.file(for: board.songs[0]))
+        XCTAssertNotNil(board.file(for: board.tracks[0]))
         let host = UIHostingController(rootView: NavigationStack { SoundboardView(account: account, board: board) })
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -651,21 +662,78 @@ final class SoundboardModelTests: XCTestCase {
         host.view.layoutIfNeeded()
         try await Task.sleep(nanoseconds: 300_000_000)
         host.view.layoutIfNeeded()
-        board.play(done)
-        XCTAssertEqual(board.player.playingID, nil, "the stand-in file is not audio")
+        await board.play(done)
+        board.player.stop()
         board.remove(failed)
-        XCTAssertEqual(board.songs.count, 3)
+        XCTAssertEqual(board.tracks.count, 3)
         window.isHidden = true
     }
     #endif
+
+    func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
+        var sent: [(String, Double, Bool)] = []
+        compose = { prompt, seconds, instrumental in
+            sent.append((prompt, seconds, instrumental))
+            return silenceWAV()
+        }
+        let board = model()
+        board.source = .elevenLabs
+        board.seconds = 45
+        board.instrumental = true
+        board.prompt = " calm piano "
+        await board.makeMusic()
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent[0].0, "calm piano")
+        XCTAssertEqual(sent[0].1, 45)
+        XCTAssertTrue(sent[0].2)
+        let track = try XCTUnwrap(board.tracks.first)
+        XCTAssertEqual(track.source, .elevenLabs)
+        XCTAssertEqual(track.status, "complete")
+        XCTAssertNotNil(board.file(for: track), "kept at once; there is no separate download")
+        XCTAssertEqual(try XCTUnwrap(track.duration), 0.5, accuracy: 0.05)
+        XCTAssertEqual(board.prompt, "")
+        XCTAssertTrue(SunoStubProtocol.seen.isEmpty, "Suno is not involved")
+        XCTAssertEqual(SunoSongStore(folder: folder).load().first?.source, .elevenLabs)
+    }
+
+    func testAnElevenLabsFailureLeavesNoTrackAndSaysWhy() async {
+        compose = { _, _, _ in throw ElevenLabsError.forbidden }
+        let board = model()
+        board.source = .elevenLabs
+        board.prompt = "x"
+        await board.makeMusic()
+        XCTAssertTrue(board.tracks.isEmpty)
+        XCTAssertTrue(board.message?.contains("paid") ?? false, board.message ?? "")
+        XCTAssertEqual(board.prompt, "x", "the description is kept to try again")
+    }
+
+    func testTheChosenSourceIsRemembered() {
+        let defaults = isolatedDefaults()
+        let first = SoundboardModel(account: makeAccount(), store: SunoSongStore(folder: folder), defaults: defaults)
+        XCTAssertEqual(first.source, .suno)
+        first.source = .elevenLabs
+        first.seconds = 90
+        let second = SoundboardModel(account: makeAccount(), store: SunoSongStore(folder: folder), defaults: defaults)
+        XCTAssertEqual(second.source, .elevenLabs)
+        XCTAssertEqual(second.seconds, 90)
+    }
+
+    func testAStreamedSongUsesTheSignInAndTheSongsOwnAddress() async throws {
+        let account = makeAccount()
+        account.reload()
+        let request = try await account.streamRequest(id: "abc-123")
+        XCTAssertEqual(request.url.absoluteString, "https://api.suno.com/v0/audio/abc-123/stream")
+        XCTAssertEqual(request.headers["Authorization"], "Bearer access-1")
+        do { _ = try await account.streamRequest(id: "../x"); XCTFail("an id is never a path") } catch {}
+    }
 
     func testFortressModeSendsNothing() async {
         fortress = true
         let board = model()
         board.prompt = "x"
-        await board.makeSongs()
+        await board.makeMusic()
         XCTAssertNotNil(board.message)
-        XCTAssertTrue(board.songs.isEmpty)
+        XCTAssertTrue(board.tracks.isEmpty)
         XCTAssertTrue(SunoStubProtocol.seen.isEmpty)
     }
 }
@@ -681,22 +749,12 @@ final class SunoSongStoreAndPlayerTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
-    /// A half second of silence.
-    private var silence: Data {
-        var data = Data("RIFF".utf8)
-        let samples = 4000
-        func le32(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
-        func le16(_ value: Int) -> Data { withUnsafeBytes(of: UInt16(value).littleEndian) { Data($0) } }
-        data += le32(36 + samples * 2) + Data("WAVEfmt ".utf8) + le32(16) + le16(1) + le16(1)
-        data += le32(8000) + le32(16000) + le16(2) + le16(16) + Data("data".utf8) + le32(samples * 2)
-        data += Data(count: samples * 2)
-        return data
-    }
+    private var silence: Data { silenceWAV() }
 
     func testTheCollectionSurvivesARelaunchAndFilesStayInsideTheFolder() throws {
         let store = SunoSongStore(folder: folder)
         XCTAssertTrue(store.load().isEmpty)
-        let song = SunoSong(id: "a/../b", title: "T", status: "complete", created: Date(timeIntervalSince1970: 0))
+        let song = SoundboardTrack(id: "a/../b", title: "T", status: "complete", created: Date(timeIntervalSince1970: 0))
         store.save([song])
         XCTAssertEqual(SunoSongStore(folder: folder).load(), [song])
         let name = try store.write(Data("x".utf8), id: song.id)
@@ -709,21 +767,34 @@ final class SunoSongStoreAndPlayerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(name).path))
     }
 
-    func testPlayingStartsAndTheSameSongStopsIt() throws {
+    func testPlayingPausesSeeksAndReportsAFileThatCannotBePlayed() async throws {
         let file = folder.appendingPathComponent("s.wav")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try silence.write(to: file)
-        let player = SunoSongPlayer()
-        player.toggle(id: "a", file: file)
-        XCTAssertEqual(player.playingID, "a")
-        player.toggle(id: "a", file: file)
-        XCTAssertNil(player.playingID)
-        player.toggle(id: "b", file: folder.appendingPathComponent("missing.mp3"))
-        XCTAssertNil(player.playingID, "an unreadable file plays nothing")
+        let player = SoundboardPlayer()
+        var failures: [String] = []
+        player.onFailure = { failures.append($0) }
+        player.play(id: "a", url: file)
+        XCTAssertEqual(player.currentID, "a")
+        for _ in 0..<60 where !player.isPlaying { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertGreaterThan(player.duration, 0.4)
+        player.toggle()
+        for _ in 0..<60 where player.isPlaying { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertFalse(player.isPlaying)
+        player.seek(to: 0.2)
+        XCTAssertEqual(player.position, 0.2, accuracy: 0.01)
+        player.stop()
+        XCTAssertNil(player.currentID)
+
+        player.play(id: "b", url: folder.appendingPathComponent("missing.mp3"))
+        for _ in 0..<80 where failures.isEmpty { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(failures.count, 1, "an unreadable file reports once")
+        XCTAssertNil(player.currentID)
     }
 
     func testFormatsAreTolerated() {
-        XCTAssertEqual(SunoSong(id: "1", title: "", status: "pending", created: Date()).isMaking, true)
+        XCTAssertEqual(SoundboardTrack(id: "1", title: "", status: "pending", created: Date()).isMaking, true)
         XCTAssertEqual(SunoSongError.unreadable.errorDescription?.isEmpty, false)
         XCTAssertEqual(SunoSongError.noSongsStarted.errorDescription?.isEmpty, false)
         XCTAssertEqual(SunoSongError.refused("x").errorDescription?.isEmpty, false)
@@ -731,4 +802,74 @@ final class SunoSongStoreAndPlayerTests: XCTestCase {
         XCTAssertEqual(SunoReply.songs(in: page).map(\.id), ["z"])
         XCTAssertTrue(SunoReply.songs(in: toolResult("[]")).isEmpty)
     }
+}
+
+
+@MainActor
+final class ElevenLabsMusicTests: XCTestCase {
+
+    private func music() -> ElevenLabsMusic {
+        ElevenLabsMusic(apiKey: "xi-key", session: URLSession(configuration: SunoStubProtocol.configuration()))
+    }
+
+    override func setUp() { SunoStubProtocol.seen = [] }
+
+    func testTheRequestCarriesOnlyTheDescriptionAndTheChoices() throws {
+        let request = try music().request(prompt: "  lo-fi  ", seconds: 90, instrumental: true)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.host, "api.elevenlabs.io")
+        XCTAssertEqual(request.url?.path, "/v1/music")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "xi-api-key"), "xi-key")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["prompt"] as? String, "lo-fi")
+        XCTAssertEqual(body["music_length_ms"] as? Int, 90_000)
+        XCTAssertEqual(body["force_instrumental"] as? Bool, true)
+        XCTAssertEqual(body["model_id"] as? String, "music_v2")
+        XCTAssertEqual(Set(body.keys), ["prompt", "music_length_ms", "force_instrumental", "model_id"])
+        let tiny = try music().request(prompt: "x", seconds: 0, instrumental: false)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: try XCTUnwrap(tiny.httpBody)) as? [String: Any])?["music_length_ms"] as? Int, 3000)
+    }
+
+    func testBadInputIsRefusedBeforeAnythingIsSent() {
+        XCTAssertThrowsError(try ElevenLabsMusic(apiKey: "").request(prompt: "x", seconds: 30, instrumental: false))
+        XCTAssertThrowsError(try ElevenLabsMusic(apiKey: "a b\nc").request(prompt: "x", seconds: 30, instrumental: false))
+        XCTAssertThrowsError(try music().request(prompt: "   ", seconds: 30, instrumental: false)) {
+            XCTAssertEqual($0 as? ElevenLabsError, .emptyText)
+        }
+    }
+
+    func testAnAnswerBecomesAudioAndFailuresBecomeWords() async throws {
+        SunoStubProtocol.answer = { _, _ in .init(type: "audio/mpeg", body: "ID3audio") }
+        let audio = try await music().compose(prompt: "x", seconds: 30, instrumental: false)
+        XCTAssertEqual(String(decoding: audio, as: UTF8.self), "ID3audio")
+        XCTAssertEqual(SunoStubProtocol.seen.count, 1)
+
+        let cases: [(Int, String, ElevenLabsError)] = [
+            (401, "{}", .invalidKey), (402, "{}", .quotaExceeded), (403, "{}", .forbidden), (429, "{}", .rateLimited),
+            (422, #"{"detail":[{"loc":["body"],"msg":"no artist names","type":"x"}]}"#,
+             .server(status: 422, message: "no artist names")),
+        ]
+        for (status, body, expected) in cases {
+            SunoStubProtocol.answer = { _, _ in .init(status: status, body: body) }
+            do { _ = try await music().compose(prompt: "x", seconds: 30, instrumental: false); XCTFail("\(status)") }
+            catch { XCTAssertEqual(error as? ElevenLabsError, expected) }
+            XCTAssertFalse(ElevenLabsMusic.message(for: expected).isEmpty)
+        }
+        SunoStubProtocol.answer = { _, _ in .init(body: #"{"detail":"nope"}"#) }
+        do { _ = try await music().compose(prompt: "x", seconds: 30, instrumental: false); XCTFail("json is not audio") }
+        catch { XCTAssertEqual(error as? ElevenLabsError, .invalidResponse) }
+    }
+}
+
+
+/// A half second of silence, as a WAV file.
+private func silenceWAV() -> Data {
+    var data = Data("RIFF".utf8)
+    let samples = 4000
+    func le32(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+    func le16(_ value: Int) -> Data { withUnsafeBytes(of: UInt16(value).littleEndian) { Data($0) } }
+    data += le32(36 + samples * 2) + Data("WAVEfmt ".utf8) + le32(16) + le16(1) + le16(1)
+    data += le32(8000) + le32(16000) + le16(2) + le16(16) + Data("data".utf8) + le32(samples * 2)
+    data += Data(count: samples * 2)
+    return data
 }

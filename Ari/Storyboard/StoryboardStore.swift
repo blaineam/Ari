@@ -486,6 +486,12 @@ final class StoryboardStore: ObservableObject {
             switch engine {
             case .drawThings, .followsChat:
                 movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
+            case .comfyUI:
+                movie = try await renderWithComfyUI(
+                    segment, startFrame: startFrame,
+                    narrating: storyboard.narrationMode == .prompted,
+                    workflow: storyboard.engineModel
+                )
             case .veo, .grokImagine:
                 movie = try await renderInTheCloud(
                     segment, engine: engine, startFrame: startFrame,
@@ -670,6 +676,49 @@ final class StoryboardStore: ObservableObject {
         return movie
     }
 
+    /// A shot rendered by one of the person's own ComfyUI video workflows.
+    ///
+    /// The workflow decides the clip's length, size and frame rate, so a shot's
+    /// own frames and rate are not sent; its prompt, and the previous shot's last
+    /// frame when the film is continuous, go in through the placeholders the
+    /// workflow was imported with. Fortress Mode allows it only while the
+    /// server is on the person's own network.
+    private func renderWithComfyUI(
+        _ segment: StoryboardSegment, startFrame: Data?, narrating: Bool, workflow: String?
+    ) async throws -> URL {
+        guard !FortressMode.shared.isEnabled || ComfyUISettings.isPrivateEndpoint else {
+            throw StoryboardError.exportFailed("Fortress Mode only allows ComfyUI on your own network")
+        }
+        // The film's own workflow, else the app's selection, else the only video
+        // workflow there is.
+        let firstVideo = ComfyUISettings.workflows.first(where: \.producesVideo)
+            .map { ComfyUISettings.workflowPrefix + $0.id }
+        let selection = [workflow, ComfyUISettings.selectedModel, firstVideo]
+            .compactMap { $0 }
+            .first(where: ComfyUISettings.selectionLooksLikeVideo) ?? ""
+        guard ComfyUISettings.selectionLooksLikeVideo(selection) else {
+            throw StoryboardError.exportFailed(
+                "import a ComfyUI video workflow in Settings first")
+        }
+        let client = CloudModelClient()
+        client.drawThingsProgressHandler = { [weak self] update in
+            Task { @MainActor in self?.progress = update }
+        }
+        guard let url = await client.generateComfyUIMedia(
+            prompt: segment.prompt(includingNarration: narrating),
+            selection: selection,
+            inputImage: startFrame
+        ) else {
+            throw StoryboardError.exportFailed(
+                client.lastImageGenerationError ?? "ComfyUI did not return a clip")
+        }
+        guard url.pathExtension.lowercased() == "mp4" else {
+            try? FileManager.default.removeItem(at: url)
+            throw StoryboardError.exportFailed("that workflow made a picture, not a clip")
+        }
+        return url
+    }
+
     /// A shot on one of the hosted video models.
     ///
     /// These return a finished file rather than frames, and take a length in
@@ -739,7 +788,7 @@ final class StoryboardStore: ObservableObject {
                 inputImageData: startFrame,
                 onProgress: report
             ).videoData
-        case .drawThings, .followsChat:
+        case .drawThings, .followsChat, .comfyUI:
             throw StoryboardError.exportFailed("not a hosted engine")
         }
 

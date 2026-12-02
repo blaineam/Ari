@@ -273,6 +273,8 @@
 		0D50DB0A2D000000000020B1 /* SoundboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000020F1 /* SoundboardView.swift */; };
 		0D50DB0A2D000000000010B1 /* SunoAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000010F1 /* SunoAccount.swift */; };
 		0D50DB0A2D000000000030B1 /* SunoSongs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000030F1 /* SunoSongs.swift */; };
+		0D50DB0A2D000000000040B1 /* ElevenLabsMusic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000040F1 /* ElevenLabsMusic.swift */; };
+		0D50DB0A2D000000000041B1 /* SoundboardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000041F1 /* SoundboardModel.swift */; };
 		0D50DB0A2D000000000000B1 /* MCPOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000000F1 /* MCPOAuth.swift */; };
 		0DFFAA0C2FD006BE00286A0D /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DFFAA0D2FD006BE00286A0D /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
@@ -367,6 +369,8 @@
 		0D50DB0A2D000000000021B1 /* SoundboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000020F1 /* SoundboardView.swift */; };
 		0D50DB0A2D000000000011B1 /* SunoAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000010F1 /* SunoAccount.swift */; };
 		0D50DB0A2D000000000031B1 /* SunoSongs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000030F1 /* SunoSongs.swift */; };
+		0D50DB0A2D000000000040C1 /* ElevenLabsMusic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000040F1 /* ElevenLabsMusic.swift */; };
+		0D50DB0A2D000000000041C1 /* SoundboardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000041F1 /* SoundboardModel.swift */; };
 		0D50DB0A2D000000000001B1 /* MCPOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D50DB0A2D000000000000F1 /* MCPOAuth.swift */; };
 		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
@@ -762,6 +766,8 @@
 		0D50DB0A2D000000000020F1 /* SoundboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SoundboardView.swift; path = "../Soundboard/SoundboardView.swift"; sourceTree = "<group>"; };
 		0D50DB0A2D000000000010F1 /* SunoAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunoAccount.swift; path = "../Soundboard/SunoAccount.swift"; sourceTree = "<group>"; };
 		0D50DB0A2D000000000030F1 /* SunoSongs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SunoSongs.swift; path = "../Soundboard/SunoSongs.swift"; sourceTree = "<group>"; };
+		0D50DB0A2D000000000040F1 /* ElevenLabsMusic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ElevenLabsMusic.swift; path = "../Soundboard/ElevenLabsMusic.swift"; sourceTree = "<group>"; };
+		0D50DB0A2D000000000041F1 /* SoundboardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SoundboardModel.swift; path = "../Soundboard/SoundboardModel.swift"; sourceTree = "<group>"; };
 		0D50DB0A2D000000000000F1 /* MCPOAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MCPOAuth.swift; path = "MCPOAuth.swift"; sourceTree = "<group>"; };
 		0DMCP000000000000000011 /* MCPManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPManager.swift; sourceTree = "<group>"; };
 		0DMCP000000000000000012 /* MCPSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingsView.swift; sourceTree = "<group>"; };
@@ -1269,6 +1275,8 @@
 				0D50DB0A2D000000000020F1 /* SoundboardView.swift */,
 				0D50DB0A2D000000000010F1 /* SunoAccount.swift */,
 				0D50DB0A2D000000000030F1 /* SunoSongs.swift */,
+				0D50DB0A2D000000000040F1 /* ElevenLabsMusic.swift */,
+				0D50DB0A2D000000000041F1 /* SoundboardModel.swift */,
 				0D50DB0A2D000000000000F1 /* MCPOAuth.swift */,
 				0DMCP000000000000000011 /* MCPManager.swift */,
 				0DMCP000000000000000012 /* MCPSettingsView.swift */,
@@ -1788,6 +1796,8 @@
 				0D50DB0A2D000000000021B1 /* SoundboardView.swift in Sources */,
 				0D50DB0A2D000000000011B1 /* SunoAccount.swift in Sources */,
 				0D50DB0A2D000000000031B1 /* SunoSongs.swift in Sources */,
+				0D50DB0A2D000000000040C1 /* ElevenLabsMusic.swift in Sources */,
+				0D50DB0A2D000000000041C1 /* SoundboardModel.swift in Sources */,
 				0D50DB0A2D000000000001B1 /* MCPOAuth.swift in Sources */,
 				0DMCP000000000000000021 /* MCPManager.swift in Sources */,
 				0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */,
@@ -1995,6 +2005,8 @@
 				0D50DB0A2D000000000020B1 /* SoundboardView.swift in Sources */,
 				0D50DB0A2D000000000010B1 /* SunoAccount.swift in Sources */,
 				0D50DB0A2D000000000030B1 /* SunoSongs.swift in Sources */,
+				0D50DB0A2D000000000040B1 /* ElevenLabsMusic.swift in Sources */,
+				0D50DB0A2D000000000041B1 /* SoundboardModel.swift in Sources */,
 				0D50DB0A2D000000000000B1 /* MCPOAuth.swift in Sources */,
 				0DFFAA0C2FD006BE00286A0D /* MCPManager.swift in Sources */,
 				0DFFAA0D2FD006BE00286A0D /* MCPSettingsView.swift in Sources */,

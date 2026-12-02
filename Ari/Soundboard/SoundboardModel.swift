@@ -1,0 +1,424 @@
+//
+//  SoundboardModel.swift
+//  Ari
+//
+//  What Soundboard's screen shows: the music made with the person's own Suno or
+//  ElevenLabs account, kept on this device, and the player that plays it.
+//  Everything that reaches a service goes through `SunoAccount` or the
+//  ElevenLabs store, so Fortress Mode already applies, and only what is typed
+//  into Soundboard is ever sent.
+//
+
+import AVFoundation
+import Combine
+import Foundation
+
+// MARK: - The collection kept on this device
+
+struct SunoSongStore {
+    let folder: URL
+
+    static var live: SunoSongStore {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return SunoSongStore(folder: base.appendingPathComponent("Soundboard", isDirectory: true))
+    }
+
+    private var index: URL { folder.appendingPathComponent("songs.json") }
+
+    func fileURL(_ name: String) -> URL {
+        folder.appendingPathComponent("Audio", isDirectory: true)
+            .appendingPathComponent((name as NSString).lastPathComponent)
+    }
+
+    func load() -> [SoundboardTrack] {
+        guard let data = try? Data(contentsOf: index),
+              let tracks = try? JSONDecoder().decode([SoundboardTrack].self, from: data) else { return [] }
+        return tracks
+    }
+
+    func save(_ tracks: [SoundboardTrack]) {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(tracks).write(to: index, options: .atomic)
+        } catch {
+            // The next change writes it again; nothing here is irreplaceable.
+        }
+    }
+
+    func write(_ data: Data, id: String) throws -> String {
+        let name = id.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".mp3"
+        let url = fileURL(name)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        return name
+    }
+
+    func remove(_ track: SoundboardTrack) {
+        if let name = track.fileName { try? FileManager.default.removeItem(at: fileURL(name)) }
+    }
+}
+
+// MARK: - Playing
+
+/// Plays a saved file or streams a song, with a position to show and move.
+@MainActor
+final class SoundboardPlayer: ObservableObject {
+    /// The track that is loaded, playing or paused.
+    @Published private(set) var currentID: String?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var position: Double = 0
+    @Published private(set) var duration: Double = 0
+    /// Called once when the loaded track cannot be played.
+    var onFailure: ((String) -> Void)?
+
+    private var player: AVPlayer?
+    private var timeObserver: Any?
+    private var cancellables: Set<AnyCancellable> = []
+
+    func play(id: String, url: URL, headers: [String: String] = [:]) {
+        stop()
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        let asset = headers.isEmpty
+            ? AVURLAsset(url: url)
+            : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
+        let next = AVPlayer(playerItem: item)
+        player = next
+        currentID = id
+        isLoading = true
+
+        item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
+            MainActor.assumeIsolated {
+                guard let self, self.player === next else { return }
+                if status == .readyToPlay {
+                    self.isLoading = false
+                    let seconds = item.duration.seconds
+                    if seconds.isFinite, seconds > 0 { self.duration = seconds }
+                } else if status == .failed {
+                    self.fail()
+                }
+            }
+        }.store(in: &cancellables)
+        item.publisher(for: \.duration).receive(on: DispatchQueue.main).sink { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, self.player === next else { return }
+                if time.seconds.isFinite, time.seconds > 0 { self.duration = time.seconds }
+            }
+        }.store(in: &cancellables)
+        next.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] status in
+            MainActor.assumeIsolated {
+                guard let self, self.player === next else { return }
+                self.isPlaying = status == .playing
+                if status == .playing { self.isLoading = false }
+            }
+        }.store(in: &cancellables)
+        NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.player === next else { return }
+                    self.position = 0
+                    self.isPlaying = false
+                    next.seek(to: .zero)
+                }
+            }.store(in: &cancellables)
+        timeObserver = next.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, self.player === next, time.seconds.isFinite else { return }
+                self.position = time.seconds
+            }
+        }
+        next.play()
+    }
+
+    func toggle() {
+        guard let player else { return }
+        if isPlaying {
+            player.pause()
+        } else {
+            if duration > 0, position >= duration - 0.3 { player.seek(to: .zero) }
+            player.play()
+        }
+    }
+
+    func seek(to seconds: Double) {
+        guard let player else { return }
+        position = seconds
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func stop() {
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        player?.pause()
+        player = nil
+        cancellables.removeAll()
+        currentID = nil
+        isPlaying = false
+        isLoading = false
+        position = 0
+        duration = 0
+    }
+
+    private func fail() {
+        stop()
+        onFailure?(String(localized: "This song could not be played."))
+    }
+}
+
+// MARK: - What Soundboard's screen shows
+
+@MainActor
+final class SoundboardModel: ObservableObject {
+
+    static let sourceKey = "Soundboard_Source"
+    static let lengthKey = "Soundboard_Seconds"
+
+    @Published var prompt = ""
+    @Published var instrumental = false
+    @Published var source: SoundboardSource {
+        didSet { defaults.set(source.rawValue, forKey: Self.sourceKey) }
+    }
+    /// ElevenLabs lets the person choose a length; Suno decides its own.
+    @Published var seconds: Double {
+        didSet { defaults.set(seconds, forKey: Self.lengthKey) }
+    }
+    @Published private(set) var tracks: [SoundboardTrack]
+    @Published private(set) var credits: SunoCredits?
+    @Published private(set) var isStarting = false
+    @Published private(set) var savingID: String?
+    @Published var message: String?
+    /// A song waiting for the person to agree to spend a download credit.
+    @Published var creditQuestion: SoundboardTrack?
+
+    let player = SoundboardPlayer()
+    private let account: SunoAccount
+    private let store: SunoSongStore
+    private let defaults: UserDefaults
+    private let download: (URL) async throws -> Data
+    private let compose: (String, Double, Bool) async throws -> Data
+    private var watching: [String: Task<Void, Never>] = [:]
+
+    init(account: SunoAccount? = nil, store: SunoSongStore = .live, defaults: UserDefaults = .standard,
+         download: @escaping (URL) async throws -> Data = SoundboardModel.fetch,
+         compose: ((String, Double, Bool) async throws -> Data)? = nil) {
+        self.account = account ?? .shared
+        self.store = store
+        self.defaults = defaults
+        self.download = download
+        self.compose = compose ?? { prompt, seconds, instrumental in
+            try await ElevenLabsVoiceStore.shared.composeMusic(
+                prompt: prompt, seconds: seconds, instrumental: instrumental)
+        }
+        self.tracks = store.load()
+        self.source = defaults.string(forKey: Self.sourceKey).flatMap(SoundboardSource.init) ?? .suno
+        let saved = defaults.double(forKey: Self.lengthKey)
+        self.seconds = ElevenLabsMusic.lengthRange.contains(saved) ? saved : 60
+        player.onFailure = { [weak self] text in self?.message = text }
+    }
+
+    static func fetch(_ url: URL) async throws -> Data {
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
+            throw SunoSongError.unreadable
+        }
+        return data
+    }
+
+    var canMake: Bool {
+        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isStarting
+    }
+
+    func file(for track: SoundboardTrack) -> URL? {
+        guard let name = track.fileName else { return nil }
+        let url = store.fileURL(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func refreshCredits() async {
+        do {
+            credits = try await account.credits()
+        } catch {
+            credits = nil
+        }
+    }
+
+    // MARK: Making
+
+    /// Call only after the person has agreed to the credits it spends.
+    func makeMusic() async {
+        switch source {
+        case .suno: await makeWithSuno()
+        case .elevenLabs: await makeWithElevenLabs()
+        }
+    }
+
+    private func makeWithSuno() async {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        message = nil
+        do {
+            let ids = try await account.startSongs(description: text, instrumental: instrumental,
+                                                   key: UUID().uuidString)
+            let now = Date()
+            for id in ids where !tracks.contains(where: { $0.id == id }) {
+                tracks.insert(SoundboardTrack(id: id, title: String(localized: "Making song…"),
+                                              status: "pending", created: now), at: 0)
+            }
+            persist()
+            prompt = ""
+            watch(ids)
+            await refreshCredits()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func makeWithElevenLabs() async {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        message = nil
+        let id = "eleven-" + UUID().uuidString
+        let title = String(text.prefix(48))
+        var pending = SoundboardTrack(id: id, title: title, style: text, status: "pending",
+                                      created: Date(), source: .elevenLabs)
+        tracks.insert(pending, at: 0)
+        do {
+            let audio = try await compose(text, seconds, instrumental)
+            pending.fileName = try store.write(audio, id: id)
+            pending.status = "complete"
+            pending.duration = (try? AVAudioPlayer(data: audio))?.duration ?? seconds
+            replace(pending)
+            prompt = ""
+        } catch {
+            tracks.removeAll { $0.id == id }
+            if !(error is CancellationError) { message = ElevenLabsMusic.message(for: error) }
+        }
+        persist()
+    }
+
+    /// Follows songs that are still being made, including after a relaunch.
+    func resumeUnfinished() {
+        let ids = tracks.filter { $0.source == .suno && $0.isMaking }.map(\.id)
+        if !ids.isEmpty { watch(ids) }
+        // An ElevenLabs track that was being made when Ari quit never arrives.
+        let lost = tracks.filter { $0.source == .elevenLabs && $0.isMaking }
+        if !lost.isEmpty {
+            tracks.removeAll { track in lost.contains { $0.id == track.id } }
+            persist()
+        }
+    }
+
+    private func watch(_ ids: [String]) {
+        let key = ids.sorted().joined(separator: ",")
+        guard watching[key] == nil else { return }
+        watching[key] = Task { [weak self] in
+            // Each check waits up to a minute on Suno's side.
+            for _ in 0..<12 {
+                guard let self, !Task.isCancelled else { break }
+                do {
+                    let latest = try await self.account.checkSongs(ids: ids)
+                    self.merge(latest)
+                    if latest.allSatisfy(\.isFinished) { break }
+                } catch {
+                    self.message = error.localizedDescription
+                    break
+                }
+            }
+            self?.watching[key] = nil
+        }
+    }
+
+    private func merge(_ latest: [SoundboardTrack]) {
+        for track in latest {
+            guard let at = tracks.firstIndex(where: { $0.id == track.id }) else { continue }
+            var merged = track
+            merged.fileName = tracks[at].fileName
+            tracks[at] = merged
+        }
+        persist()
+    }
+
+    private func replace(_ track: SoundboardTrack) {
+        if let at = tracks.firstIndex(where: { $0.id == track.id }) { tracks[at] = track }
+    }
+
+    // MARK: Keeping
+
+    /// Without `confirmed` this never spends anything; Suno says if a download
+    /// credit is needed and the person is asked.
+    func save(_ track: SoundboardTrack, confirmed: Bool = false) async {
+        guard track.source == .suno, savingID == nil else { return }
+        savingID = track.id
+        defer { savingID = nil }
+        message = nil
+        do {
+            for _ in 0..<4 {
+                switch try await account.downloadLink(id: track.id, confirm: confirmed) {
+                case .needsCredit:
+                    creditQuestion = track
+                    return
+                case .preparing:
+                    continue
+                case .ready(let url):
+                    let data = try await download(url)
+                    let name = try store.write(data, id: track.id)
+                    if let at = tracks.firstIndex(where: { $0.id == track.id }) { tracks[at].fileName = name }
+                    persist()
+                    return
+                }
+            }
+            message = String(localized: "Suno is still preparing the song. Try again in a moment.")
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    // MARK: Listening
+
+    /// A saved song plays from this device. A Suno song that is not saved is
+    /// streamed from Suno with the person's own sign-in, so it can be heard
+    /// without spending a download credit.
+    func play(_ track: SoundboardTrack) async {
+        if player.currentID == track.id {
+            player.toggle()
+            return
+        }
+        if let file = file(for: track) {
+            player.play(id: track.id, url: file)
+            return
+        }
+        guard track.source == .suno, track.status != "error" else { return }
+        do {
+            let request = try await account.streamRequest(id: track.id)
+            player.play(id: track.id, url: request.url, headers: request.headers)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Removes it from Ari only; a Suno song stays in the person's Suno library.
+    func remove(_ track: SoundboardTrack) {
+        if player.currentID == track.id { player.stop() }
+        store.remove(track)
+        tracks.removeAll { $0.id == track.id }
+        persist()
+    }
+
+    var currentTrack: SoundboardTrack? {
+        player.currentID.flatMap { id in tracks.first { $0.id == id } }
+    }
+
+    private func persist() { store.save(tracks) }
+}

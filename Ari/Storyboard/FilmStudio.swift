@@ -1299,6 +1299,12 @@ private struct FilmInspector: View {
                         }
                         .labelsHidden()
                     } else if models.isEmpty,
+                              FilmEngineResolver.resolve(film.engine) == .comfyUI {
+                        Text("No ComfyUI video workflows yet — import one under Settings › Self-Hosted.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if models.isEmpty,
                               FilmEngineResolver.resolve(film.engine) == .drawThings {
                         Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
                             .font(.caption)
@@ -1384,6 +1390,9 @@ private struct FilmInspector: View {
         let resolved = FilmEngineResolver.resolve(film.engine)
         if resolved == .drawThings {
             return String(localized: "Draw Things renders locally, and takes the frame count and rate above literally.")
+        }
+        if resolved == .comfyUI {
+            return String(localized: "ComfyUI renders on your own server with the video workflow chosen above. The workflow sets each clip's length and size.")
         }
         return String(localized: "\(resolved.label) renders in the cloud with your own API key, and takes each shot's length in whole seconds.")
     }

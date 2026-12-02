@@ -25,6 +25,8 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     case drawThings
     case veo
     case grokImagine
+    /// A video workflow on the person's own ComfyUI server.
+    case comfyUI
 
     var id: String { rawValue }
 
@@ -44,6 +46,7 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         case .drawThings: return "Draw Things"
         case .veo: return "Gemini Omni"
         case .grokImagine: return "Grok Imagine"
+        case .comfyUI: return "ComfyUI"
         }
     }
 
@@ -65,7 +68,7 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var speaksFromPrompt: Bool {
         switch self {
         case .veo, .grokImagine: return true
-        case .drawThings, .followsChat: return false
+        case .drawThings, .followsChat, .comfyUI: return false
         }
     }
 
@@ -102,6 +105,11 @@ enum FilmEngineResolver {
               let provider = ModelProvider(rawValue: raw) else { return .drawThings }
 
         switch provider {
+        case .comfyUI:
+            // Only a workflow that ends in a video node makes a clip; a bare
+            // checkpoint makes pictures, so it leaves films on Draw Things.
+            return ComfyUISettings.selectionLooksLikeVideo(ComfyUISettings.selectedModel)
+                ? .comfyUI : .drawThings
         case .gemini:
             // Only Omni Flash (Veo before it) makes video; Gemini's text and
             // image models do not, and silently sending a shot to one produces
@@ -134,6 +142,8 @@ enum FilmEngineResolver {
         case .grokImagine:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? model : "grok-imagine-video"
+        case .comfyUI:
+            return ComfyUISettings.selectedModel
         default:
             return ""
         }
@@ -170,6 +180,11 @@ enum FilmModelCatalog {
             return ModelSelectionHelper.grokModels
                 .filter { $0.hasPrefix("grok-imagine-video") }
                 .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .grok)) }
+        case .comfyUI:
+            // Video workflows only: a film shot has to come back as a clip.
+            return ComfyUISettings.workflows.filter(\.producesVideo).map {
+                Choice(id: ComfyUISettings.workflowPrefix + $0.id, name: $0.name)
+            }
         case .followsChat:
             return []
         }

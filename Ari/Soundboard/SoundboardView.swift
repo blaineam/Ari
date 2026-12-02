@@ -2,8 +2,9 @@
 //  SoundboardView.swift
 //  Ari
 //
-//  Music, alongside Film Studio and Photo Studio: connect a Suno account,
-//  describe a song, agree to the credits, then play and keep what comes back.
+//  Music, alongside Film Studio and Photo Studio. Describe a song, choose
+//  Suno or ElevenLabs to make it with your own account, agree to the credits it
+//  uses, then play and keep what comes back.
 //
 
 import SwiftUI
@@ -14,11 +15,14 @@ enum SoundboardWindow {
 
 struct SoundboardView: View {
     @ObservedObject private var suno: SunoAccount
+    @ObservedObject private var eleven = ElevenLabsVoiceStore.shared
     @StateObject private var board: SoundboardModel
-    @ObservedObject private var player: SunoSongPlayer
+    @ObservedObject private var player: SoundboardPlayer
     @Environment(\.dismiss) private var dismiss
 
     @State private var askingToMake = false
+    @State private var keyDraft = ""
+    @State private var lyricsTrack: SoundboardTrack?
 
     init(account: SunoAccount? = nil, board: SoundboardModel? = nil) {
         let account = account ?? .shared
@@ -29,43 +33,40 @@ struct SoundboardView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                if suno.isBlockedByFortressMode {
-                    Label("Fortress Mode is on, so Suno is off.", systemImage: "lock.shield")
-                } else if suno.isSignedIn {
-                    Label("Suno is connected.", systemImage: "checkmark.circle.fill")
-                    Button("Disconnect Suno", role: .destructive) {
-                        Task { await suno.signOut() }
-                    }
-                } else {
-                    Button {
-                        Task { await suno.signIn() }
-                    } label: {
-                        Label("Connect Suno", systemImage: "music.note")
-                    }
-                    .disabled(suno.isBusy)
-                    if suno.isBusy {
-                        ProgressView().controlSize(.small)
-                    }
+        ZStack {
+            SoundboardBackdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    header
+                    sourcePicker
+                    composer
+                    library
                 }
-                if let problem = suno.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-            } header: {
-                Text("Suno")
-            } footer: {
-                Text("You sign in on Suno's own page; Ari never sees your password. Songs you make use your Suno credits. Soundboard sends Suno only what you do here, never your conversations. Suno's terms and privacy policy apply.")
-            }
-
-            if suno.isSignedIn, !suno.isBlockedByFortressMode {
-                makeSection
-                if !board.songs.isEmpty { songsSection }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 860)
+                .frame(maxWidth: .infinity)
             }
         }
-        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if board.currentTrack != nil { nowPlaying }
+        }
+        #if os(macOS)
+        .frame(minWidth: 560, minHeight: 680)
+        #endif
+        #if os(macOS)
         .navigationTitle("Soundboard")
+        #else
+        // The screen has its own header; a second title would repeat it.
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        #endif
         .onAppear {
             suno.reload()
             if suno.isSignedIn, !suno.isBlockedByFortressMode {
@@ -76,11 +77,14 @@ struct SoundboardView: View {
         .onChange(of: suno.isSignedIn) { _, signedIn in
             if signedIn { Task { await board.refreshCredits() } }
         }
-        .confirmationDialog("Make songs with Suno?", isPresented: $askingToMake, titleVisibility: .visible) {
-            Button("Make 2 Songs") { Task { await board.makeSongs() } }
+        .onDisappear { player.stop() }
+        .confirmationDialog(confirmTitle, isPresented: $askingToMake, titleVisibility: .visible) {
+            Button(board.source == .suno ? "Make 2 Songs" : "Make Music") {
+                Task { await board.makeMusic() }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Suno makes 2 songs for each request, and this uses your Suno credits. Only what you typed here is sent.")
+            Text(confirmMessage)
         }
         .alert("Use a download credit?", isPresented: Binding(
             get: { board.creditQuestion != nil },
@@ -95,115 +99,552 @@ struct SoundboardView: View {
         } message: {
             Text("Saving this song to Ari uses one of your Suno download credits.")
         }
-        #if !os(macOS)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
+        .sheet(item: $lyricsTrack) { track in
+            LyricsSheet(track: track)
         }
-        #endif
     }
 
-    private var makeSection: some View {
-        Section {
-            TextField("Describe the song you want", text: $board.prompt, axis: .vertical)
-                .lineLimit(2...6)
+    // MARK: Header
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(SoundboardStyle.accent)
+                Image(systemName: "music.note.list")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 52, height: 52)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Soundboard").font(.title.weight(.bold))
+                Text("Make music with your own Suno or ElevenLabs account.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if suno.isSignedIn, !suno.isBlockedByFortressMode {
+                Menu {
+                    Button("Disconnect Suno", role: .destructive) {
+                        Task { await suno.signOut() }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Suno account")
+            }
+        }
+    }
+
+    // MARK: Source
+
+    private var sourcePicker: some View {
+        HStack(spacing: 8) {
+            ForEach(SoundboardSource.allCases) { option in
+                Button {
+                    withAnimation(.snappy) { board.source = option }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: option == .suno ? "waveform" : "speaker.wave.3.fill")
+                        Text(verbatim: option.name).font(.headline)
+                        Circle()
+                            .fill(isReady(option) ? Color.green : Color.secondary.opacity(0.4))
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background {
+                        if board.source == option {
+                            Capsule().fill(SoundboardStyle.accent)
+                        } else {
+                            Capsule().fill(.quaternary)
+                        }
+                    }
+                    .foregroundStyle(board.source == option ? Color.white : Color.primary)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(board.source == option ? .isSelected : [])
+            }
+        }
+    }
+
+    private func isReady(_ source: SoundboardSource) -> Bool {
+        switch source {
+        case .suno: return suno.isSignedIn && !suno.isBlockedByFortressMode
+        case .elevenLabs: return eleven.hasKey && !eleven.isBlockedByFortressMode
+        }
+    }
+
+    private var isBlocked: Bool {
+        board.source == .suno ? suno.isBlockedByFortressMode : eleven.isBlockedByFortressMode
+    }
+
+    // MARK: Composer
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if isBlocked {
+                if board.source == .suno {
+                    Label("Fortress Mode is on, so Suno is off.", systemImage: "lock.shield")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    Label("Fortress Mode is on, so ElevenLabs voices are off.", systemImage: "lock.shield")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else if !isReady(board.source) {
+                connectCard
+            } else {
+                describeCard
+            }
+            if board.source == .suno, let problem = suno.problem {
+                problemLabel(problem)
+            }
+            if let message = board.message {
+                problemLabel(message)
+            }
+        }
+        .padding(18)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
+    }
+
+    private func problemLabel(_ text: String) -> some View {
+        Label {
+            Text(verbatim: text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+        }
+        .font(.subheadline)
+        .foregroundStyle(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var connectCard: some View {
+        switch board.source {
+        case .suno:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Connect your Suno account").font(.headline)
+                Text("You sign in on Suno's own page; Ari never sees your password. Songs you make use your Suno credits. Soundboard sends Suno only what you do here, never your conversations. Suno's terms and privacy policy apply.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button {
+                    Task { await suno.signIn() }
+                } label: {
+                    Label("Connect Suno", systemImage: "music.note")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SoundboardButtonStyle())
+                .disabled(suno.isBusy)
+                if suno.isBusy { ProgressView().controlSize(.small) }
+            }
+        case .elevenLabs:
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Add your ElevenLabs key").font(.headline)
+                Text("Music uses your own ElevenLabs account and credits, and needs a paid ElevenLabs plan. The key stays in this device's Keychain. Soundboard sends ElevenLabs only the description you type, never your conversations.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                SecureField("ElevenLabs API key", text: $keyDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                Button {
+                    if eleven.saveKey(keyDraft) { keyDraft = "" }
+                } label: {
+                    Label("Save Key", systemImage: "key.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SoundboardButtonStyle())
+                .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let problem = eleven.problem {
+                    problemLabel(problem)
+                }
+            }
+        }
+    }
+
+    private var describeCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $board.prompt)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 92, maxHeight: 180)
+                    .padding(8)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if board.prompt.isEmpty {
+                    Text("Describe the music you want…")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14).padding(.vertical, 16)
+                        .allowsHitTesting(false)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SoundboardStyle.ideas, id: \.self) { idea in
+                        Button {
+                            let spacer = board.prompt.isEmpty || board.prompt.hasSuffix(" ") ? "" : ", "
+                            board.prompt += spacer + NSLocalizedString(idea, comment: "")
+                        } label: {
+                            Text(LocalizedStringKey(idea))
+                                .font(.footnote.weight(.medium))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(.quaternary, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             Toggle("No vocals", isOn: $board.instrumental)
+            if board.source == .elevenLabs {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Length")
+                        Spacer()
+                        Text(verbatim: SoundboardStyle.time(board.seconds))
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Slider(value: $board.seconds, in: ElevenLabsMusic.lengthRange, step: 5)
+                }
+            }
             Button {
                 askingToMake = true
             } label: {
-                Label("Make Song", systemImage: "waveform.badge.plus")
+                VStack(spacing: 2) {
+                    HStack(spacing: 8) {
+                        if board.isStarting { ProgressView().controlSize(.small) }
+                        Text(board.isStarting ? "Making…" : "Make Music").font(.headline)
+                    }
+                    costNote.font(.caption).opacity(0.85)
+                }
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(SoundboardButtonStyle())
             .disabled(!board.canMake)
-            if board.isStarting { ProgressView().controlSize(.small) }
+            footnote
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var costNote: some View {
+        if board.source == .suno {
             if let credits = board.credits {
                 Text("Suno credits left: \(credits.songs). Download credits left: \(credits.downloads).")
-                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("Uses your Suno credits")
             }
-            if let message = board.message {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-            }
-        } header: {
-            Text("New Song")
-        } footer: {
+        } else {
+            Text("Uses your ElevenLabs credits")
+        }
+    }
+
+    @ViewBuilder
+    private var footnote: some View {
+        if board.source == .suno {
             Text("Suno writes the lyrics and style from your description. It makes 2 songs each time, and you are asked before any credits are used.")
+        } else {
+            Text("ElevenLabs makes one piece of music from your description. Do not name real artists or songs: ElevenLabs does not allow it. You are asked before any credits are used.")
         }
     }
 
-    private var songsSection: some View {
-        Section("Your Songs") {
-            ForEach(board.songs) { song in
-                songRow(song)
+    private var confirmTitle: LocalizedStringKey {
+        board.source == .suno ? "Make songs with Suno?" : "Make music with ElevenLabs?"
+    }
+
+    private var confirmMessage: LocalizedStringKey {
+        board.source == .suno
+            ? "Suno makes 2 songs for each request, and this uses your Suno credits. Only what you typed here is sent."
+            : "This uses your ElevenLabs credits. Only what you typed here is sent."
+    }
+
+    // MARK: Library
+
+    @ViewBuilder
+    private var library: some View {
+        if board.tracks.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "music.quarternote.3")
+                    .font(.system(size: 34)).foregroundStyle(.secondary)
+                Text("Nothing here yet").font(.headline)
+                Text("Music you make will appear here, ready to play.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Your Music").font(.title3.weight(.semibold))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 16)], spacing: 18) {
+                    ForEach(board.tracks) { track in
+                        TrackCard(
+                            track: track,
+                            isPlaying: player.currentID == track.id && player.isPlaying,
+                            isLoading: player.currentID == track.id && player.isLoading,
+                            isSaved: board.file(for: track) != nil,
+                            isSaving: board.savingID == track.id,
+                            play: { Task { await board.play(track) } },
+                            save: { Task { await board.save(track) } },
+                            showLyrics: { lyricsTrack = track },
+                            remove: { board.remove(track) }
+                        )
+                    }
+                }
             }
         }
     }
 
-    private func songRow(_ song: SunoSong) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: song.coverURL) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "music.note").foregroundStyle(.secondary)
-            }
-            .frame(width: 52, height: 52)
-            .background(.quaternary)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .accessibilityHidden(true)
+    // MARK: Now playing
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(song.title).font(.headline)
-                if song.isMaking {
-                    Label("Suno is making this song", systemImage: "hourglass").font(.footnote)
-                } else if song.status == "error" {
-                    Label("Suno could not make this song", systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.orange)
-                } else if let duration = song.duration {
-                    Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if song.status != "error", !song.isMaking || song.status == "streaming" {
-                    HStack(spacing: 14) {
-                        if board.file(for: song) != nil {
-                            Button {
-                                board.play(song)
-                            } label: {
-                                if player.playingID == song.id {
-                                    Label("Stop", systemImage: "stop.fill")
-                                } else {
-                                    Label("Play", systemImage: "play.fill")
-                                }
-                            }
-                        } else if song.status == "complete" {
-                            Button {
-                                Task { await board.save(song) }
-                            } label: {
-                                Label("Save to Ari", systemImage: "arrow.down.circle")
-                            }
-                            .disabled(board.savingID != nil)
-                        }
-                        if let page = song.songPage {
-                            Link(destination: page) { Label("Open on Suno", systemImage: "arrow.up.right.square") }
-                        }
+    @ViewBuilder
+    private var nowPlaying: some View {
+        if let track = board.currentTrack {
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    TrackArt(track: track).frame(width: 44, height: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(verbatim: track.source.name).font(.caption).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.footnote)
-                }
-                if board.savingID == song.id { ProgressView().controlSize(.small) }
-                if let lyrics = song.lyrics {
-                    DisclosureGroup("Lyrics") {
-                        Text(lyrics).font(.footnote).textSelection(.enabled)
+                    Spacer(minLength: 8)
+                    Button {
+                        player.toggle()
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title3).frame(width: 40, height: 40)
+                            .background(SoundboardStyle.accent, in: Circle())
+                            .foregroundStyle(.white)
                     }
-                    .font(.footnote)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                    Button {
+                        player.stop()
+                    } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(.secondary)
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop")
+                }
+                HStack(spacing: 8) {
+                    Text(verbatim: SoundboardStyle.time(player.position))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(get: { min(player.position, max(player.duration, 1)) },
+                                       set: { player.seek(to: $0) }),
+                        in: 0...max(player.duration, 1))
+                    .disabled(player.duration <= 0)
+                    Text(verbatim: SoundboardStyle.time(player.duration))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .background(.regularMaterial)
+            .overlay(alignment: .top) { Divider() }
+        }
+    }
+}
+
+// MARK: - Pieces
+
+private struct TrackCard: View {
+    let track: SoundboardTrack
+    let isPlaying: Bool
+    let isLoading: Bool
+    let isSaved: Bool
+    let isSaving: Bool
+    let play: () -> Void
+    let save: () -> Void
+    let showLyrics: () -> Void
+    let remove: () -> Void
+
+    private var canPlay: Bool {
+        track.status != "error" && (isSaved || (track.source == .suno && track.status != "pending"))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                TrackArt(track: track)
+                if track.isMaking && track.status == "pending" {
+                    Color.black.opacity(0.35)
+                    VStack(spacing: 8) {
+                        ProgressView().tint(.white)
+                        Text("Making…").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    }
+                } else if track.status == "error" {
+                    Color.black.opacity(0.45)
+                    Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.white)
+                } else if canPlay {
+                    Button(action: play) {
+                        ZStack {
+                            Circle().fill(.black.opacity(0.4))
+                            if isLoading {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.title2).foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 54, height: 54)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isPlaying ? "Pause" : "Play")
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(alignment: .topLeading) {
+                Text(verbatim: track.source.name)
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(8)
+            }
+
+            HStack(alignment: .top, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    if track.status == "error" {
+                        Text("Suno could not make this song").font(.caption).foregroundStyle(.orange)
+                    } else if track.isMaking {
+                        Text("Suno is making this song").font(.caption).foregroundStyle(.secondary)
+                    } else if let duration = track.duration {
+                        Text(verbatim: SoundboardStyle.time(duration)).font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Menu {
+                    if track.source == .suno, !isSaved, track.status == "complete" {
+                        Button { save() } label: { Label("Save to Ari", systemImage: "arrow.down.circle") }
+                            .disabled(isSaving)
+                    }
+                    if track.lyrics != nil {
+                        Button { showLyrics() } label: { Label("Lyrics", systemImage: "text.alignleft") }
+                    }
+                    if let page = track.songPage {
+                        Link(destination: page) { Label("Open on Suno", systemImage: "arrow.up.right.square") }
+                    }
+                    Button(role: .destructive) { remove() } label: {
+                        Label("Remove from Ari", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary).frame(width: 28, height: 28)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More")
+            }
+            if isSaving { ProgressView().controlSize(.small) }
+        }
+    }
+}
+
+private struct TrackArt: View {
+    let track: SoundboardTrack
+
+    var body: some View {
+        ZStack {
+            SoundboardStyle.art(for: track.id)
+            Image(systemName: track.source == .suno ? "music.note" : "waveform")
+                .font(.system(size: 30, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+            if let cover = track.coverURL {
+                AsyncImage(url: cover) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Color.clear
                 }
             }
         }
-        .contextMenu {
-            Button("Remove from Ari", role: .destructive) { board.remove(song) }
+        .clipped()
+    }
+}
+
+private struct LyricsSheet: View {
+    let track: SoundboardTrack
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(track.lyrics ?? "")
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+            }
+            .navigationTitle(track.title)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
-        #if !os(macOS)
-        .swipeActions {
-            Button("Remove", role: .destructive) { board.remove(song) }
-        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+}
+
+private struct SoundboardButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.vertical, 13).padding(.horizontal, 16)
+            .foregroundStyle(.white)
+            .background(SoundboardStyle.accent.opacity(isEnabled ? 1 : 0.4),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+private struct SoundboardBackdrop: View {
+    var body: some View {
+        LinearGradient(colors: [Color.indigo.opacity(0.22), Color.purple.opacity(0.10), Color.clear],
+                       startPoint: .top, endPoint: .bottom)
+            .background(Color.platformBackground)
+            .ignoresSafeArea()
+    }
+}
+
+private extension Color {
+    static var platformBackground: Color {
+        #if os(macOS)
+        Color(nsColor: .windowBackgroundColor)
+        #else
+        Color(uiColor: .systemBackground)
+        #endif
+    }
+}
+
+enum SoundboardStyle {
+    static let accent = LinearGradient(colors: [Color.indigo, Color.purple, Color.pink.opacity(0.9)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    /// Starting points for a description: words, not names, because ElevenLabs
+    /// refuses real artists and songs.
+    static let ideas: [String] = [
+        "Lo-fi beats", "Cinematic and tense", "Acoustic folk", "Upbeat pop", "Dreamy synthwave", "Calm piano",
+    ]
+
+    /// Art for a track with no cover: a gradient that is the same every time
+    /// for the same song, kept to cool and pink hues, away from yellow.
+    static func art(for id: String) -> LinearGradient {
+        var hash: UInt64 = 5381
+        for byte in id.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
+        let first = 0.45 + Double(hash % 1000) / 1000 * 0.5
+        let second = 0.45 + Double((hash / 1000) % 1000) / 1000 * 0.5
+        return LinearGradient(
+            colors: [Color(hue: first, saturation: 0.65, brightness: 0.85),
+                     Color(hue: second, saturation: 0.75, brightness: 0.55)],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func time(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let whole = Int(seconds.rounded(.down))
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 }

@@ -17,7 +17,16 @@ import Foundation
 
 // MARK: - Songs
 
-struct SunoSong: Codable, Identifiable, Equatable {
+enum SoundboardSource: String, Codable, CaseIterable, Identifiable {
+    case suno
+    case elevenLabs
+
+    var id: String { rawValue }
+    var name: String { self == .suno ? "Suno" : "ElevenLabs" }
+}
+
+/// One piece of music in the collection, from either service.
+struct SoundboardTrack: Codable, Identifiable, Equatable {
     var id: String
     var title: String
     var duration: Double?
@@ -30,6 +39,31 @@ struct SunoSong: Codable, Identifiable, Equatable {
     var created: Date
     /// The saved copy inside Ari, once there is one.
     var fileName: String?
+    var source: SoundboardSource = .suno
+
+    init(id: String, title: String, duration: Double? = nil, lyrics: String? = nil, style: String? = nil,
+         coverURL: URL? = nil, songPage: URL? = nil, status: String, created: Date,
+         fileName: String? = nil, source: SoundboardSource = .suno) {
+        self.id = id; self.title = title; self.duration = duration; self.lyrics = lyrics
+        self.style = style; self.coverURL = coverURL; self.songPage = songPage
+        self.status = status; self.created = created; self.fileName = fileName; self.source = source
+    }
+
+    /// Older saved collections have no source: they were all Suno's.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id),
+                  title: try c.decode(String.self, forKey: .title),
+                  duration: try c.decodeIfPresent(Double.self, forKey: .duration),
+                  lyrics: try c.decodeIfPresent(String.self, forKey: .lyrics),
+                  style: try c.decodeIfPresent(String.self, forKey: .style),
+                  coverURL: try c.decodeIfPresent(URL.self, forKey: .coverURL),
+                  songPage: try c.decodeIfPresent(URL.self, forKey: .songPage),
+                  status: try c.decode(String.self, forKey: .status),
+                  created: try c.decode(Date.self, forKey: .created),
+                  fileName: try c.decodeIfPresent(String.self, forKey: .fileName),
+                  source: try c.decodeIfPresent(SoundboardSource.self, forKey: .source) ?? .suno)
+    }
 
     var isFinished: Bool { status == "complete" || status == "error" }
     var isMaking: Bool { !isFinished }
@@ -103,7 +137,7 @@ enum SunoReply {
     }
 
     /// Songs in a reply: the `clips` of a wait, or the reply itself when it is one song.
-    static func songs(in result: MCPToolResult, now: Date = Date()) -> [SunoSong] {
+    static func songs(in result: MCPToolResult, now: Date = Date()) -> [SoundboardTrack] {
         for object in objects(result) {
             if let clips = object["clips"] as? [[String: Any]], !clips.isEmpty {
                 return clips.compactMap { song($0, now: now) }
@@ -116,14 +150,14 @@ enum SunoReply {
         return []
     }
 
-    static func song(_ clip: [String: Any], now: Date = Date()) -> SunoSong? {
+    static func song(_ clip: [String: Any], now: Date = Date()) -> SoundboardTrack? {
         guard let id = clip["id"] as? String, !id.isEmpty else { return nil }
         let metadata = clip["metadata"] as? [String: Any] ?? [:]
         let title = (clip["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let created = (clip["created_at"] as? String).flatMap { Self.date($0) } ?? now
         var status = clip["status"] as? String ?? "pending"
         if clip["error"] is [String: Any] || (clip["error"] as? String)?.isEmpty == false { status = "error" }
-        return SunoSong(
+        return SoundboardTrack(
             id: id,
             title: title.isEmpty ? String(localized: "Untitled") : title,
             duration: (metadata["duration"] as? NSNumber)?.doubleValue,
@@ -133,7 +167,7 @@ enum SunoReply {
             songPage: secureURL(clip["song_url"] as? String),
             status: status,
             created: created,
-            fileName: nil)
+            fileName: nil, source: .suno)
     }
 
     /// `account-usage`, whose layout was read from a real account.
@@ -213,7 +247,7 @@ extension SunoAccount {
     }
 
     /// Waits up to about a minute for the songs, returning how they stand.
-    func checkSongs(ids: [String]) async throws -> [SunoSong] {
+    func checkSongs(ids: [String]) async throws -> [SoundboardTrack] {
         let client = try await connectedClient()
         let result = try await client.callTool(name: "audio-wait",
                                                arguments: ["ids": ids, "until": "complete"])
@@ -236,248 +270,18 @@ extension SunoAccount {
     }
 }
 
-// MARK: - The collection kept on this device
+extension SunoAccount {
 
-struct SunoSongStore {
-    let folder: URL
-
-    static var live: SunoSongStore {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return SunoSongStore(folder: base.appendingPathComponent("Soundboard", isDirectory: true))
-    }
-
-    private var index: URL { folder.appendingPathComponent("songs.json") }
-
-    func fileURL(_ name: String) -> URL {
-        folder.appendingPathComponent("Audio", isDirectory: true)
-            .appendingPathComponent((name as NSString).lastPathComponent)
-    }
-
-    func load() -> [SunoSong] {
-        guard let data = try? Data(contentsOf: index),
-              let songs = try? JSONDecoder().decode([SunoSong].self, from: data) else { return [] }
-        return songs
-    }
-
-    func save(_ songs: [SunoSong]) {
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try JSONEncoder().encode(songs).write(to: index, options: .atomic)
-        } catch {
-            // The next change writes it again; nothing here is irreplaceable.
-        }
-    }
-
-    func write(_ data: Data, id: String) throws -> String {
-        let name = id.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".mp3"
-        let url = fileURL(name)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-        return name
-    }
-
-    func remove(_ song: SunoSong) {
-        if let name = song.fileName { try? FileManager.default.removeItem(at: fileURL(name)) }
-    }
-}
-
-// MARK: - Playing
-
-@MainActor
-final class SunoSongPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
-    @Published private(set) var playingID: String?
-    private var player: AVAudioPlayer?
-
-    func toggle(id: String, file: URL) {
-        if playingID == id { stop(); return }
-        stop()
-        do {
-            #if os(iOS)
-            try AVAudioSession.sharedInstance().setCategory(.playback)
-            try AVAudioSession.sharedInstance().setActive(true)
-            #endif
-            let next = try AVAudioPlayer(contentsOf: file)
-            next.delegate = self
-            guard next.play() else { return }
-            player = next
-            playingID = id
-        } catch {
-            playingID = nil
-        }
-    }
-
-    func stop() {
-        player?.stop()
-        player = nil
-        playingID = nil
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        let finished = ObjectIdentifier(player)
-        Task { @MainActor in
-            if let current = self.player, ObjectIdentifier(current) == finished { self.stop() }
-        }
-    }
-}
-
-// MARK: - What Soundboard's screen shows
-
-@MainActor
-final class SoundboardModel: ObservableObject {
-
-    @Published var prompt = ""
-    @Published var instrumental = false
-    @Published private(set) var songs: [SunoSong]
-    @Published private(set) var credits: SunoCredits?
-    @Published private(set) var isStarting = false
-    @Published private(set) var savingID: String?
-    @Published var message: String?
-    /// A song waiting for the person to agree to spend a download credit.
-    @Published var creditQuestion: SunoSong?
-
-    let player = SunoSongPlayer()
-    private let account: SunoAccount
-    private let store: SunoSongStore
-    private let download: (URL) async throws -> Data
-    private var watching: [String: Task<Void, Never>] = [:]
-
-    init(account: SunoAccount? = nil, store: SunoSongStore = .live,
-         download: @escaping (URL) async throws -> Data = SoundboardModel.fetch) {
-        self.account = account ?? .shared
-        self.store = store
-        self.download = download
-        self.songs = store.load()
-    }
-
-    static func fetch(_ url: URL) async throws -> Data {
-        let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else {
+    /// Suno's own address for listening to a song while it is made or after,
+    /// and the sign-in that opens it. Nothing else is ever sent to this address.
+    func streamRequest(id: String) async throws -> (url: URL, headers: [String: String]) {
+        let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        guard !safe.isEmpty, safe == id,
+              let url = URL(string: "https://api.suno.com/v0/audio/\(safe)/stream") else {
             throw SunoSongError.unreadable
         }
-        return data
+        let token = try await accessToken(forceRefresh: false)
+        return (url, ["Authorization": "Bearer \(token)"])
     }
-
-    var canMake: Bool {
-        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isStarting
-    }
-
-    func file(for song: SunoSong) -> URL? {
-        guard let name = song.fileName else { return nil }
-        let url = store.fileURL(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }
-
-    func refreshCredits() async {
-        do {
-            credits = try await account.credits()
-        } catch {
-            credits = nil
-        }
-    }
-
-    /// Call only after the person has agreed to spend credits.
-    func makeSongs() async {
-        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isStarting else { return }
-        isStarting = true
-        defer { isStarting = false }
-        message = nil
-        do {
-            let ids = try await account.startSongs(description: text, instrumental: instrumental,
-                                                   key: UUID().uuidString)
-            let now = Date()
-            for id in ids where !songs.contains(where: { $0.id == id }) {
-                songs.insert(SunoSong(id: id, title: String(localized: "Making song…"), status: "pending",
-                                      created: now), at: 0)
-            }
-            persist()
-            prompt = ""
-            watch(ids)
-            await refreshCredits()
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    /// Follows songs that are still being made, including after a relaunch.
-    func resumeUnfinished() {
-        let ids = songs.filter(\.isMaking).map(\.id)
-        if !ids.isEmpty { watch(ids) }
-    }
-
-    private func watch(_ ids: [String]) {
-        let key = ids.sorted().joined(separator: ",")
-        guard watching[key] == nil else { return }
-        watching[key] = Task { [weak self] in
-            // Each check waits up to a minute on Suno's side.
-            for _ in 0..<12 {
-                guard let self, !Task.isCancelled else { break }
-                do {
-                    let latest = try await self.account.checkSongs(ids: ids)
-                    self.merge(latest)
-                    if latest.allSatisfy(\.isFinished) { break }
-                } catch {
-                    self.message = error.localizedDescription
-                    break
-                }
-            }
-            self?.watching[key] = nil
-        }
-    }
-
-    private func merge(_ latest: [SunoSong]) {
-        for song in latest {
-            guard let at = songs.firstIndex(where: { $0.id == song.id }) else { continue }
-            var merged = song
-            merged.fileName = songs[at].fileName
-            songs[at] = merged
-        }
-        persist()
-    }
-
-    /// Without `confirmed` this never spends anything; Suno says if a download
-    /// credit is needed and the person is asked.
-    func save(_ song: SunoSong, confirmed: Bool = false) async {
-        guard savingID == nil else { return }
-        savingID = song.id
-        defer { savingID = nil }
-        message = nil
-        do {
-            for _ in 0..<4 {
-                switch try await account.downloadLink(id: song.id, confirm: confirmed) {
-                case .needsCredit:
-                    creditQuestion = song
-                    return
-                case .preparing:
-                    continue
-                case .ready(let url):
-                    let data = try await download(url)
-                    let name = try store.write(data, id: song.id)
-                    if let at = songs.firstIndex(where: { $0.id == song.id }) { songs[at].fileName = name }
-                    persist()
-                    return
-                }
-            }
-            message = String(localized: "Suno is still preparing the song. Try again in a moment.")
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    func play(_ song: SunoSong) {
-        guard let url = file(for: song) else { return }
-        player.toggle(id: song.id, file: url)
-        objectWillChange.send()
-    }
-
-    /// Removes it from Ari only; it stays in the person's Suno library.
-    func remove(_ song: SunoSong) {
-        if player.playingID == song.id { player.stop() }
-        store.remove(song)
-        songs.removeAll { $0.id == song.id }
-        persist()
-    }
-
-    private func persist() { store.save(songs) }
 }
+
