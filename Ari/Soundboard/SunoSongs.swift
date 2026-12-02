@@ -270,20 +270,6 @@ extension SunoAccount {
     }
 }
 
-extension SunoAccount {
-
-    /// Suno's own address for listening to a song while it is made or after,
-    /// and the sign-in that opens it. Nothing else is ever sent to this address.
-    func streamRequest(id: String) async throws -> (url: URL, headers: [String: String]) {
-        let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" }
-        guard !safe.isEmpty, safe == id,
-              let url = URL(string: "https://api.suno.com/v0/audio/\(safe)/stream") else {
-            throw SunoSongError.unreadable
-        }
-        let token = try await accessToken(forceRefresh: false)
-        return (url, ["Authorization": "Bearer \(token)"])
-    }
-}
 
 
 extension SunoAccount {
@@ -298,11 +284,5 @@ extension SunoAccount {
         let songs = SunoReply.songs(in: result).filter { $0.status == "complete" }
         let next = SunoReply.objects(result).lazy.compactMap { $0["next_cursor"] as? String }.first
         return (songs, next?.isEmpty == false ? next : nil)
-    }
-
-    /// The public address Suno's own song pages play from.
-    static func publicAudioURL(id: String) -> URL? {
-        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-        return URL(string: "https://cdn1.suno.ai/\(id).mp3")
     }
 }

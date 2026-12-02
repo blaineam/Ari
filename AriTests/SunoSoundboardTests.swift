@@ -688,12 +688,6 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0.tool == "library-list" }.count, 2)
     }
 
-    func testPublicAudioAddressRefusesOddIDs() {
-        XCTAssertEqual(SunoAccount.publicAudioURL(id: "ab-12")?.absoluteString, "https://cdn1.suno.ai/ab-12.mp3")
-        XCTAssertNil(SunoAccount.publicAudioURL(id: "../x"))
-        XCTAssertNil(SunoAccount.publicAudioURL(id: ""))
-    }
-
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
         compose = { prompt, seconds, instrumental in
@@ -742,13 +736,14 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertEqual(second.seconds, 90)
     }
 
-    func testAStreamedSongUsesTheSignInAndTheSongsOwnAddress() async throws {
-        let account = makeAccount()
-        account.reload()
-        let request = try await account.streamRequest(id: "abc-123")
-        XCTAssertEqual(request.url.absoluteString, "https://api.suno.com/v0/audio/abc-123/stream")
-        XCTAssertEqual(request.headers["Authorization"], "Bearer access-1")
-        do { _ = try await account.streamRequest(id: "../x"); XCTFail("an id is never a path") } catch {}
+    func testAnUnsavedSunoSongOpensAtItsOwnPage() async throws {
+        let song = SoundboardTrack(id: "w1", title: "Web", songPage: URL(string: "https://suno.com/song/w1"),
+                                   status: "complete", created: Date())
+        SunoSongStore(folder: folder).save([song])
+        let board = model()
+        await board.play(try XCTUnwrap(board.tracks.first))
+        XCTAssertEqual(board.webTrack?.id, "w1")
+        XCTAssertNil(board.player.currentID, "nothing is streamed through Ari")
     }
 
     func testFortressModeSendsNothing() async {

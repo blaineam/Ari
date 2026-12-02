@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import WebKit
 
 enum SoundboardWindow {
     static let windowID = "ari.soundboard"
@@ -105,6 +106,9 @@ struct SoundboardView: View {
         }
         .sheet(item: $lyricsTrack) { track in
             LyricsSheet(track: track)
+        }
+        .sheet(item: $board.webTrack) { track in
+            SunoPagePlayer(track: track)
         }
     }
 
@@ -651,5 +655,64 @@ enum SoundboardStyle {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
         let whole = Int(seconds.rounded(.down))
         return "\(whole / 60):" + String(format: "%02d", whole % 60)
+    }
+}
+
+
+// MARK: - Listening on Suno's page
+
+/// Suno lets other apps play a song only at its own page, so the page opens here,
+/// inside Ari, with Suno's player. Only suno.com is loaded.
+private struct SunoPagePlayer: View {
+    let track: SoundboardTrack
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let page = track.songPage {
+                    SunoPageView(url: page)
+                } else {
+                    ContentUnavailableView("Save this song to Ari to listen to it here.", systemImage: "music.note")
+                }
+            }
+            .navigationTitle(track.title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 640)
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct SunoPageView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> WKWebView { SunoPageView.make(url) }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+#else
+private struct SunoPageView: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> WKWebView { SunoPageView.make(url) }
+    func updateNSView(_ view: WKWebView, context: Context) {}
+}
+#endif
+
+private extension SunoPageView {
+    static func make(_ url: URL) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        #endif
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.load(URLRequest(url: url))
+        return view
     }
 }

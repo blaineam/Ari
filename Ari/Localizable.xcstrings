@@ -106498,6 +106498,112 @@
           }
         }
       }
+    },
+    "Save this song to Ari to listen to it here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichere diesen Song in Ari, um ihn hier zu hören."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda esta canción en Ari para escucharla aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez ce morceau dans Ari pour l'écouter ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva questo brano in Ari per ascoltarlo qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この曲をAriに保存すると、ここで聴けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 노래를 Ari에 저장하면 여기서 들을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salve esta música no Ari para ouvi-la aqui."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将这首歌保存到 Ari 后即可在此收听。"
+          }
+        }
+      }
+    },
+    "Fortress Mode is on, so Ari will not contact Suno.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Fortress-Modus ist aktiv, daher kontaktiert Ari Suno nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Modo Fortaleza está activado, así que Ari no contactará con Suno."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode Forteresse est activé, Ari ne contactera donc pas Suno."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità Fortezza è attiva, quindi Ari non contatterà Suno."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォートレスモードがオンのため、AriはSunoに接続しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "포트리스 모드가 켜져 있어 Ari가 Suno에 연결하지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Modo Fortaleza está ativado, então o Ari não vai contatar o Suno."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启堡垒模式，因此 Ari 不会连接 Suno。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

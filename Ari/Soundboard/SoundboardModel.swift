@@ -199,6 +199,8 @@ final class SoundboardModel: ObservableObject {
     static let lengthKey = "Soundboard_Seconds"
 
     @Published private(set) var isSyncing = false
+    /// The song whose Suno page is open for listening.
+    @Published var webTrack: SoundboardTrack?
     @Published var prompt = ""
     @Published var instrumental = false
     @Published var source: SoundboardSource {
@@ -239,17 +241,7 @@ final class SoundboardModel: ObservableObject {
         self.source = defaults.string(forKey: Self.sourceKey).flatMap(SoundboardSource.init) ?? .suno
         let saved = defaults.double(forKey: Self.lengthKey)
         self.seconds = ElevenLabsMusic.lengthRange.contains(saved) ? saved : 60
-        player.onFailure = { [weak self] text in
-            guard let self else { return }
-            self.message = text
-            let attempts = self.lastAttempts
-            guard !attempts.isEmpty else { return }
-            Task { [weak self] in
-                var lines: [String] = []
-                for attempt in attempts { lines.append(await Self.probe(attempt.url, attempt.headers)) }
-                self?.message = text + " " + lines.joined(separator: " ")
-            }
-        }
+        player.onFailure = { [weak self] text in self?.message = text }
     }
 
     static func fetch(_ url: URL) async throws -> Data {
@@ -444,45 +436,17 @@ final class SoundboardModel: ObservableObject {
             return
         }
         guard track.source == .suno, track.status != "error" else { return }
-        do {
-            let request = try await account.streamRequest(id: track.id)
-            // Suno's player address first; its public audio address if that refuses.
-            var others: [(url: URL, headers: [String: String])] = []
-            if let cdn = SunoAccount.publicAudioURL(id: track.id) { others.append((cdn, [:])) }
-            lastAttempts = [(request.url, request.headers)] + others
-            player.play(id: track.id, url: request.url, headers: request.headers, fallbacks: others)
-        } catch {
-            if let cdn = SunoAccount.publicAudioURL(id: track.id) {
-                lastAttempts = [(cdn, [:])]
-                player.play(id: track.id, url: cdn)
-            } else {
-                message = error.localizedDescription
-            }
+        // Suno does not let other apps stream its songs; it asks that a song is
+        // played at its own page. Saved copies play natively above.
+        guard !account.isBlockedByFortressMode else {
+            message = String(localized: "Fortress Mode is on, so Ari will not contact Suno.")
+            return
         }
-    }
-
-    /// The addresses the last play tried, so a failure can say what each answered.
-    private var lastAttempts: [(url: URL, headers: [String: String])] = []
-
-    /// Asks an address for its first bytes and says in a few words what came back.
-    /// Only the address and the answer's status and type are reported; no sign-in
-    /// is ever written out.
-    nonisolated static func probe(_ url: URL, _ headers: [String: String]) async -> String {
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue("bytes=0-63", forHTTPHeaderField: "Range")
-        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        do {
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
-            guard let http = response as? HTTPURLResponse else { return "\(url.host ?? ""): no answer." }
-            let type = http.value(forHTTPHeaderField: "Content-Type") ?? "unknown type"
-            var line = "\(url.host ?? "") answered \(http.statusCode) (\(type))."
-            if !(200..<300).contains(http.statusCode), type.contains("json") || type.contains("text"),
-               let body = String(data: data.prefix(80), encoding: .utf8) {
-                line += " \(body)"
-            }
-            return line
-        } catch {
-            return "\(url.host ?? ""): \(error.localizedDescription)"
+        if track.songPage != nil {
+            player.stop()
+            webTrack = track
+        } else {
+            message = String(localized: "Save this song to Ari to listen to it here.")
         }
     }
 
