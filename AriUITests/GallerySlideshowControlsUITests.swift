@@ -43,7 +43,21 @@ final class GallerySlideshowControlsUITests: XCTestCase {
             drags += 1
             Thread.sleep(forTimeInterval: 0.3)
         }
-        if !(gallery.exists && gallery.isHittable) { attach(app, "menu-without-gallery") }
+        if !(gallery.exists && gallery.isHittable) {
+            attach(app, "menu-without-gallery")
+            // Under load the menu can open half-drawn; close it and open it again once.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
+            Thread.sleep(forTimeInterval: 1)
+            if menu.waitForExistence(timeout: 8) { menu.tap() }
+            Thread.sleep(forTimeInterval: 2)
+            var again = 0
+            while !(gallery.exists && gallery.isHittable), again < 16 {
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
+                from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -240)))
+                again += 1
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+        }
         XCTAssertTrue(gallery.waitForExistence(timeout: 10))
         gallery.tap()
         return app
