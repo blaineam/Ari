@@ -139,7 +139,6 @@ struct SoundboardView: View {
         }
         .onChange(of: board.webTrack) { _, track in web.load(track) }
         .onAppear {
-            web.nextToWarm = { board.nextWebTrack }
             web.onEnded = { Task { await board.playNext() } }
             web.onNext = { Task { await board.playNext() } }
             web.onPrevious = { Task { await board.playPrevious() } }
@@ -892,18 +891,10 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
     /// A page loading the next song while the current one still plays (muted), so
     /// the app is never silent between songs and iOS does not stop it in the
     /// background. It takes over when its own song starts.
-    private var pending: WKWebView? { didSet { refreshExtras() } }
-    /// The song after this one, loaded ahead and paused, so moving on needs no page
-    /// load: a page that is not on screen (the app in the background) cannot start
-    /// a song, but one that is already loaded can simply be played.
-    private struct WarmPage { let trackID: String; let view: WKWebView; var isReady = false }
-    private var warm: WarmPage? { didSet { refreshExtras() } }
-    /// Pages other than the current one, which the screen keeps on (invisibly) so
-    /// they count as visible and can load.
+    private var pending: WKWebView? { didSet { extraViews = [pending].compactMap { $0 } } }
+    /// The page loading the next song, which the screen keeps on (nearly invisible)
+    /// so it counts as visible: Suno's page does not finish loading otherwise.
     @Published private(set) var extraViews: [WKWebView] = []
-    /// Asks the board for the song that follows the current one in Suno's player.
-    var nextToWarm: (() -> SoundboardTrack?)?
-    private func refreshExtras() { extraViews = [pending, warm?.view].compactMap { $0 } }
     /// Called when Suno's player reports the song has finished.
     var onEnded: (() -> Void)?
     var onNext: (() -> Void)?
@@ -932,7 +923,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         if (media.__ari) { return; }
         media.__ari = true;
         media.loop = false;
-        if (window.__ariWarm) { media.muted = true; }
         media.addEventListener('ended', function () { say('ended'); });
         media.addEventListener('playing', function () { offerSkips(); say('playing'); });
         media.addEventListener('pause', function () { say('paused'); });
@@ -956,14 +946,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
     })();
     """
 
-    private static let holdScript = "document.querySelectorAll('audio').forEach(function (a) { a.pause(); a.muted = true; });"
-    private static let releaseScript = """
-    window.__ariWarm = false;
-    document.querySelectorAll('audio').forEach(function (a) {
-      if (a.src.indexOf('blob:') === 0) { a.muted = false; a.play(); }
-    });
-    """
-
     /// Plays or pauses the song in Suno's player.
     private static let toggleScript = """
     (function () { var a = document.querySelector('audio');
@@ -979,17 +961,13 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         webView = makeWebView()
     }
 
-    private func makeWebView(warm: Bool = false) -> WKWebView {
+    private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif
         let controller = WKUserContentController()
-        if warm {
-            controller.addUserScript(WKUserScript(source: "window.__ariWarm = true;",
-                                                  injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
         controller.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentEnd,
                                               forMainFrameOnly: true))
         controller.add(WeakScriptHandler(self), name: "ariEnded")
@@ -1022,24 +1000,14 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
                 if word == "playing" { self.promotePending() }
                 return
             }
-            if let warm = self.warm, ObjectIdentifier(warm.view) == sender {
-                // A song loaded ahead starts muted the moment its audio is there; stop it.
-                if word == "playing", !warm.isReady {
-                    _ = try? await warm.view.evaluateJavaScript(Self.holdScript)
-                    self.warm?.isReady = true
-                }
-                return
-            }
             guard ObjectIdentifier(self.webView) == sender else { return }
             // The old page is only being kept alive; what it reports no longer counts.
             if self.pending != nil { return }
             switch word {
             case "ended": self.isPlaying = false; self.onEnded?()
             case "playing":
-                let first = !self.isPlaying
                 self.isPlaying = true
                 self.markStarting(false)
-                if first { self.prepareNext() }
             case "paused": self.isPlaying = false
             case "next": self.onNext?()
             case "previous": self.onPrevious?()
@@ -1058,18 +1026,13 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
     private func start(page: ObjectIdentifier) {
         guard !showsFullPage, track != nil else { return }
         let view: WKWebView
-        var songID = track?.id
         if let pending, ObjectIdentifier(pending) == page { view = pending }
         else if ObjectIdentifier(webView) == page { view = webView }
-        else if let warm, ObjectIdentifier(warm.view) == page { view = warm.view; songID = warm.trackID }
         else { return }
-        let id = songID
+        let id = track?.id
         Task { [weak self, weak view] in
             for _ in 0..<10 {
-                guard let self, let view, !self.showsFullPage else { return }
-                // Stop pressing once the page is no longer one this player holds.
-                let held = self.webView === view || self.pending === view || self.warm?.view === view
-                guard held, id != nil else { return }
+                guard let self, let view, self.track?.id == id, !self.showsFullPage else { return }
                 let state = try? await view.evaluateJavaScript(Self.startScript) as? String
                 if state == "ready" { return }
                 try? await Task.sleep(for: .seconds(2))
@@ -1086,37 +1049,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         discard(old)
         isPlaying = true
         markStarting(false)
-        prepareNext()
-    }
-
-    /// The song loaded ahead becomes the current one, with no page load.
-    private func promoteWarm() {
-        guard let ready = warm?.view else { return }
-        let old = webView
-        warm = nil
-        webView = ready
-        discard(old)
-        ready.evaluateJavaScript(Self.releaseScript, completionHandler: nil)
-        prepareNext()
-    }
-
-    /// Loads the song that follows, paused, so skipping or the end of this one is instant.
-    func prepareNext() {
-        guard !showsFullPage, let next = nextToWarm?(), next.id != track?.id else {
-            if let stale = warm { discard(stale.view); warm = nil }
-            return
-        }
-        if warm?.trackID == next.id { return }
-        if let stale = warm { discard(stale.view) }
-        guard let url = Self.embedURL(for: next) else { warm = nil; return }
-        let view = makeWebView(warm: true)
-        warm = WarmPage(trackID: next.id, view: view)
-        view.load(URLRequest(url: url))
-    }
-
-    private static func embedURL(for track: SoundboardTrack) -> URL? {
-        guard track.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-        return URL(string: "https://suno.com/embed/\(track.id)")
     }
 
     func load(_ next: SoundboardTrack?) {
@@ -1136,18 +1068,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
         guard let url = address else { return }
-        if let ready = warm, ready.trackID == next?.id {
-            if ready.isReady {
-                promoteWarm()
-                return
-            }
-            // Still loading: let it finish, and play as soon as it can.
-            warm = nil
-            if let stale = pending { discard(stale) }
-            pending = ready.view
-            ready.view.evaluateJavaScript(Self.releaseScript, completionHandler: nil)
-            return
-        }
         if hadSong {
             // The old song keeps playing, muted, until the new page's song starts.
             webView.evaluateJavaScript(Self.muteScript, completionHandler: nil)
@@ -1162,7 +1082,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
 
     func reload() {
         if let stale = pending { discard(stale); pending = nil }
-        if let stale = warm { discard(stale.view); warm = nil }
         guard let url = address else {
             webView.load(URLRequest(url: URL(string: "about:blank")!))
             return
@@ -1199,7 +1118,6 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         isPlaying = false
         markStarting(false)
         if let stale = pending { discard(stale); pending = nil }
-        if let stale = warm { discard(stale.view); warm = nil }
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 }
@@ -1214,14 +1132,11 @@ private struct SunoWebSurface: UIViewRepresentable {
     func updateUIView(_ host: UIView, context: Context) {
         let wanted = [webView] + extras
         for view in host.subviews where !wanted.contains(where: { $0 === view }) { view.removeFromSuperview() }
-        for (index, view) in wanted.enumerated() where view.superview !== host {
+        for view in wanted where view.superview !== host {
             view.frame = host.bounds
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(view)
-            _ = index
         }
-        // Other pages sit behind the current one, nearly invisible but on screen, so
-        // they load like a visible page does.
         for view in extras { view.alpha = 0.01; view.isUserInteractionEnabled = false; host.sendSubviewToBack(view) }
         webView.alpha = 1
         webView.isUserInteractionEnabled = true
