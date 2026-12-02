@@ -33,7 +33,7 @@ final class LocalModelViewsRenderTests: XCTestCase {
         let dir = MLXModelDownloader.modelsDirectory.appendingPathComponent(name, isDirectory: true)
         scratch.append(dir)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+        try Data(#"{"model_type": "test"}"#.utf8).write(to: dir.appendingPathComponent("config.json"))
         if complete {
             try Data(count: 2048).write(to: dir.appendingPathComponent("model.safetensors"))
             try Data("completed".utf8).write(to: dir.appendingPathComponent(MLXModelDownloader.completeMarkerFilename))

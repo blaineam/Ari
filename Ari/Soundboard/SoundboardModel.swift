@@ -567,6 +567,9 @@ final class SoundboardModel: ObservableObject {
         return file(for: track) != nil || (track.source == .suno && track.songPage != nil)
     }
 
+    /// True while a song is loaded in either player.
+    var isMusicActive: Bool { webTrack != nil || player.currentID != nil }
+
     /// The song that is playing, whether in Ari's player or Suno's.
     var nowPlayingID: String? { webTrack?.id ?? player.currentID }
 

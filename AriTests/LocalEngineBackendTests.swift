@@ -34,7 +34,7 @@ final class LocalEngineBackendTests: XCTestCase {
         let dir = fm.temporaryDirectory.appendingPathComponent("leb-\(UUID().uuidString)").appendingPathComponent(name)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         scratch.append(dir.deletingLastPathComponent())
-        try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+        try Data(#"{"model_type": "test"}"#.utf8).write(to: dir.appendingPathComponent("config.json"))
         let weights = dir.appendingPathComponent("model.safetensors")
         XCTAssertTrue(fm.createFile(atPath: weights.path, contents: nil))
         let handle = try FileHandle(forWritingTo: weights)

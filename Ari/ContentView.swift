@@ -386,8 +386,11 @@ struct ContentView: View {
                     print("🔒 [BACKGROUND] Current conversation is NOT private, not saving")
                 }
 
-                // Unload local model when entering background to free memory
-                if !useSelectedModel && bot != nil {
+                // Unload local model when entering background to free memory. Not while
+                // Soundboard music is playing: unloading rebuilds this screen, which
+                // closes Soundboard and stops the music the person just backgrounded
+                // the app to keep listening to.
+                if !useSelectedModel && bot != nil && !SoundboardModel.shared.isMusicActive {
                     // Preserve history before cleanup
                     let history = bot?.history ?? []
 

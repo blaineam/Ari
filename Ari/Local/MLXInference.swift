@@ -649,6 +649,38 @@ public class MLXModelDownloader: ObservableObject {
         return docs.appendingPathComponent("huggingface").appendingPathComponent("models")
     }
 
+    /// File sizes by name from the Hub's repo listing. Empty when it cannot be read.
+    static func remoteFileSizes(repoID: String, token: String?) async -> [String: Int64] {
+        guard var components = URLComponents(string: "https://huggingface.co/api/models/\(repoID)") else { return [:] }
+        components.queryItems = [URLQueryItem(name: "blobs", value: "true")]
+        guard let url = components.url else { return [:] }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let siblings = object["siblings"] as? [[String: Any]] else { return [:] }
+        var sizes: [String: Int64] = [:]
+        for file in siblings {
+            guard let name = file["rfilename"] as? String else { continue }
+            if let size = (file["size"] as? NSNumber)?.int64Value {
+                sizes[name] = size
+            } else if let lfs = file["lfs"] as? [String: Any], let size = (lfs["size"] as? NSNumber)?.int64Value {
+                sizes[name] = size
+            }
+        }
+        return sizes
+    }
+
+    /// A model's config.json always names its `model_type`. One that does not is
+    /// some other file under that name (an earlier download put files under the
+    /// wrong names), so the directory cannot load whatever its marker says.
+    static func hasReadableConfig(_ dir: URL) -> Bool {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("config.json")),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["model_type"] != nil
+    }
+
     /// Name of the success marker file the downloader writes when ALL files
     /// for a repo have landed. Absence of this file = partial download, even
     /// if other heuristics (config.json + some safetensors) would suggest
@@ -663,7 +695,8 @@ public class MLXModelDownloader: ObservableObject {
     /// PREFERS the explicit `.ari-download-complete` marker file when present —
     /// our downloader writes it only after every file has successfully landed.
     static func isCompleteModelDirectory(_ dir: URL) -> Bool {
-        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path),
+              hasReadableConfig(dir) else {
             return false
         }
         // Fast path: explicit marker from a successful run.
@@ -704,6 +737,9 @@ public class MLXModelDownloader: ObservableObject {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
             return false
         }
+        // A config that is not one means mis-named files: show it as partial so it can
+        // be resumed (the wrong files are fetched again) or deleted.
+        if !hasReadableConfig(dir) { return true }
         // Explicit success marker takes precedence — already complete.
         if FileManager.default.fileExists(atPath: dir.appendingPathComponent(completeMarkerFilename).path) {
             return false
@@ -1006,30 +1042,26 @@ public class MLXModelDownloader: ObservableObject {
                 // so our custom downloader puts files where MLXLLM expects them.
                 let repoDest = hub.localRepoLocation(repo)
 
-                // Get file list + sizes from HubApi. getFilenames and
-                // getFileMetadata both iterate the same internal listing, so
-                // metadata[i] corresponds to filenames[i] — pair them by index.
+                // File list from HubApi; sizes from the repo's own listing, keyed by file
+                // NAME. (Pairing `getFileMetadata` results to names by position is not
+                // safe: that call returns in its own order, which put one file's
+                // contents under another's name and left a model that "downloaded"
+                // but could not load.)
                 let filenames = try await hub.getFilenames(from: repo, matching: matching)
-                let metadata = try await hub.getFileMetadata(from: repo, matching: matching)
+                let sizes = await Self.remoteFileSizes(repoID: repoID, token: Self.huggingFaceToken)
                 let endpoint = URL(string: "https://huggingface.co")!
-                let plannedFiles: [HFRepoDownloader.File] = zip(filenames, metadata).compactMap { pair in
-                    let (filename, meta) = pair
+                let plannedFiles: [HFRepoDownloader.File] = filenames.compactMap { filename in
                     guard !filename.isEmpty else { return nil }
-                    // FileMetadata.location may be an LFS CDN URL; if absent
-                    // fall back to the canonical resolve endpoint.
-                    let remote: URL = {
-                        if !meta.location.isEmpty, let u = URL(string: meta.location) { return u }
-                        return endpoint
-                            .appendingPathComponent(repoID)
-                            .appendingPathComponent("resolve")
-                            .appendingPathComponent("main")
-                            .appendingPathComponent(filename)
-                    }()
+                    let remote = endpoint
+                        .appendingPathComponent(repoID)
+                        .appendingPathComponent("resolve")
+                        .appendingPathComponent("main")
+                        .appendingPathComponent(filename)
                     let destination = repoDest.appendingPathComponent(filename)
                     return HFRepoDownloader.File(
                         remoteURL: remote,
                         destination: destination,
-                        expectedSize: Int64(max(meta.size ?? 0, 0))
+                        expectedSize: max(sizes[filename] ?? 0, 0)
                     )
                 }
 

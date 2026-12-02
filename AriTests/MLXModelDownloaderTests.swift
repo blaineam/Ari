@@ -43,16 +43,30 @@ final class MLXModelDownloaderTests: XCTestCase {
     }
 
     private func completeModel(in dir: URL, weights: String = "model.safetensors") throws {
-        try write("{}", "config.json", in: dir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: dir)
         try write("weights", weights, in: dir)
     }
 
     // MARK: Complete vs partial
 
+    /// A download once put each file's contents under another file's name. Its
+    /// marker said "complete", but config.json was really the weight index.
+    func testADirectoryWithMisNamedFilesIsNotCompleteAndShowsAsPartial() throws {
+        let dir = try makeDir("mixed")
+        try write(#"{"metadata": {"total_size": 5}, "weight_map": {"a": "model.safetensors"}}"#, "config.json", in: dir)
+        try write("weights", "model.safetensors", in: dir)
+        try write("completed:1:repo", MLXModelDownloader.completeMarkerFilename, in: dir)
+        XCTAssertFalse(MLXModelDownloader.isCompleteModelDirectory(dir), "no model_type: not a config")
+        XCTAssertTrue(MLXModelDownloader.isPartialModelDirectory(dir), "so it can be resumed or deleted")
+        try write(#"{"model_type": "gemma4"}"#, "config.json", in: dir)
+        XCTAssertTrue(MLXModelDownloader.isCompleteModelDirectory(dir))
+        XCTAssertFalse(MLXModelDownloader.isPartialModelDirectory(dir))
+    }
+
     func testADirectoryNeedsConfigAndWeightsToBeComplete() throws {
         let dir = try makeDir()
         XCTAssertFalse(MLXModelDownloader.isCompleteModelDirectory(dir), "empty")
-        try write("{}", "config.json", in: dir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: dir)
         XCTAssertFalse(MLXModelDownloader.isCompleteModelDirectory(dir), "config alone")
         try write("w", "model.safetensors", in: dir)
         XCTAssertTrue(MLXModelDownloader.isCompleteModelDirectory(dir))
@@ -74,7 +88,7 @@ final class MLXModelDownloaderTests: XCTestCase {
 
     func testTheCompletionMarkerWinsOverEveryHeuristic() throws {
         let dir = try makeDir()
-        try write("{}", "config.json", in: dir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: dir)
         try write("completed:1:repo", MLXModelDownloader.completeMarkerFilename, in: dir)
         XCTAssertTrue(MLXModelDownloader.isCompleteModelDirectory(dir), "no weights listed, but the downloader vouched for it")
         XCTAssertFalse(MLXModelDownloader.isPartialModelDirectory(dir))
@@ -82,7 +96,7 @@ final class MLXModelDownloaderTests: XCTestCase {
 
     func testAShardedModelIsCompleteOnlyWithEveryShard() throws {
         let dir = try makeDir()
-        try write("{}", "config.json", in: dir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: dir)
         try write(#"{"weight_map": {"a": "m-1.safetensors", "b": "m-2.safetensors", "c": "m-2.safetensors"}}"#,
                   "model.safetensors.index.json", in: dir)
         try write("x", "m-1.safetensors", in: dir)
@@ -97,7 +111,7 @@ final class MLXModelDownloaderTests: XCTestCase {
         let bare = try makeDir()
         XCTAssertFalse(MLXModelDownloader.isPartialModelDirectory(bare))
         let configOnly = try makeDir()
-        try write("{}", "config.json", in: configOnly)
+        try write(#"{"model_type": "test"}"#, "config.json", in: configOnly)
         XCTAssertTrue(MLXModelDownloader.isPartialModelDirectory(configOnly))
         XCTAssertFalse(MLXModelDownloader.isCompleteModelDirectory(configOnly))
         XCTAssertFalse(MLXModelDownloader.isPartialModelDirectory(configOnly.appendingPathComponent("nope")))
@@ -137,7 +151,7 @@ final class MLXModelDownloaderTests: XCTestCase {
     func testAnIncompleteModelDoesNotResolve() throws {
         let name = uniqueName()
         let target = try makeDir(name)
-        try write("{}", "config.json", in: target)
+        try write(#"{"model_type": "test"}"#, "config.json", in: target)
         _ = try linkInModels(name, to: target)
         XCTAssertNil(MLXModelDownloader.resolveModelDirectory(name))
         XCTAssertFalse(downloader.isModelDownloaded(name))
@@ -176,7 +190,7 @@ final class MLXModelDownloaderTests: XCTestCase {
         let completeDir = try makeDir(complete)
         try completeModel(in: completeDir)
         let partialDir = try makeDir(partial)
-        try write("{}", "config.json", in: partialDir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: partialDir)
         _ = try linkInModels(complete, to: completeDir)
         _ = try linkInModels(partial, to: partialDir)
         _ = try linkInModels(aliasName, to: completeDir)   // a second name for the same directory
@@ -212,7 +226,7 @@ final class MLXModelDownloaderTests: XCTestCase {
         let dir = org.appendingPathComponent(name)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: org) }
-        try write("{}", "config.json", in: dir)
+        try write(#"{"model_type": "test"}"#, "config.json", in: dir)
         try downloader.deleteModel(name)
         XCTAssertFalse(fm.fileExists(atPath: dir.path))
         XCTAssertFalse(fm.fileExists(atPath: org.path))
