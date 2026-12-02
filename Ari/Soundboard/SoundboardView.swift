@@ -72,10 +72,14 @@ struct SoundboardView: View {
             if suno.isSignedIn, !suno.isBlockedByFortressMode {
                 board.resumeUnfinished()
                 Task { await board.refreshCredits() }
+                Task { await board.syncLibrary() }
             }
         }
         .onChange(of: suno.isSignedIn) { _, signedIn in
-            if signedIn { Task { await board.refreshCredits() } }
+            if signedIn {
+                Task { await board.refreshCredits() }
+                Task { await board.syncLibrary() }
+            }
         }
         .onDisappear { player.stop() }
         .confirmationDialog(confirmTitle, isPresented: $askingToMake, titleVisibility: .visible) {
@@ -125,6 +129,7 @@ struct SoundboardView: View {
             Spacer(minLength: 0)
             if suno.isSignedIn, !suno.isBlockedByFortressMode {
                 Menu {
+                    Button("Sync from Suno") { Task { await board.syncLibrary(quiet: false) } }
                     Button("Disconnect Suno", role: .destructive) {
                         Task { await suno.signOut() }
                     }

@@ -556,6 +556,11 @@ final class SoundboardModelTests: XCTestCase {
         case "audio-wait":
             let clip = { (id: String) in #"{"id":"\#(id)","title":"Song \#(id)","status":"complete","metadata":{"duration":60,"lyrics":"words"}}"# }
             return text(#"{"clips":[\#(clip("a1")),\#(clip("a2"))]}"#)
+        case "library-list":
+            if arguments["cursor"] as? String == "p2" {
+                return text(#"{"items":[{"id":"old2","title":"Older","status":"complete","created_at":"2024-01-01T00:00:00Z"}]}"#)
+            }
+            return text(#"{"items":[{"id":"old1","title":"Old one","status":"complete","created_at":"2025-01-01T00:00:00Z","metadata":{"duration":90}},{"id":"a1","title":"Duplicate","status":"complete"},{"id":"mid","title":"Still going","status":"pending"}],"next_cursor":"p2"}"#)
         case "audio-download":
             return arguments["confirm"] as? Bool == true
                 ? text(#"{"url":"https://cdn.example.test/a1.mp3"}"#)
@@ -665,10 +670,29 @@ final class SoundboardModelTests: XCTestCase {
         await board.play(done)
         board.player.stop()
         board.remove(failed)
-        XCTAssertEqual(board.tracks.count, 3)
+        // Opening the screen also brings in the (stubbed) Suno library.
+        XCTAssertFalse(board.tracks.contains { $0.id == "bad" })
+        XCTAssertGreaterThanOrEqual(board.tracks.count, 3)
         window.isHidden = true
     }
     #endif
+
+    func testSyncingBringsInTheSunoLibraryWithoutDuplicatesOrUnfinishedSongs() async throws {
+        SunoSongStore(folder: folder).save([SoundboardTrack(id: "a1", title: "Mine", status: "complete", created: Date())])
+        let board = model()
+        await board.syncLibrary()
+        XCTAssertEqual(board.tracks.map(\.id), ["a1", "old1", "old2"], "newest first, paged, nothing doubled")
+        XCTAssertEqual(board.tracks[0].title, "Mine", "what is here is kept as it is")
+        XCTAssertEqual(board.tracks[1].duration, 90)
+        XCTAssertEqual(SunoSongStore(folder: folder).load().count, 3)
+        XCTAssertEqual(calls.filter { $0.tool == "library-list" }.count, 2)
+    }
+
+    func testPublicAudioAddressRefusesOddIDs() {
+        XCTAssertEqual(SunoAccount.publicAudioURL(id: "ab-12")?.absoluteString, "https://cdn1.suno.ai/ab-12.mp3")
+        XCTAssertNil(SunoAccount.publicAudioURL(id: "../x"))
+        XCTAssertNil(SunoAccount.publicAudioURL(id: ""))
+    }
 
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
@@ -765,6 +789,22 @@ final class SunoSongStoreAndPlayerTests: XCTestCase {
         kept.fileName = name
         store.remove(kept)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(name).path))
+    }
+
+    func testPlayerTriesTheNextAddressWhenOneFails() async throws {
+        let file = folder.appendingPathComponent("s.wav")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try silence.write(to: file)
+        let player = SoundboardPlayer()
+        var failures: [String] = []
+        player.onFailure = { failures.append($0) }
+        player.play(id: "a", url: folder.appendingPathComponent("missing.mp3"),
+                    fallbacks: [(file, [:])])
+        for _ in 0..<80 where !player.isPlaying { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(player.isPlaying, "the second address played")
+        XCTAssertEqual(player.currentID, "a")
+        XCTAssertTrue(failures.isEmpty)
+        player.stop()
     }
 
     func testPlayingPausesSeeksAndReportsAFileThatCannotBePlayed() async throws {

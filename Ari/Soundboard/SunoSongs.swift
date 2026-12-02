@@ -285,3 +285,24 @@ extension SunoAccount {
     }
 }
 
+
+extension SunoAccount {
+
+    /// One page of the person's Suno library, newest first.
+    func libraryPage(cursor: String?) async throws -> (songs: [SoundboardTrack], next: String?) {
+        let client = try await connectedClient()
+        var arguments: [String: Any] = ["limit": 50]
+        if let cursor { arguments["cursor"] = cursor }
+        let result = try await client.callTool(name: "library-list", arguments: arguments)
+        try SunoReply.check(result)
+        let songs = SunoReply.songs(in: result).filter { $0.status == "complete" }
+        let next = SunoReply.objects(result).lazy.compactMap { $0["next_cursor"] as? String }.first
+        return (songs, next?.isEmpty == false ? next : nil)
+    }
+
+    /// The public address Suno's own song pages play from.
+    static func publicAudioURL(id: String) -> URL? {
+        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        return URL(string: "https://cdn1.suno.ai/\(id).mp3")
+    }
+}

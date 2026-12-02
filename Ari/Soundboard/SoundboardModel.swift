@@ -77,7 +77,16 @@ final class SoundboardPlayer: ObservableObject {
     private var timeObserver: Any?
     private var cancellables: Set<AnyCancellable> = []
 
-    func play(id: String, url: URL, headers: [String: String] = [:]) {
+    /// Other addresses to try, in order, when the one being played fails.
+    private var fallbacks: [(url: URL, headers: [String: String])] = []
+
+    func play(id: String, url: URL, headers: [String: String] = [:],
+              fallbacks: [(url: URL, headers: [String: String])] = []) {
+        begin(id: id, url: url, headers: headers)
+        self.fallbacks = fallbacks
+    }
+
+    private func begin(id: String, url: URL, headers: [String: String]) {
         stop()
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -161,6 +170,7 @@ final class SoundboardPlayer: ObservableObject {
         player = nil
         cancellables.removeAll()
         currentID = nil
+        fallbacks = []
         isPlaying = false
         isLoading = false
         position = 0
@@ -168,6 +178,13 @@ final class SoundboardPlayer: ObservableObject {
     }
 
     private func fail() {
+        if let id = currentID, !fallbacks.isEmpty {
+            let next = fallbacks.removeFirst()
+            let rest = fallbacks
+            begin(id: id, url: next.url, headers: next.headers)
+            fallbacks = rest
+            return
+        }
         stop()
         onFailure?(String(localized: "This song could not be played."))
     }
@@ -181,6 +198,7 @@ final class SoundboardModel: ObservableObject {
     static let sourceKey = "Soundboard_Source"
     static let lengthKey = "Soundboard_Seconds"
 
+    @Published private(set) var isSyncing = false
     @Published var prompt = ""
     @Published var instrumental = false
     @Published var source: SoundboardSource {
@@ -418,9 +436,46 @@ final class SoundboardModel: ObservableObject {
         guard track.source == .suno, track.status != "error" else { return }
         do {
             let request = try await account.streamRequest(id: track.id)
-            player.play(id: track.id, url: request.url, headers: request.headers)
+            // Suno's player address first; its public audio address if that refuses.
+            var others: [(url: URL, headers: [String: String])] = []
+            if let cdn = SunoAccount.publicAudioURL(id: track.id) { others.append((cdn, [:])) }
+            player.play(id: track.id, url: request.url, headers: request.headers, fallbacks: others)
         } catch {
-            message = error.localizedDescription
+            if let cdn = SunoAccount.publicAudioURL(id: track.id) {
+                player.play(id: track.id, url: cdn)
+            } else {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: Syncing
+
+    /// Brings the person's Suno library into Soundboard, so songs made before
+    /// Ari, or on another device, are here too. Songs already here are kept as
+    /// they are (saved copies and lyrics included).
+    func syncLibrary(quiet: Bool = true) async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        do {
+            var cursor: String?
+            var added = false
+            for _ in 0..<6 {
+                let page = try await account.libraryPage(cursor: cursor)
+                for track in page.songs where !tracks.contains(where: { $0.id == track.id }) {
+                    tracks.append(track)
+                    added = true
+                }
+                guard let next = page.next else { break }
+                cursor = next
+            }
+            if added {
+                tracks.sort { $0.created > $1.created }
+                persist()
+            }
+        } catch {
+            if !quiet { message = String(localized: "Could not load your Suno library.") }
         }
     }
 
