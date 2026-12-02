@@ -698,9 +698,11 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     /// Called when Suno's player reports the song has finished.
     var onEnded: (() -> Void)?
 
-    /// Starts the song when the player appears, makes sure it does not repeat, and
-    /// tells Ari when it ends so the next song can follow. It only reads the
-    /// player's own audio element; nothing leaves the page.
+    /// Suno's embed page shows a play button and sets the real audio only when it
+    /// is pressed (calling play() on the page's placeholder audio breaks it), so
+    /// this presses that one button, then makes sure the song does not repeat and
+    /// tells Ari when it ends so the next song can follow. It only touches the
+    /// player's own button and audio element; nothing leaves the page.
     private static let hook = """
     (function () {
       if (window.__ariHooked) { return; }
@@ -712,16 +714,19 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         media.addEventListener('ended', function () {
           window.webkit.messageHandlers.ariEnded.postMessage('ended');
         });
-        try { var p = media.play(); if (p && p.catch) { p.catch(function () {}); } } catch (e) {}
       }
-      function scan() { document.querySelectorAll('audio,video').forEach(hook); }
+      function scan() { document.querySelectorAll('audio').forEach(hook); }
       scan();
       new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
-      setTimeout(function () {
-        if (document.querySelector('audio,video')) { return; }
-        var button = document.querySelector('button[aria-label*="lay" i]');
-        if (button) { button.click(); }
-      }, 1200);
+      var tries = 0;
+      var timer = setInterval(function () {
+        var media = document.querySelector('audio');
+        var button = document.querySelector('button');
+        tries += 1;
+        if (media && media.src.indexOf('blob:') === 0) { clearInterval(timer); return; }
+        if (media && button) { button.click(); }
+        if (tries >= 6) { clearInterval(timer); }
+      }, 1500);
     })();
     """
 
