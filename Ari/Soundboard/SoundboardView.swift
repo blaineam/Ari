@@ -7,6 +7,9 @@
 //  uses, then play and keep what comes back.
 //
 
+import AVFoundation
+import Combine
+import MediaPlayer
 import SwiftUI
 import WebKit
 
@@ -19,6 +22,7 @@ struct SoundboardView: View {
     @ObservedObject private var eleven = ElevenLabsVoiceStore.shared
     @StateObject private var board: SoundboardModel
     @StateObject private var web = SunoWebPlayer()
+    @StateObject private var controls = SoundboardMediaControls()
     @ObservedObject private var player: SoundboardPlayer
     @Environment(\.dismiss) private var dismiss
 
@@ -95,7 +99,7 @@ struct SoundboardView: View {
                 Task { await board.syncLibrary() }
             }
         }
-        .onDisappear { player.stop(); web.stop() }
+        .onDisappear { player.stop(); web.stop(); controls.detach() }
         .confirmationDialog(confirmTitle, isPresented: $askingToMake, titleVisibility: .visible) {
             Button(board.source == .suno ? "Make 2 Songs" : "Make Music") {
                 Task { await board.makeMusic() }
@@ -134,7 +138,10 @@ struct SoundboardView: View {
             Button("Cancel", role: .cancel) { naming = nil }
         }
         .onChange(of: board.webTrack) { _, track in web.load(track) }
-        .onAppear { web.onEnded = { Task { await board.playNext() } } }
+        .onAppear {
+            web.onEnded = { Task { await board.playNext() } }
+            controls.attach(board: board, web: web)
+        }
     }
 
     // MARK: Header
@@ -896,6 +903,14 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         track = next
         showsFullPage = false
         isPlaying = false
+        #if os(iOS)
+        if next != nil {
+            // Playback category, so the music continues with the screen locked or
+            // Ari in the background, and shows in the system's media controls.
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        #endif
         reload()
     }
 
@@ -1033,6 +1048,146 @@ private enum PlaylistNaming {
         switch self {
         case .new: return "Create"
         case .rename: return "Rename"
+        }
+    }
+}
+
+
+// MARK: - Lock screen and media keys
+
+/// Shows the song in the system's media controls (lock screen, Control Center,
+/// headphones, Mac media keys) and answers them. Only a title, the source and the
+/// cover, which the screen already shows, are handed to the system.
+@MainActor
+final class SoundboardMediaControls: ObservableObject {
+    private weak var board: SoundboardModel?
+    private weak var web: SunoWebPlayer?
+    private var bag: Set<AnyCancellable> = []
+    private var artwork: (id: String, art: MPMediaItemArtwork)?
+    private var artworkLoading: String?
+
+    func attach(board: SoundboardModel, web: SunoWebPlayer) {
+        guard self.board == nil else { return }
+        self.board = board
+        self.web = web
+        registerCommands()
+        let player = board.player
+        // `@Published` announces before it changes; hopping to the next turn of the
+        // run loop reads the new values.
+        Publishers.MergeMany([
+            player.$currentID.map { _ in }.eraseToAnyPublisher(),
+            player.$isPlaying.map { _ in }.eraseToAnyPublisher(),
+            player.$duration.map { _ in }.eraseToAnyPublisher(),
+            web.$track.map { _ in }.eraseToAnyPublisher(),
+            web.$isPlaying.map { _ in }.eraseToAnyPublisher(),
+        ])
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.refresh() }
+        .store(in: &bag)
+    }
+
+    func detach() {
+        bag.removeAll()
+        board = nil
+        web = nil
+        let center = MPRemoteCommandCenter.shared()
+        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
+                        center.nextTrackCommand, center.previousTrackCommand,
+                        center.changePlaybackPositionCommand] {
+            command.removeTarget(nil)
+            command.isEnabled = false
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
+    private func registerCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = true
+        center.previousTrackCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in self?.setPlaying(true); return .success }
+        center.pauseCommand.addTarget { [weak self] _ in self?.setPlaying(false); return .success }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.setPlaying(nil); return .success }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in await self?.board?.playNext() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in await self?.board?.playPrevious() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor in
+                guard let self, self.web?.track == nil else { return }
+                self.board?.player.seek(to: event.positionTime)
+            }
+            return .success
+        }
+    }
+
+    /// nil toggles. Commands arrive on any thread.
+    nonisolated private func setPlaying(_ wanted: Bool?) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let web = self.web, web.track != nil {
+                if wanted == nil || wanted != web.isPlaying { web.togglePlayback() }
+            } else if let player = self.board?.player, player.currentID != nil {
+                if wanted == nil || wanted != player.isPlaying { player.toggle() }
+            }
+        }
+    }
+
+    private func refresh() {
+        guard let board, let web else { return }
+        let center = MPNowPlayingInfoCenter.default()
+        var info: [String: Any] = [:]
+        let track: SoundboardTrack
+        if let current = web.track {
+            track = current
+            info[MPNowPlayingInfoPropertyPlaybackRate] = web.isPlaying ? 1.0 : 0.0
+            if let length = current.duration { info[MPMediaItemPropertyPlaybackDuration] = length }
+            center.playbackState = web.isPlaying ? .playing : .paused
+        } else if let current = board.currentTrack {
+            track = current
+            let player = board.player
+            info[MPNowPlayingInfoPropertyPlaybackRate] = player.isPlaying ? 1.0 : 0.0
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.position
+            if player.duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = player.duration }
+            center.playbackState = player.isPlaying ? .playing : .paused
+        } else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            return
+        }
+        info[MPMediaItemPropertyTitle] = track.title
+        info[MPMediaItemPropertyArtist] = "Soundboard · " + track.source.name
+        if let artwork, artwork.id == track.id { info[MPMediaItemPropertyArtwork] = artwork.art }
+        center.nowPlayingInfo = info
+        loadArtwork(for: track)
+    }
+
+    private func loadArtwork(for track: SoundboardTrack) {
+        guard artwork?.id != track.id, artworkLoading != track.id, let url = track.coverURL else { return }
+        artworkLoading = track.id
+        Task { [weak self] in
+            let data = try? await URLSession(configuration: .ephemeral).data(from: url).0
+            await MainActor.run {
+                guard let self else { return }
+                self.artworkLoading = nil
+                #if canImport(UIKit)
+                let image = data.flatMap { UIImage(data: $0) }
+                #else
+                let image = data.flatMap { NSImage(data: $0) }
+                #endif
+                guard let image else { return }
+                self.artwork = (track.id, MPMediaItemArtwork(boundsSize: image.size) { _ in image })
+                self.refresh()
+            }
         }
     }
 }

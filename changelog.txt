@@ -3,6 +3,9 @@ Ari Changelog
 
 7.4.0
 --------------------
+* Soundboard music keeps playing with the screen locked or Ari in the
+  background, and shows in the lock screen, Control Center and headphone
+  controls (play, pause, next, previous and, for saved songs, the position).
 * Soundboard playlists: group songs into named playlists from a song's menu,
   play a whole playlist, and the play-through follows the playlist's order.
 * Soundboard: Edit and Make New puts what made a song back in the composer to
