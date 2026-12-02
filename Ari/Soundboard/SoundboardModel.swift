@@ -432,6 +432,7 @@ final class SoundboardModel: ObservableObject {
             return
         }
         if let file = file(for: track) {
+            webTrack = nil
             player.play(id: track.id, url: file)
             return
         }

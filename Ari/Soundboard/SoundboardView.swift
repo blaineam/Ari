@@ -18,6 +18,7 @@ struct SoundboardView: View {
     @ObservedObject private var suno: SunoAccount
     @ObservedObject private var eleven = ElevenLabsVoiceStore.shared
     @StateObject private var board: SoundboardModel
+    @StateObject private var web = SunoWebPlayer()
     @ObservedObject private var player: SoundboardPlayer
     @Environment(\.dismiss) private var dismiss
 
@@ -51,7 +52,12 @@ struct SoundboardView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if board.currentTrack != nil { nowPlaying }
+            VStack(spacing: 0) {
+                if web.track != nil {
+                    SunoWebDock(web: web) { board.webTrack = nil }
+                }
+                if board.currentTrack != nil { nowPlaying }
+            }
         }
         #if os(macOS)
         .frame(minWidth: 560, minHeight: 680)
@@ -82,7 +88,7 @@ struct SoundboardView: View {
                 Task { await board.syncLibrary() }
             }
         }
-        .onDisappear { player.stop() }
+        .onDisappear { player.stop(); web.stop() }
         .confirmationDialog(confirmTitle, isPresented: $askingToMake, titleVisibility: .visible) {
             Button(board.source == .suno ? "Make 2 Songs" : "Make Music") {
                 Task { await board.makeMusic() }
@@ -107,9 +113,7 @@ struct SoundboardView: View {
         .sheet(item: $lyricsTrack) { track in
             LyricsSheet(track: track)
         }
-        .sheet(item: $board.webTrack) { track in
-            SunoPagePlayer(track: track)
-        }
+        .onChange(of: board.webTrack) { _, track in web.load(track) }
     }
 
     // MARK: Header
@@ -661,71 +665,124 @@ enum SoundboardStyle {
 
 // MARK: - Listening on Suno's page
 
-/// Suno lets other apps play a song only at its own page, so the page opens here,
-/// inside Ari, with Suno's player. Only suno.com is loaded.
-private struct SunoPagePlayer: View {
-    let track: SoundboardTrack
-    @Environment(\.dismiss) private var dismiss
-    /// Suno's embeddable player first: the full song page asks phones to get the
-    /// Suno app. The full page stays one tap away.
-    @State private var fullPage = false
+/// Suno lets other apps play a song only through its own pages, so its embeddable
+/// player is loaded here and kept alive: minimizing the dock keeps the music going.
+/// Only suno.com is loaded.
+@MainActor
+final class SunoWebPlayer: ObservableObject {
+    @Published private(set) var track: SoundboardTrack?
+    @Published var isMinimized = false
+    @Published var showsFullPage = false
+    let webView: WKWebView
 
-    private var embedURL: URL? {
-        guard track.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-        return URL(string: "https://suno.com/embed/\(track.id)")
-    }
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let page = fullPage ? track.songPage : (embedURL ?? track.songPage) {
-                    SunoPageView(url: page).id(page)
-                } else {
-                    ContentUnavailableView("Save this song to Ari to listen to it here.", systemImage: "music.note")
-                }
-            }
-            .navigationTitle(track.title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                if track.songPage != nil {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(fullPage ? "Player" : "Song Page") { fullPage.toggle() }
-                    }
-                }
-            }
-        }
-        #if os(macOS)
-        .frame(minWidth: 520, minHeight: 640)
-        #endif
-    }
-}
-
-#if os(iOS)
-private struct SunoPageView: UIViewRepresentable {
-    let url: URL
-    func makeUIView(context: Context) -> WKWebView { SunoPageView.make(url) }
-    func updateUIView(_ view: WKWebView, context: Context) {}
-}
-#else
-private struct SunoPageView: NSViewRepresentable {
-    let url: URL
-    func makeNSView(context: Context) -> WKWebView { SunoPageView.make(url) }
-    func updateNSView(_ view: WKWebView, context: Context) {}
-}
-#endif
-
-private extension SunoPageView {
-    static func make(_ url: URL) -> WKWebView {
+    init() {
         let configuration = WKWebViewConfiguration()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         #endif
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        view.load(URLRequest(url: url))
-        return view
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        #if os(iOS)
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        #endif
+    }
+
+    func load(_ next: SoundboardTrack?) {
+        guard next?.id != track?.id else { return }
+        track = next
+        isMinimized = false
+        showsFullPage = false
+        reload()
+    }
+
+    func reload() {
+        guard let url = address else {
+            webView.load(URLRequest(url: URL(string: "about:blank")!))
+            return
+        }
+        webView.load(URLRequest(url: url))
+    }
+
+    /// The embeddable player; the full song page asks phones to get the Suno app.
+    var address: URL? {
+        guard let track else { return nil }
+        if showsFullPage { return track.songPage }
+        guard track.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return track.songPage }
+        return URL(string: "https://suno.com/embed/\(track.id)")
+    }
+
+    func stop() {
+        track = nil
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
+    }
+}
+
+/// Shows the one web view the player owns, so it is never rebuilt (and never
+/// stops) when the dock is resized.
+#if os(iOS)
+private struct SunoWebSurface: UIViewRepresentable {
+    let webView: WKWebView
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+#else
+private struct SunoWebSurface: NSViewRepresentable {
+    let webView: WKWebView
+    func makeNSView(context: Context) -> WKWebView { webView }
+    func updateNSView(_ view: WKWebView, context: Context) {}
+}
+#endif
+
+/// A bar with the song's name, minimize and close, over Suno's player. Minimized,
+/// the player shrinks out of sight but keeps playing.
+private struct SunoWebDock: View {
+    @ObservedObject var web: SunoWebPlayer
+    let onClose: () -> Void
+
+    var body: some View {
+        if let track = web.track {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").foregroundStyle(SoundboardStyle.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text("Playing from Suno").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if track.songPage != nil {
+                        Button(web.showsFullPage ? "Player" : "Song Page") {
+                            web.showsFullPage.toggle()
+                            web.isMinimized = false
+                            web.reload()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                    }
+                    Button {
+                        withAnimation(.snappy) { web.isMinimized.toggle() }
+                    } label: {
+                        Image(systemName: web.isMinimized ? "chevron.up" : "chevron.down")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(web.isMinimized ? "Show player" : "Minimize player")
+                    Button(action: onClose) { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Stop and close player")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                // Kept in the screen at a sliver of a point when minimized, so Suno's
+                // player is never torn down.
+                SunoWebSurface(webView: web.webView)
+                    .frame(height: web.isMinimized ? 1 : (web.showsFullPage ? 460 : 190))
+                    .opacity(web.isMinimized ? 0.01 : 1)
+                    .allowsHitTesting(!web.isMinimized)
+                    .clipped()
+            }
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .top) { Divider() }
+        }
     }
 }
