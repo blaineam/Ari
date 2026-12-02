@@ -886,7 +886,12 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var isStarting = false
     private var startingTimeout: Task<Void, Never>?
     @Published var showsFullPage = false
-    let webView: WKWebView
+    /// The page that is shown, and the one whose song is playing.
+    @Published private(set) var webView: WKWebView
+    /// A page loading the next song while the current one still plays (muted), so
+    /// the app is never silent between songs and iOS does not stop it in the
+    /// background. It takes over when its own song starts.
+    private var pending: WKWebView?
     /// Called when Suno's player reports the song has finished.
     var onEnded: (() -> Void)?
     var onNext: (() -> Void)?
@@ -944,7 +949,15 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
       if (a.paused) { a.play(); } else { a.pause(); } })();
     """
 
+    private static let muteScript = "document.querySelectorAll('audio').forEach(function (a) { a.muted = true; });"
+
     override init() {
+        webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        super.init()
+        webView = makeWebView()
+    }
+
+    private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         #if os(iOS)
@@ -953,58 +966,91 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentEnd,
                                               forMainFrameOnly: true))
-        configuration.userContentController = controller
-        webView = WKWebView(frame: .zero, configuration: configuration)
-        super.init()
         controller.add(WeakScriptHandler(self), name: "ariEnded")
+        configuration.userContentController = controller
+        let view = WKWebView(frame: .zero, configuration: configuration)
         #if os(iOS)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
         #endif
+        return view
+    }
+
+    private func discard(_ view: WKWebView) {
+        view.configuration.userContentController.removeAllUserScripts()
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "ariEnded")
+        view.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
     nonisolated func userContentController(_ controller: WKUserContentController,
                                            didReceive message: WKScriptMessage) {
-        guard message.name == "ariEnded", let word = message.body as? String else { return }
+        guard message.name == "ariEnded", let word = message.body as? String,
+              let source = message.webView else { return }
+        let sender = ObjectIdentifier(source)
         Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let pending = self.pending, ObjectIdentifier(pending) == sender {
+                // Only the arrival of the next song matters from a page still loading.
+                if word == "playing" { self.promotePending() }
+                return
+            }
+            guard ObjectIdentifier(self.webView) == sender else { return }
             switch word {
-            case "ended": self?.isPlaying = false; self?.onEnded?()
+            case "ended": self.isPlaying = false; self.onEnded?()
             case "playing":
-                self?.isPlaying = true
-                self?.markStarting(false)
-                self?.startKeepAlive()
-            case "paused":
-                self?.isPlaying = false
-                self?.pauseKeepAliveIfIdle()
-            case "next": self?.onNext?()
-            case "previous": self?.onPrevious?()
+                self.isPlaying = true
+                self.markStarting(false)
+            case "paused": self.isPlaying = false
+            case "next": self.onNext?()
+            case "previous": self.onPrevious?()
             default: break
             }
         }
     }
 
+    /// The next song has started: show its page and let go of the old one.
+    private func promotePending() {
+        guard let next = pending else { return }
+        let old = webView
+        pending = nil
+        webView = next
+        discard(old)
+        isPlaying = true
+        markStarting(false)
+    }
+
     func load(_ next: SoundboardTrack?) {
         guard next?.id != track?.id else { return }
+        guard next != nil else { stop(); return }
+        let hadSong = track != nil
         // A player the person minimized stays minimized for the next song.
-        if track == nil { isMinimized = false }
+        if !hadSong { isMinimized = false }
         track = next
         showsFullPage = false
         isPlaying = false
-        markStarting(next != nil)
+        markStarting(true)
         #if os(iOS)
-        if next != nil {
-            startKeepAlive()
-            // Playback category, so the music continues with the screen locked or
-            // Ari in the background, and shows in the system's media controls.
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
-            try? AVAudioSession.sharedInstance().setActive(true)
-        }
+        // Playback category, so the music continues with the screen locked or
+        // Ari in the background, and shows in the system's media controls.
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         #endif
-        reload()
+        guard let url = address else { return }
+        if hadSong {
+            // The old song keeps playing, muted, until the new page's song starts.
+            webView.evaluateJavaScript(Self.muteScript, completionHandler: nil)
+            if let stale = pending { discard(stale) }
+            let incoming = makeWebView()
+            pending = incoming
+            incoming.load(URLRequest(url: url))
+        } else {
+            webView.load(URLRequest(url: url))
+        }
     }
 
     func reload() {
+        if let stale = pending { discard(stale); pending = nil }
         guard let url = address else {
             webView.load(URLRequest(url: URL(string: "about:blank")!))
             return
@@ -1026,52 +1072,11 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         guard starting else { return }
         // A song that never starts must not look like it is playing forever.
         startingTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(15))
-            guard !Task.isCancelled else { return }
-            self?.isStarting = false
-            self?.pauseKeepAliveIfIdle()
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self, self.isStarting else { return }
+            self.stop()
         }
     }
-
-    #if os(iOS)
-    /// Silence played underneath while a song is loading or playing. Between two
-    /// songs the page has no audio for a moment, and without something playing iOS
-    /// stops the app in the background, so a skip from the lock screen would end
-    /// the music. It is paused whenever nothing is playing or about to.
-    private var keepAlive: AVAudioPlayer?
-
-    private func startKeepAlive() {
-        if keepAlive == nil {
-            keepAlive = try? AVAudioPlayer(data: Self.silence)
-            keepAlive?.numberOfLoops = -1
-        }
-        keepAlive?.play()
-    }
-
-    private func pauseKeepAliveIfIdle() {
-        Task { [weak self] in
-            // A pause also fires as a song ends, just before the next one starts.
-            try? await Task.sleep(for: .seconds(2))
-            guard let self, !self.isPlaying, !self.isStarting else { return }
-            self.keepAlive?.pause()
-        }
-    }
-
-    private static let silence: Data = {
-        let rate = 8000, samples = 8000
-        var data = Data()
-        func put<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
-        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + samples * 2))
-        data.append(contentsOf: Array("WAVEfmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
-        put(UInt32(rate)); put(UInt32(rate * 2)); put(UInt16(2)); put(UInt16(16))
-        data.append(contentsOf: Array("data".utf8)); put(UInt32(samples * 2))
-        data.append(Data(count: samples * 2))
-        return data
-    }()
-    #else
-    private func startKeepAlive() {}
-    private func pauseKeepAliveIfIdle() {}
-    #endif
 
     func togglePlayback() {
         webView.evaluateJavaScript(Self.toggleScript, completionHandler: nil)
@@ -1081,27 +1086,36 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         track = nil
         isPlaying = false
         markStarting(false)
-        #if os(iOS)
-        keepAlive?.stop()
-        keepAlive = nil
-        #endif
+        if let stale = pending { discard(stale); pending = nil }
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 }
 
-/// Shows the one web view the player owns, so it is never rebuilt (and never
-/// stops) when the dock is resized.
+/// Holds whichever web view the player is showing, so the page never rebuilds (and
+/// never stops) when the dock is resized, and a new song's page can take over.
 #if os(iOS)
 private struct SunoWebSurface: UIViewRepresentable {
     let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ host: UIView, context: Context) {
+        guard webView.superview !== host else { return }
+        host.subviews.forEach { $0.removeFromSuperview() }
+        webView.frame = host.bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.addSubview(webView)
+    }
 }
 #else
 private struct SunoWebSurface: NSViewRepresentable {
     let webView: WKWebView
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ view: WKWebView, context: Context) {}
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ host: NSView, context: Context) {
+        guard webView.superview !== host else { return }
+        host.subviews.forEach { $0.removeFromSuperview() }
+        webView.frame = host.bounds
+        webView.autoresizingMask = [.width, .height]
+        host.addSubview(webView)
+    }
 }
 #endif
 
