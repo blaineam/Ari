@@ -666,12 +666,20 @@ enum SoundboardStyle {
 private struct SunoPagePlayer: View {
     let track: SoundboardTrack
     @Environment(\.dismiss) private var dismiss
+    /// Suno's embeddable player first: the full song page asks phones to get the
+    /// Suno app. The full page stays one tap away.
+    @State private var fullPage = false
+
+    private var embedURL: URL? {
+        guard track.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+        return URL(string: "https://suno.com/embed/\(track.id)")
+    }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let page = track.songPage {
-                    SunoPageView(url: page)
+                if let page = fullPage ? track.songPage : (embedURL ?? track.songPage) {
+                    SunoPageView(url: page).id(page)
                 } else {
                     ContentUnavailableView("Save this song to Ari to listen to it here.", systemImage: "music.note")
                 }
@@ -682,6 +690,11 @@ private struct SunoPagePlayer: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if track.songPage != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(fullPage ? "Player" : "Song Page") { fullPage.toggle() }
+                    }
+                }
             }
         }
         #if os(macOS)
