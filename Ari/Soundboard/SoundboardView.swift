@@ -808,6 +808,7 @@ enum SoundboardStyle {
 final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var track: SoundboardTrack?
     @Published var isMinimized = false
+    @Published private(set) var isPlaying = false
     @Published var showsFullPage = false
     let webView: WKWebView
     /// Called when Suno's player reports the song has finished.
@@ -822,27 +823,37 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     (function () {
       if (window.__ariHooked) { return; }
       window.__ariHooked = true;
+      function say(word) { window.webkit.messageHandlers.ariEnded.postMessage(word); }
       function hook(media) {
         if (media.__ari) { return; }
         media.__ari = true;
         media.loop = false;
-        media.addEventListener('ended', function () {
-          window.webkit.messageHandlers.ariEnded.postMessage('ended');
-        });
+        media.addEventListener('ended', function () { say('ended'); });
+        media.addEventListener('playing', function () { say('playing'); });
+        media.addEventListener('pause', function () { say('paused'); });
       }
       function scan() { document.querySelectorAll('audio').forEach(hook); }
       scan();
       new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
       var tries = 0;
+      var lastClick = 0;
       var timer = setInterval(function () {
         var media = document.querySelector('audio');
         var button = document.querySelector('button');
         tries += 1;
         if (media && media.src.indexOf('blob:') === 0) { clearInterval(timer); return; }
-        if (media && button) { button.click(); }
-        if (tries >= 6) { clearInterval(timer); }
-      }, 1500);
+        // A press that has not produced the real audio yet is given time before the next.
+        if (media && button && Date.now() - lastClick > 2500) { lastClick = Date.now(); button.click(); }
+        if (tries >= 20) { clearInterval(timer); }
+      }, 700);
     })();
+    """
+
+    /// Plays or pauses the song in Suno's player.
+    private static let toggleScript = """
+    (function () { var a = document.querySelector('audio');
+      if (!a || a.src.indexOf('blob:') !== 0) { return; }
+      if (a.paused) { a.play(); } else { a.pause(); } })();
     """
 
     override init() {
@@ -867,15 +878,24 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
 
     nonisolated func userContentController(_ controller: WKUserContentController,
                                            didReceive message: WKScriptMessage) {
-        guard message.name == "ariEnded" else { return }
-        Task { @MainActor [weak self] in self?.onEnded?() }
+        guard message.name == "ariEnded", let word = message.body as? String else { return }
+        Task { @MainActor [weak self] in
+            switch word {
+            case "ended": self?.isPlaying = false; self?.onEnded?()
+            case "playing": self?.isPlaying = true
+            case "paused": self?.isPlaying = false
+            default: break
+            }
+        }
     }
 
     func load(_ next: SoundboardTrack?) {
         guard next?.id != track?.id else { return }
+        // A player the person minimized stays minimized for the next song.
+        if track == nil { isMinimized = false }
         track = next
-        isMinimized = false
         showsFullPage = false
+        isPlaying = false
         reload()
     }
 
@@ -895,8 +915,13 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         return URL(string: "https://suno.com/embed/\(track.id)")
     }
 
+    func togglePlayback() {
+        webView.evaluateJavaScript(Self.toggleScript, completionHandler: nil)
+    }
+
     func stop() {
         track = nil
+        isPlaying = false
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
 }
@@ -928,13 +953,14 @@ private struct SunoWebDock: View {
         if let track = web.track {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Image(systemName: "waveform").foregroundStyle(SoundboardStyle.accent)
+                    TrackArt(track: track).frame(width: 40, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         Text("Playing from Suno").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    if track.songPage != nil {
+                    if track.songPage != nil, !web.isMinimized {
                         Button(web.showsFullPage ? "Player" : "Song Page") {
                             web.showsFullPage.toggle()
                             web.isMinimized = false
@@ -946,6 +972,11 @@ private struct SunoWebDock: View {
                     Button { Task { await board.playPrevious() } } label: { Image(systemName: "backward.fill") }
                         .buttonStyle(.borderless).disabled(!board.hasPrevious)
                         .accessibilityLabel("Previous song")
+                    Button { web.togglePlayback() } label: {
+                        Image(systemName: web.isPlaying ? "pause.fill" : "play.fill").frame(width: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(web.isPlaying ? "Pause" : "Play")
                     Button { Task { await board.playNext() } } label: { Image(systemName: "forward.fill") }
                         .buttonStyle(.borderless).disabled(!board.hasNext)
                         .accessibilityLabel("Next song")
