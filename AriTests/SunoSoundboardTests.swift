@@ -815,6 +815,49 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertTrue(board.canMake)
     }
 
+    func testASongProposedInConversationIsParsedAndOnlyMadeOnRequest() async throws {
+        let json = #"{"title":"Rain","style":"indie folk","lyrics":"[Verse]\nline","voice":"FEMALE"}"#
+        let proposal = try XCTUnwrap(SongProposal(json: json))
+        XCTAssertEqual(proposal.voice, .female)
+        XCTAssertEqual(proposal.request?.lyrics, "[Verse]\nline")
+        XCTAssertNil(proposal.request?.description, "lyrics make it a custom request")
+        let described = try XCTUnwrap(SongProposal(json: #"{"description":"a calm song about rain"}"#))
+        XCTAssertEqual(described.request?.description, "a calm song about rain")
+        let instrumental = try XCTUnwrap(SongProposal(json: #"{"style":"ambient","instrumental":true}"#))
+        XCTAssertNil(instrumental.request?.lyrics)
+        XCTAssertEqual(instrumental.request?.instrumental, true)
+        XCTAssertNil(SongProposal(json: #"{"title":"only a title"}"#), "nothing to make from")
+        XCTAssertNil(SongProposal(json: "not json"))
+        XCTAssertTrue(SongProposal.assistantHint.contains("[Soundboard]"))
+
+        let account = makeAccount()
+        account.reload()
+        let board = model(account: account)
+        XCTAssertTrue(board.sunoIsReady)
+        XCTAssertTrue(calls.isEmpty, "parsing and showing a proposal sends nothing")
+        let started = await board.make(proposal)
+        XCTAssertTrue(started)
+        let create = try XCTUnwrap(calls.first { $0.tool == "audio-create" })
+        XCTAssertEqual(create.arguments["lyrics"] as? String, "[Verse]\nline")
+        XCTAssertEqual(create.arguments["vocal_gender"] as? String, "female")
+        XCTAssertEqual(board.tracks.first?.title, "Rain")
+        XCTAssertEqual(board.prompt, "", "the composer is left alone")
+        board.load(proposal)
+        XCTAssertTrue(board.customMode)
+        XCTAssertEqual(board.style, "indie folk")
+    }
+
+    func testFortressModeBlocksAProposedSong() async throws {
+        fortress = true
+        let account = makeAccount()
+        account.reload()
+        let board = model(account: account)
+        XCTAssertFalse(board.sunoIsReady)
+        let made = await board.make(try XCTUnwrap(SongProposal(json: #"{"description":"x"}"#)))
+        XCTAssertFalse(made)
+        XCTAssertTrue(calls.isEmpty)
+    }
+
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
         compose = { prompt, seconds, instrumental in

@@ -3,6 +3,10 @@ Ari Changelog
 
 7.4.0
 --------------------
+* Ask for a song in any conversation: with Suno connected, the assistant writes
+  the lyrics and style and shows a Make with Suno card under its reply. Nothing
+  is made until you tap Make and agree to the credits; Edit in Soundboard opens
+  the song in the custom fields instead.
 * Soundboard Custom mode for Suno: write the lyrics, the style and a title
   yourself, and choose a male or female voice (also in Describe mode). Edit
   Lyrics and Style brings a song's own words back to change. Next and

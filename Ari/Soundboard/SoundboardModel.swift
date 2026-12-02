@@ -222,6 +222,9 @@ final class SoundboardPlayer: ObservableObject {
 @MainActor
 final class SoundboardModel: ObservableObject {
 
+    /// The one board the Soundboard screen and conversations share.
+    static let shared = SoundboardModel(account: .shared)
+
     static let sourceKey = "Soundboard_Source"
     static let lengthKey = "Soundboard_Seconds"
 
@@ -340,6 +343,17 @@ final class SoundboardModel: ObservableObject {
         let request = sunoRequest
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canMake else { return }
+        let wasCustom = customMode
+        let made = title
+        if await launchSuno(request, text: text, title: wasCustom ? made : nil) {
+            prompt = ""
+            if wasCustom { lyrics = ""; style = ""; title = "" }
+        }
+    }
+
+    /// Asks Suno for songs and starts following them. True when Suno started them.
+    private func launchSuno(_ request: SunoSongRequest, text: String, title: String?) async -> Bool {
+        guard !isStarting else { return false }
         isStarting = true
         defer { isStarting = false }
         message = nil
@@ -354,23 +368,52 @@ final class SoundboardModel: ObservableObject {
                 ids = try await account.startSongs(request, key: key)
             }
             let now = Date()
+            let custom = request.description == nil
+            let shownTitle = title?.trimmingCharacters(in: .whitespaces) ?? ""
             for id in ids where !tracks.contains(where: { $0.id == id }) {
-                let made = request.description == nil
                 tracks.insert(SoundboardTrack(
                     id: id,
-                    title: made && !title.trimmingCharacters(in: .whitespaces).isEmpty
-                        ? title.trimmingCharacters(in: .whitespaces) : String(localized: "Making song…"),
-                    lyrics: made ? request.lyrics : nil, style: made ? request.style : nil,
-                    status: "pending", created: now, prompt: made ? nil : text), at: 0)
+                    title: custom && !shownTitle.isEmpty ? shownTitle : String(localized: "Making song…"),
+                    lyrics: custom ? request.lyrics : nil, style: custom ? request.style : nil,
+                    status: "pending", created: now, prompt: custom ? nil : text), at: 0)
             }
             persist()
-            prompt = ""
-            if customMode { lyrics = ""; style = ""; title = "" }
             watch(ids)
             await refreshCredits()
+            return true
         } catch {
             message = error.localizedDescription
+            return false
         }
+    }
+
+    // MARK: From a conversation
+
+    /// True when a song can be made with Suno right now.
+    var sunoIsReady: Bool { account.isSignedIn && !account.isBlockedByFortressMode }
+
+    /// Makes the songs a conversation proposed. Call only after the person agreed
+    /// to the credits; the composer is left as it was.
+    func make(_ proposal: SongProposal) async -> Bool {
+        guard sunoIsReady, let request = proposal.request else { return false }
+        return await launchSuno(request, text: proposal.description ?? "", title: proposal.title)
+    }
+
+    /// Puts a proposed song in the composer to adjust before making it.
+    func load(_ proposal: SongProposal) {
+        source = .suno
+        instrumental = proposal.instrumental
+        voice = proposal.voice
+        if proposal.request?.description != nil {
+            customMode = false
+            prompt = proposal.description ?? ""
+        } else {
+            customMode = true
+            lyrics = proposal.lyrics ?? ""
+            style = proposal.style ?? ""
+            title = proposal.title ?? ""
+        }
+        editSignal += 1
     }
 
     private func makeWithElevenLabs() async {
@@ -697,4 +740,71 @@ final class SoundboardModel: ObservableObject {
     }
 
     private func persist() { store.save(tracks) }
+}
+
+
+// MARK: - Songs proposed in a conversation
+
+extension Notification.Name {
+    /// Asks the chat screen to open Soundboard.
+    static let openSoundboard = Notification.Name("AriOpenSoundboard")
+}
+
+/// A song the assistant proposes in a reply, as a fenced block:
+///
+///     ```song
+///     {"title": "...", "style": "...", "lyrics": "...", "voice": "female"}
+///     ```
+///
+/// Nothing is made until the person taps Make and agrees to the credits.
+struct SongProposal: Equatable {
+    static let fenceLanguage = "song"
+
+    var title: String?
+    var style: String?
+    var lyrics: String?
+    var description: String?
+    var voice: SunoVoice = .any
+    var instrumental = false
+
+    init?(json: String) {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            return nil
+        }
+        func text(_ key: String, limit: Int) -> String? {
+            let value = (object[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return value.isEmpty ? nil : String(value.prefix(limit))
+        }
+        title = text("title", limit: 100)
+        style = text("style", limit: 500)
+        lyrics = text("lyrics", limit: 5000)
+        description = text("description", limit: 1000)
+        voice = SunoVoice(rawValue: (object["voice"] as? String)?.lowercased() ?? "any") ?? .any
+        instrumental = object["instrumental"] as? Bool ?? false
+        guard request != nil else { return nil }
+    }
+
+    /// Lyrics, or a style for an instrumental, make a custom request; otherwise a
+    /// description (or the style) lets Suno write the words.
+    var request: SunoSongRequest? {
+        if lyrics != nil || (instrumental && style != nil) {
+            return SunoSongRequest(description: nil, lyrics: instrumental ? nil : lyrics, style: style,
+                                   title: title, instrumental: instrumental, voice: voice)
+        }
+        if let words = description ?? style {
+            return SunoSongRequest(description: words, instrumental: instrumental, voice: voice)
+        }
+        return nil
+    }
+
+    /// The text given to the assistant, once per conversation, when Suno is ready.
+    static let assistantHint = """
+    [Soundboard] The user has Suno connected. When they ask you to make, write or compose a song \
+    or music, write a short reply and include exactly one fenced block with the language `song` \
+    holding JSON: {"title": "...", "style": "genre and mood tags", "lyrics": "full lyrics with \
+    [Verse] and [Chorus] lines", "voice": "male" or "female" or "any", "instrumental": false}. \
+    Leave out "lyrics" to let Suno write them from "description" instead. Never say a song has \
+    been made: the app shows a Make button, and the user decides. Do not name real artists or \
+    songs in "style". Only use the block when asked for a song or music.
+    """
 }

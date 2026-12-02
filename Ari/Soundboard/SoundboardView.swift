@@ -35,7 +35,7 @@ struct SoundboardView: View {
     init(account: SunoAccount? = nil, board: SoundboardModel? = nil) {
         let account = account ?? .shared
         _suno = ObservedObject(wrappedValue: account)
-        let model = board ?? SoundboardModel(account: account)
+        let model = board ?? (account === SunoAccount.shared ? SoundboardModel.shared : SoundboardModel(account: account))
         _board = StateObject(wrappedValue: model)
         _player = ObservedObject(wrappedValue: model.player)
     }

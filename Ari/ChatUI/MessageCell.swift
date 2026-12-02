@@ -99,6 +99,16 @@ struct MessageCell: View {
 
     @ViewBuilder
       private func codeBlock(_ configuration: CodeBlockConfiguration) -> some View {
+        if configuration.language == SongProposal.fenceLanguage,
+           let proposal = SongProposal(json: configuration.content) {
+            SongProposalCard(proposal: proposal)
+        } else {
+            plainCodeBlock(configuration)
+        }
+    }
+
+    @ViewBuilder
+      private func plainCodeBlock(_ configuration: CodeBlockConfiguration) -> some View {
         VStack(spacing: 0) {
           HStack {
             Text(configuration.language ?? "plain text")
@@ -194,4 +204,79 @@ extension SwiftUICore.Color {
     static let secondarySystemBackground: SwiftUICore.Color = .init(UIColor.secondarySystemBackground)
     static let systemBackground: SwiftUICore.Color = .init(UIColor.systemBackground)
     #endif
+}
+
+
+/// A song the assistant proposed. Making it spends Suno credits, so it only
+/// happens after the person taps Make and agrees.
+struct SongProposalCard: View {
+    let proposal: SongProposal
+    @ObservedObject private var board = SoundboardModel.shared
+    @State private var asking = false
+    @State private var started = false
+    @State private var showsLyrics = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "music.note")
+                Text(verbatim: proposal.title ?? String(localized: "New song")).font(.headline).lineLimit(2)
+            }
+            if let style = proposal.style ?? proposal.description {
+                Text(verbatim: style).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if proposal.instrumental {
+                Text("No vocals").font(.caption).foregroundStyle(.secondary)
+            } else if proposal.voice != .any {
+                Text(proposal.voice == .male ? "Male voice" : "Female voice")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let lyrics = proposal.lyrics {
+                DisclosureGroup("Lyrics", isExpanded: $showsLyrics) {
+                    Text(verbatim: lyrics).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .font(.subheadline)
+            }
+            if started {
+                Label("Suno is making 2 songs. Open Soundboard to listen.", systemImage: "checkmark.circle")
+                    .font(.subheadline)
+            }
+            if let message = board.message, started || asking {
+                Text(verbatim: message).font(.footnote).foregroundStyle(.orange)
+            }
+            HStack {
+                Button {
+                    asking = true
+                } label: {
+                    Label(board.isStarting ? "Making…" : "Make with Suno", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!board.sunoIsReady || board.isStarting || started)
+                Button {
+                    board.load(proposal)
+                    NotificationCenter.default.post(name: .openSoundboard, object: nil)
+                } label: {
+                    Text(started ? "Open Soundboard" : "Edit in Soundboard")
+                }
+                .buttonStyle(.bordered)
+            }
+            if !board.sunoIsReady {
+                Text("Connect Suno in Soundboard to make this song.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondarySystemBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 15))
+        .confirmationDialog("Make 2 songs with Suno?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Make 2 Songs") {
+                Task { started = await board.make(proposal) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This uses your Suno credits.")
+        }
+    }
 }

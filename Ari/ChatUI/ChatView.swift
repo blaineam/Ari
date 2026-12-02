@@ -2357,6 +2357,7 @@ struct ChatView: View {
         // The viewfinder reads these rather than being handed them, because on
         // the Mac it is a different scene and there is no view tree between us.
         // The same request arriving while the app is already running.
+        .onReceive(NotificationCenter.default.publisher(for: .openSoundboard)) { _ in presentSoundboard() }
         .onReceive(NotificationCenter.default.publisher(for: LiveLookLaunch.notification)) { _ in
             if LiveLookLaunch.takePending() { presentLiveLook() }
         }
@@ -15015,6 +15016,14 @@ struct ChatView: View {
                     print("🛠️ Injected Code Session tool definitions into prompt")
                 }
             }
+        }
+
+        // Songs: when Suno is connected, tell the assistant once per conversation how
+        // to propose one. The person still taps Make, and agrees to the credits.
+        if SoundboardModel.shared.sunoIsReady,
+           let bot = await MainActor.run(body: { conversationBots[conversationID] }) {
+            let hinted = bot.history.contains { $0.content.contains("[Soundboard]") }
+            if !hinted { finalPrompt = SongProposal.assistantHint + "\n\n" + finalPrompt }
         }
 
         // Add document contents to the prompt if any are attached
