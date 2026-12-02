@@ -140,6 +140,8 @@ struct SoundboardView: View {
         .onChange(of: board.webTrack) { _, track in web.load(track) }
         .onAppear {
             web.onEnded = { Task { await board.playNext() } }
+            web.onNext = { Task { await board.playNext() } }
+            web.onPrevious = { Task { await board.playPrevious() } }
             controls.attach(board: board, web: web)
         }
     }
@@ -307,25 +309,31 @@ struct SoundboardView: View {
 
     private var describeCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $board.prompt)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 92, maxHeight: 180)
-                    .padding(8)
-                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                if board.prompt.isEmpty {
-                    Text("Describe the music you want…")
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 14).padding(.vertical, 16)
-                        .allowsHitTesting(false)
+            if board.source == .suno {
+                Picker("Mode", selection: $board.customMode) {
+                    Text("Describe").tag(false)
+                    Text("Custom").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            if board.source == .suno, board.customMode {
+                customFields
+            } else {
+                promptEditor
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(SoundboardStyle.ideas, id: \.self) { idea in
                         Button {
-                            let spacer = board.prompt.isEmpty || board.prompt.hasSuffix(" ") ? "" : ", "
-                            board.prompt += spacer + NSLocalizedString(idea, comment: "")
+                            let words = NSLocalizedString(idea, comment: "")
+                            if board.source == .suno, board.customMode {
+                                let spacer = board.style.isEmpty || board.style.hasSuffix(" ") ? "" : ", "
+                                board.style += spacer + words
+                            } else {
+                                let spacer = board.prompt.isEmpty || board.prompt.hasSuffix(" ") ? "" : ", "
+                                board.prompt += spacer + words
+                            }
                         } label: {
                             Text(LocalizedStringKey(idea))
                                 .font(.footnote.weight(.medium))
@@ -337,6 +345,14 @@ struct SoundboardView: View {
                 }
             }
             Toggle("No vocals", isOn: $board.instrumental)
+            if board.source == .suno, !board.instrumental {
+                Picker("Voice", selection: $board.voice) {
+                    Text("Any voice").tag(SunoVoice.any)
+                    Text("Male").tag(SunoVoice.male)
+                    Text("Female").tag(SunoVoice.female)
+                }
+                .pickerStyle(.segmented)
+            }
             if board.source == .elevenLabs {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -364,6 +380,48 @@ struct SoundboardView: View {
             .disabled(!board.canMake)
             footnote
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var promptEditor: some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $board.prompt)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 92, maxHeight: 180)
+                .padding(8)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if board.prompt.isEmpty {
+                Text("Describe the music you want…")
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.vertical, 16)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Suno's custom mode: the words, the style and the title, each on its own.
+    private var customFields: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Title (optional)", text: $board.title)
+                .textFieldStyle(.roundedBorder)
+            TextField("Style, like indie folk, warm, acoustic", text: $board.style, axis: .vertical)
+                .lineLimit(1...3)
+                .textFieldStyle(.roundedBorder)
+            if !board.instrumental {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $board.lyrics)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 150, maxHeight: 320)
+                        .padding(8)
+                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    if board.lyrics.isEmpty {
+                        Text("Lyrics. Use [Verse] and [Chorus] lines to shape the song.")
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14).padding(.vertical, 16)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
         }
     }
 
@@ -447,6 +505,7 @@ struct SoundboardView: View {
                             save: { Task { await board.save(track) } },
                             showLyrics: { lyricsTrack = track },
                             edit: { board.edit(track) },
+                            editLyrics: { board.editLyricsAndStyle(track) },
                             toggleIn: { board.toggle(track, in: $0) },
                             newPlaylist: { nameDraft = ""; naming = .new(track) },
                             remove: { board.remove(track) }
@@ -589,6 +648,7 @@ private struct TrackCard: View {
     let save: () -> Void
     let showLyrics: () -> Void
     let edit: () -> Void
+    let editLyrics: () -> Void
     let toggleIn: (String) -> Void
     let newPlaylist: () -> Void
     let remove: () -> Void
@@ -675,6 +735,11 @@ private struct TrackCard: View {
                     if let current = currentPlaylistID {
                         Button { toggleIn(current) } label: {
                             Label("Remove from This Playlist", systemImage: "minus.circle")
+                        }
+                    }
+                    if track.source == .suno, track.status == "complete", track.lyrics != nil || track.style != nil {
+                        Button { editLyrics() } label: {
+                            Label("Edit Lyrics and Style", systemImage: "text.badge.plus")
                         }
                     }
                     if track.isFinished, track.remakeText != nil {
@@ -820,6 +885,8 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     let webView: WKWebView
     /// Called when Suno's player reports the song has finished.
     var onEnded: (() -> Void)?
+    var onNext: (() -> Void)?
+    var onPrevious: (() -> Void)?
 
     /// Suno's embed page shows a play button and sets the real audio only when it
     /// is pressed (calling play() on the page's placeholder audio breaks it), so
@@ -831,12 +898,22 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
       if (window.__ariHooked) { return; }
       window.__ariHooked = true;
       function say(word) { window.webkit.messageHandlers.ariEnded.postMessage(word); }
+      // The page owns the system's media controls while its audio plays, so Next and
+      // Previous have to be offered through the page's own media session.
+      function offerSkips() {
+        if (!navigator.mediaSession) { return; }
+        try {
+          navigator.mediaSession.setActionHandler('nexttrack', function () { say('next'); });
+          navigator.mediaSession.setActionHandler('previoustrack', function () { say('previous'); });
+        } catch (e) {}
+      }
+      offerSkips();
       function hook(media) {
         if (media.__ari) { return; }
         media.__ari = true;
         media.loop = false;
         media.addEventListener('ended', function () { say('ended'); });
-        media.addEventListener('playing', function () { say('playing'); });
+        media.addEventListener('playing', function () { offerSkips(); say('playing'); });
         media.addEventListener('pause', function () { say('paused'); });
       }
       function scan() { document.querySelectorAll('audio').forEach(hook); }
@@ -891,6 +968,8 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
             case "ended": self?.isPlaying = false; self?.onEnded?()
             case "playing": self?.isPlaying = true
             case "paused": self?.isPlaying = false
+            case "next": self?.onNext?()
+            case "previous": self?.onPrevious?()
             default: break
             }
         }

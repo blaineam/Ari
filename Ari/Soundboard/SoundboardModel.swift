@@ -245,6 +245,12 @@ final class SoundboardModel: ObservableObject {
     @Published private(set) var tracks: [SoundboardTrack]
     @Published private(set) var credits: SunoCredits?
     @Published private(set) var isStarting = false
+    /// Suno's custom mode: lyrics, style and title written by the person.
+    @Published var customMode = false
+    @Published var lyrics = ""
+    @Published var style = ""
+    @Published var title = ""
+    @Published var voice: SunoVoice = .any
     @Published private(set) var savingID: String?
     @Published var message: String?
     /// A song waiting for the person to agree to spend a download credit.
@@ -287,7 +293,23 @@ final class SoundboardModel: ObservableObject {
     }
 
     var canMake: Bool {
-        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isStarting
+        guard !isStarting else { return false }
+        func has(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if source == .suno, customMode {
+            // Words to sing, or, with no vocals, at least a style to play.
+            return instrumental ? (has(style) || has(lyrics)) : has(lyrics)
+        }
+        return has(prompt)
+    }
+
+    /// What Suno is asked for, from the composer as it stands.
+    private var sunoRequest: SunoSongRequest {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if customMode {
+            return SunoSongRequest(description: nil, lyrics: instrumental ? nil : lyrics, style: style,
+                                   title: title, instrumental: instrumental, voice: voice)
+        }
+        return SunoSongRequest(description: text, instrumental: instrumental, voice: voice)
     }
 
     func file(for track: SoundboardTrack) -> URL? {
@@ -315,8 +337,9 @@ final class SoundboardModel: ObservableObject {
     }
 
     private func makeWithSuno() async {
+        let request = sunoRequest
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isStarting else { return }
+        guard canMake else { return }
         isStarting = true
         defer { isStarting = false }
         message = nil
@@ -326,17 +349,23 @@ final class SoundboardModel: ObservableObject {
             let key = UUID().uuidString
             let ids: [String]
             do {
-                ids = try await account.startSongs(description: text, instrumental: instrumental, key: key)
+                ids = try await account.startSongs(request, key: key)
             } catch where Self.isTimeout(error) {
-                ids = try await account.startSongs(description: text, instrumental: instrumental, key: key)
+                ids = try await account.startSongs(request, key: key)
             }
             let now = Date()
             for id in ids where !tracks.contains(where: { $0.id == id }) {
-                tracks.insert(SoundboardTrack(id: id, title: String(localized: "Making song…"),
-                                              status: "pending", created: now, prompt: text), at: 0)
+                let made = request.description == nil
+                tracks.insert(SoundboardTrack(
+                    id: id,
+                    title: made && !title.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? title.trimmingCharacters(in: .whitespaces) : String(localized: "Making song…"),
+                    lyrics: made ? request.lyrics : nil, style: made ? request.style : nil,
+                    status: "pending", created: now, prompt: made ? nil : text), at: 0)
             }
             persist()
             prompt = ""
+            if customMode { lyrics = ""; style = ""; title = "" }
             watch(ids)
             await refreshCredits()
         } catch {
@@ -594,13 +623,32 @@ final class SoundboardModel: ObservableObject {
     /// Puts what made a song into the composer, to change and make anew. The song
     /// itself is never changed.
     func edit(_ track: SoundboardTrack) {
+        // A Suno song made from its own lyrics comes back as lyrics and style.
+        if track.source == .suno, track.prompt == nil, track.lyrics != nil || track.style != nil {
+            editLyricsAndStyle(track)
+            return
+        }
         guard let text = track.remakeText else { return }
+        customMode = false
         source = track.source
         prompt = text
         if track.source == .elevenLabs, let length = track.duration {
             seconds = min(max(length.rounded(), ElevenLabsMusic.lengthRange.lowerBound),
                           ElevenLabsMusic.lengthRange.upperBound)
         }
+        editSignal += 1
+    }
+
+    /// Puts a Suno song's lyrics, style and title in the custom fields to change.
+    func editLyricsAndStyle(_ track: SoundboardTrack) {
+        guard track.source == .suno else { return }
+        source = .suno
+        customMode = true
+        lyrics = track.lyrics ?? ""
+        style = track.style ?? ""
+        let untitled = String(localized: "Untitled")
+        title = track.title == untitled ? "" : track.title
+        instrumental = false
         editSignal += 1
     }
 

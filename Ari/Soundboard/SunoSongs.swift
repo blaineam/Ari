@@ -232,6 +232,46 @@ enum SunoReply {
     }
 }
 
+// MARK: - What to ask Suno for
+
+enum SunoVoice: String, CaseIterable, Identifiable {
+    case any, male, female
+    var id: String { rawValue }
+}
+
+/// One request for songs. Suno has two modes and they cannot be mixed: a
+/// description alone (Suno writes the lyrics and style), or custom lyrics with
+/// an optional style and title.
+struct SunoSongRequest: Equatable {
+    var description: String?
+    var lyrics: String?
+    var style: String?
+    var title: String?
+    var instrumental = false
+    var voice: SunoVoice = .any
+
+    func arguments(key: String) -> [String: Any] {
+        var arguments: [String: Any] = ["idempotency_key": key]
+        func put(_ name: String, _ value: String?) {
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !trimmed.isEmpty { arguments[name] = trimmed }
+        }
+        if let description {
+            put("description", description)
+        } else {
+            put("lyrics", lyrics)
+            put("style", style)
+            put("title", title)
+        }
+        if instrumental {
+            arguments["instrumental"] = true
+        } else if voice != .any {
+            arguments["vocal_gender"] = voice.rawValue
+        }
+        return arguments
+    }
+}
+
 // MARK: - Calls
 
 extension SunoAccount {
@@ -249,10 +289,12 @@ extension SunoAccount {
     /// never set. The key makes a retried request return the same songs instead
     /// of charging again.
     func startSongs(description: String, instrumental: Bool, key: String) async throws -> [String] {
+        try await startSongs(SunoSongRequest(description: description, instrumental: instrumental), key: key)
+    }
+
+    func startSongs(_ request: SunoSongRequest, key: String) async throws -> [String] {
         let client = try await connectedClient()
-        var arguments: [String: Any] = ["description": description, "idempotency_key": key]
-        if instrumental { arguments["instrumental"] = true }
-        let result = try await client.callTool(name: "audio-create", arguments: arguments)
+        let result = try await client.callTool(name: "audio-create", arguments: request.arguments(key: key))
         try SunoReply.check(result)
         let ids = SunoReply.clipIDs(in: result)
         guard !ids.isEmpty else { throw SunoSongError.noSongsStarted }

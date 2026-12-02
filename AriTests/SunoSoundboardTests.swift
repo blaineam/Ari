@@ -762,6 +762,59 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertTrue(board.playlists.isEmpty)
     }
 
+    func testSunoRequestsNeverMixDescribeAndCustomAndSendTheVoice() {
+        let simple = SunoSongRequest(description: " rain ", instrumental: false, voice: .female).arguments(key: "k")
+        XCTAssertEqual(simple["description"] as? String, "rain")
+        XCTAssertEqual(simple["vocal_gender"] as? String, "female")
+        XCTAssertNil(simple["lyrics"])
+        XCTAssertNil(simple["style"])
+        let custom = SunoSongRequest(description: nil, lyrics: "la la", style: " folk ", title: "",
+                                     instrumental: false, voice: .male).arguments(key: "k")
+        XCTAssertEqual(custom["lyrics"] as? String, "la la")
+        XCTAssertEqual(custom["style"] as? String, "folk")
+        XCTAssertNil(custom["title"], "an empty title is not sent")
+        XCTAssertNil(custom["description"])
+        XCTAssertEqual(custom["vocal_gender"] as? String, "male")
+        let instrumental = SunoSongRequest(description: nil, lyrics: nil, style: "ambient",
+                                           instrumental: true, voice: .female).arguments(key: "k")
+        XCTAssertEqual(instrumental["instrumental"] as? Bool, true)
+        XCTAssertNil(instrumental["vocal_gender"], "no voice when there are no vocals")
+        XCTAssertNil(SunoSongRequest(description: "x").arguments(key: "k")["vocal_gender"], "any voice sends nothing")
+    }
+
+    func testCustomModeMakesSongsFromLyricsAndStyleAndComesBackToBeEdited() async throws {
+        let board = model()
+        board.customMode = true
+        XCTAssertFalse(board.canMake, "custom mode needs words to sing")
+        board.lyrics = "[Verse] a line"
+        XCTAssertTrue(board.canMake)
+        board.style = "indie folk"
+        board.title = "Rain"
+        board.voice = .male
+        await board.makeMusic()
+        await settle(board)
+        let create = try XCTUnwrap(calls.first { $0.tool == "audio-create" })
+        XCTAssertEqual(create.arguments["lyrics"] as? String, "[Verse] a line")
+        XCTAssertEqual(create.arguments["style"] as? String, "indie folk")
+        XCTAssertEqual(create.arguments["title"] as? String, "Rain")
+        XCTAssertEqual(create.arguments["vocal_gender"] as? String, "male")
+        XCTAssertNil(create.arguments["description"])
+        XCTAssertEqual(board.lyrics, "", "the fields are cleared once the songs start")
+        let song = try XCTUnwrap(board.tracks.first { $0.id == "a1" })
+        XCTAssertNil(song.prompt)
+        board.customMode = false
+        board.edit(song)
+        XCTAssertTrue(board.customMode, "a song made from lyrics is edited as lyrics")
+        XCTAssertEqual(board.lyrics, "words")
+        XCTAssertEqual(board.title, "Song a1")
+        board.instrumental = true
+        board.lyrics = ""
+        board.style = ""
+        XCTAssertFalse(board.canMake, "instrumental custom needs a style")
+        board.style = "ambient"
+        XCTAssertTrue(board.canMake)
+    }
+
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []
         compose = { prompt, seconds, instrumental in
