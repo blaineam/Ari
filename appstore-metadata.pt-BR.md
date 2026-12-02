@@ -27,7 +27,7 @@ As conversas aparecem no Spotlight — até pelo conteúdo das imagens, lidas no
 
 E tem mais: leitura em voz alta (voz do sistema, Ava ou ElevenLabs com sua chave de API); toque e segure para copiar ou repetir em outros modelos; destaque de sintaxe com cópia em um toque; conversas anteriores sincronizadas via iCloud.
 
-O Soundboard cria músicas com a sua conta do Suno.
+O Soundboard cria música com a sua conta do Suno ou do ElevenLabs.
 
 Com o Apple Intelligence (iOS 26 / macOS 26 ou posterior), o Ari usa por padrão o modelo de fundação do dispositivo — privado, sem chave de API nem rede. Anexe imagens: no iOS 27 e no macOS 27 o modelo as vê diretamente; no OS 26, o Ari as descreve localmente com o Vision (textos, tabelas, códigos de barras, objetos). Prefere visão completa? Escolha outro modelo no menu.
 
@@ -53,7 +53,8 @@ Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com
 
 ## whats_new
 • Novidade: ouça as respostas do chat com suas vozes da ElevenLabs, usando sua chave de API e seus créditos. Fica desativado até você permitir. Conversas privadas e o modo Fortress nunca usam. O plano gratuito da ElevenLabs é apenas para uso não comercial.
-• Novo: Soundboard, ao lado do Photo Studio e do Film Studio. Conecte a sua conta do Suno, descreva uma música e ouça e guarde o que o Suno criar. Isso usa seus créditos do Suno, e o Ari pergunta antes de cada pedido. O Modo Fortaleza o desativa.
+• Novo: Soundboard, ao lado do Photo Studio e do Film Studio. Conecte a sua conta do Suno ou do ElevenLabs, descreva a música e ouça e guarde o que eles criarem. Isso usa seus créditos lá (a música do ElevenLabs exige um plano pago do ElevenLabs), e o Ari pergunta antes de cada pedido. O Modo Fortaleza o desativa.
+• Novo: o Film Studio pode renderizar suas cenas com os fluxos de vídeo do ComfyUI que você importar, no seu próprio servidor.
 • O conteúdo sensível que você revela agora volta a ser desfocado depois que você sai do Ari, inclusive quando um modelo no dispositivo está selecionado. Antes, ele podia continuar visível quando você voltava.
 • Os trabalhos do ComfyUI não falham mais por tempo esgotado só porque o servidor estava momentaneamente ocupado demais para responder. O Ari continua esperando sua imagem ou seu vídeo.
 • Ao parar um trabalho do ComfyUI, agora ele também é interrompido de forma confiável no servidor.
@@ -61,7 +62,8 @@ Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com
 
 ## whats_new_macos
 • Novidade: ouça as respostas do chat com suas vozes da ElevenLabs, usando sua chave de API e seus créditos. Fica desativado até você permitir. Conversas privadas e o modo Fortress nunca usam. O plano gratuito da ElevenLabs é apenas para uso não comercial.
-• Novo: Soundboard, ao lado do Photo Studio e do Film Studio. Conecte a sua conta do Suno, descreva uma música e ouça e guarde o que o Suno criar. Isso usa seus créditos do Suno, e o Ari pergunta antes de cada pedido. O Modo Fortaleza o desativa.
+• Novo: Soundboard, ao lado do Photo Studio e do Film Studio. Conecte a sua conta do Suno ou do ElevenLabs, descreva a música e ouça e guarde o que eles criarem. Isso usa seus créditos lá (a música do ElevenLabs exige um plano pago do ElevenLabs), e o Ari pergunta antes de cada pedido. O Modo Fortaleza o desativa.
+• Novo: o Film Studio pode renderizar suas cenas com os fluxos de vídeo do ComfyUI que você importar, no seu próprio servidor.
 • O conteúdo sensível que você revela agora volta a ser desfocado depois que você sai do Ari, inclusive quando um modelo no dispositivo está selecionado. Antes, ele podia continuar visível quando você voltava.
 • O Ari para Mac agora pode despertar um computador em repouso na sua rede com ComfyUI, LocalAI ou Ollama quando você envia um trabalho. Adicione o endereço de hardware dele nos ajustes, em “Despertar um servidor em repouso”. O computador precisa estar configurado para despertar pela rede.
 • Os trabalhos do ComfyUI não falham mais por tempo esgotado só porque o servidor estava momentaneamente ocupado demais para responder. O Ari continua esperando sua imagem ou seu vídeo.
