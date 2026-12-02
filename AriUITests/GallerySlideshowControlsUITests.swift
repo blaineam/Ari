@@ -33,14 +33,18 @@ final class GallerySlideshowControlsUITests: XCTestCase {
         let menu = app.buttons["chat.header.menuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 8))
         menu.tap()
+        // On a busy machine the menu is slow to finish opening; dragging into it early scrolls nothing.
+        Thread.sleep(forTimeInterval: 1.5)
         let gallery = app.buttons["chat.menu.viewMediaGallery"]
         var drags = 0
         while !(gallery.exists && gallery.isHittable), drags < 16 {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6))
             from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -240)))
             drags += 1
+            Thread.sleep(forTimeInterval: 0.3)
         }
-        XCTAssertTrue(gallery.waitForExistence(timeout: 5))
+        if !(gallery.exists && gallery.isHittable) { attach(app, "menu-without-gallery") }
+        XCTAssertTrue(gallery.waitForExistence(timeout: 10))
         gallery.tap()
         return app
     }

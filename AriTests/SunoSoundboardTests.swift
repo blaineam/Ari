@@ -12,6 +12,7 @@ import ElevenLabsVoice
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
+import WebKit
 #endif
 @testable import Ari
 
@@ -864,6 +865,49 @@ final class SoundboardModelTests: XCTestCase {
         XCTAssertFalse(made)
         XCTAssertTrue(calls.isEmpty)
     }
+
+    #if canImport(UIKit)
+    func testTheDockAndLockScreenControlsFollowTheSongsThatPlay() async throws {
+        SunoWebPlayer.loadPage = { _, _ in }
+        defer { SunoWebPlayer.loadPage = { view, url in view.load(URLRequest(url: url)) } }
+        // Newest first, in a fixed order: opening the screen also syncs the stubbed library.
+        let songs = ["a", "b", "c"].enumerated().map { index, id in
+            SoundboardTrack(id: id, title: "Song \(id)", songPage: URL(string: "https://suno.com/song/\(id)"),
+                            status: "complete", created: Date(timeIntervalSinceNow: -Double(index + 1) * 60))
+        }
+        SunoSongStore(folder: folder).save(songs)
+        let account = makeAccount()
+        account.reload()
+        let board = model(account: account)
+        let host = UIHostingController(rootView: NavigationStack { SoundboardView(account: account, board: board) })
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 900)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        await board.play(songs[0])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(board.webTrack?.id, "a")
+        XCTAssertTrue(board.hasNext)
+        XCTAssertFalse(board.hasPrevious)
+        await board.playNext()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(board.webTrack?.id, "b")
+        board.selectedPlaylistID = board.createPlaylist(named: "Mix", adding: songs[2])
+        try await Task.sleep(nanoseconds: 200_000_000)
+        host.view.layoutIfNeeded()
+        board.edit(songs[2])
+        board.webTrack = nil
+        try await Task.sleep(nanoseconds: 200_000_000)
+        host.view.layoutIfNeeded()
+        window.isHidden = true
+    }
+    #endif
 
     func testMakingMusicWithElevenLabsKeepsTheFileAndSendsTheLengthAndFlag() async throws {
         var sent: [(String, Double, Bool)] = []

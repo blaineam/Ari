@@ -102,3 +102,31 @@ new_territories: yes
 ## price
 <!-- Base-territory (USA) customer price — applied by: rocket price "Ari" --apply -->
 24.99
+
+## review_notes_ios
+7.4.0 adds three optional features. Each uses an account or server the person already has, stays off until they set it up, and does nothing in Fortress Mode. The rest of the app works without any of them, so there is no demo account.
+
+1. ElevenLabs voices (Text to Speech settings). The person pastes their own ElevenLabs API key (kept in the Keychain) and chooses a voice. Ari first says what will be sent and asks permission. Only the text being read goes to ElevenLabs; private chats never use it.
+
+2. Soundboard, beside Photo Studio and Film Studio. The person makes music with their own Suno or ElevenLabs account and credits. Suno: they sign in on Suno's own page (OAuth, so the app never sees their password) and Ari lists, plays and keeps their songs. Ari asks before every request that spends credits. Suno does not let other apps stream its songs, so a song plays in Suno's own embedded player inside Soundboard, as Suno requires. ElevenLabs music needs a paid ElevenLabs plan. Only what the person types into Soundboard is sent; never their conversations. With Suno connected, the assistant in a chat can propose a song as a card with a Make button, and nothing is made until the person taps it and agrees to the credits.
+
+3. Film Studio can render shots with ComfyUI video workflows the person imports, on a ComfyUI server they run themselves.
+
+Background audio: Soundboard music keeps playing with the screen locked or Ari in the background and shows in the lock screen and Control Center (play, pause, next, previous), as in any music app. That is the only use of the audio background mode; Ari does not play audio in the background for any other reason.
+
+Privacy: the privacy policy describes what Soundboard and ElevenLabs voices send. This version also fixes a problem where a downloaded on-device model could be saved under the wrong file names and fail to load.
+
+## review_notes_macos
+7.4.0 replaces 7.3.4, which we withdrew from review, and includes everything in it. It adds three optional features. Each uses an account or server the person already has, stays off until they set it up, and does nothing in Fortress Mode. The rest of the app works without any of them, so there is no demo account.
+
+1. ElevenLabs voices (Text to Speech settings). The person pastes their own ElevenLabs API key (kept in the Keychain) and chooses a voice. Ari first says what will be sent and asks permission. Only the text being read goes to ElevenLabs; private chats never use it.
+
+2. Soundboard, beside Photo Studio and Film Studio. The person makes music with their own Suno or ElevenLabs account and credits. Suno: they sign in on Suno's own page (OAuth, so the app never sees their password). Ari asks before every request that spends credits. Suno does not let other apps stream its songs, so a song plays in Suno's own embedded player inside Soundboard, as Suno requires. ElevenLabs music needs a paid ElevenLabs plan. Only what the person types into Soundboard is sent; never their conversations. With Suno connected, the assistant in a chat can propose a song as a card with a Make button, and nothing is made until the person taps it and agrees to the credits.
+
+Sign-in uses a temporary listener on 127.0.0.1 (a random local port) that receives Suno's redirect after the person signs in on Suno's page, then closes. It accepts nothing from the network and is covered by the com.apple.security.network.server entitlement explained in our earlier reply (appreview-network-server-entitlement).
+
+3. Film Studio can render shots with ComfyUI video workflows the person imports, on a ComfyUI server they run themselves.
+
+Soundboard music keeps playing when the window is in the background and responds to the Mac's media keys and Now Playing controls.
+
+Privacy: the privacy policy describes what Soundboard and ElevenLabs voices send. This version also fixes a problem where a downloaded on-device model could be saved under the wrong file names and fail to load.
