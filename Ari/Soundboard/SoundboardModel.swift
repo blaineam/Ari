@@ -591,18 +591,26 @@ final class SoundboardModel: ObservableObject {
         }
     }
 
-    var hasNext: Bool { neighbor(1) }
-    var hasPrevious: Bool { neighbor(-1) }
+    var hasNext: Bool { neighbor(1) != nil }
+    var hasPrevious: Bool { neighbor(-1) != nil }
 
-    private func neighbor(_ direction: Int) -> Bool {
+    /// The next song when it will play in Suno's player (not a saved file), so its
+    /// page can be loaded ahead.
+    var nextWebTrack: SoundboardTrack? {
+        guard let next = neighbor(1), next.source == .suno, file(for: next) == nil,
+              next.songPage != nil else { return nil }
+        return next
+    }
+
+    private func neighbor(_ direction: Int) -> SoundboardTrack? {
         let list = queue
-        guard let id = nowPlayingID, let at = list.firstIndex(where: { $0.id == id }) else { return false }
+        guard let id = nowPlayingID, let at = list.firstIndex(where: { $0.id == id }) else { return nil }
         var index = at + direction
         while list.indices.contains(index) {
-            if isPlayable(list[index]) { return true }
+            if isPlayable(list[index]) { return list[index] }
             index += direction
         }
-        return false
+        return nil
     }
 
     // MARK: Playlists
