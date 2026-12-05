@@ -11,6 +11,7 @@
 import CloudKit
 import Foundation
 import os
+import Security
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -293,7 +294,20 @@ class CloudKitSignalService: ObservableObject {
     ///    never crashed, so when no embedded profile is present we treat the
     ///    entitlement as present and proceed.
     private static func hasICloudContainerEntitlement(_ identifier: String) -> Bool {
-        entitlementsAllowContainer(identifier, entitlements: embeddedProvisioningEntitlements())
+        #if os(macOS)
+        // macOS has no `embedded.mobileprovision`, so the profile check below would
+        // wave an unsigned / ad-hoc Debug build through and CKContainer would trap.
+        // The process's own signed entitlements are readable here.
+        guard let task = SecTaskCreateFromSelf(nil),
+              let value = SecTaskCopyValueForEntitlement(
+                  task, "com.apple.developer.icloud-container-identifiers" as CFString, nil)
+        else { return false }
+        if let array = value as? [String] { return array.contains(identifier) }
+        if let single = value as? String { return single == identifier }
+        return false
+        #else
+        return entitlementsAllowContainer(identifier, entitlements: embeddedProvisioningEntitlements())
+        #endif
     }
 
     /// The decision behind `hasICloudContainerEntitlement`, over an already
