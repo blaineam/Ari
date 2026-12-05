@@ -624,7 +624,13 @@ open class LLM: ObservableObject {
         // Add 20% overhead for tokenizer, config, activations during load itself.
         // If estimated size exceeds the device-specific safe limit, abort with a clear
         // error instead of letting the OS kill us mid-load with no message.
-        let weightsMB = LLM.estimateModelWeightsMB(at: modelPath)
+        var weightsMB = LLM.estimateModelWeightsMB(at: modelPath)
+        // Qwen4 keeps its 12.8 GB+ n-gram embedding table memory-mapped on disk and reads only the
+        // rows it needs, so resident memory is about two thirds of the file size (21 of 33 GB
+        // measured for the 4-bit build, 30 of 45 GB for the 6-bit one).
+        if Qwen4TokenizerLoader.handles(directory: URL(fileURLWithPath: modelPath)) {
+            weightsMB = Int64(Double(weightsMB) * 0.65)
+        }
         if weightsMB > 0 {
             let estimatedWithOverheadMB = Int64(Double(weightsMB) * 1.2)
             let limitMB = Int64(LLM.deviceModelSizeLimitMB)
@@ -745,7 +751,11 @@ open class LLM: ObservableObject {
         // backed by swift-transformers' AutoTokenizer.
         let loadDirectory = isGGUF ? resolvedURL.deletingLastPathComponent() : resolvedURL
         #if !SCREENSHOT_BUILD
-        let tokenizerLoader = #huggingFaceTokenizerLoader()
+        // Qwen4 ships a tiktoken vocabulary and Python tokenizer code the Hub loader can't run;
+        // it has its own native tokenizer and chat protocol.
+        let tokenizerLoader: any TokenizerLoader = Qwen4TokenizerLoader.handles(directory: loadDirectory)
+            ? Qwen4TokenizerLoader()
+            : #huggingFaceTokenizerLoader()
         #else
         let tokenizerLoader = AriScreenshotTokenizerLoader()
         #endif
