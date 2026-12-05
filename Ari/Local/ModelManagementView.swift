@@ -143,6 +143,10 @@ struct ModelManagementView: View {
         AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
         AvailableModel(name: "Qwen3.6-27B-4bit",                                      repoID: "mlx-community/Qwen3.6-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
+        // Qwen4 35B-A3B (text only). 35 GB download; ~22 GB resident because the n-gram
+        // embedding table is read from disk on demand instead of loaded.
+        AvailableModel(name: "Qwen4-35B-A3B-oQ4e",                                    repoID: "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",                                    estimatedMB: 22000, isBundled: false),
+        AvailableModel(name: "Qwen4-35B-A3B-Uncensored-oQ6e",                         repoID: "vanch007/Qwen4-35B-A3B-Uncensored-oQ6e-mtp",                         estimatedMB: 31000, isBundled: false),
     ]
 
     /// Models that fit within this device's memory limit (with 20% load overhead).

@@ -77,6 +77,12 @@ public struct MLXModelRegistry {
             // Text-only; uses the OpenAI Harmony channel-based chat protocol.
             ("gpt-oss-20b-MXFP4-Q4", "mlx-community/gpt-oss-20b-MXFP4-Q4", false),
             ("gpt-oss-20b-MXFP4-Q8", "mlx-community/gpt-oss-20b-MXFP4-Q8", false),
+            // Qwen4 35B-A3B — text-only through the native Swift port. The 12.8 GB n-gram
+            // table stays memory-mapped on disk (SSD offload), so ~22 GB is resident.
+            ("Qwen4-35B-A3B-oQ4e", "mlx-community/Qwen4-35B-A3B-oQ4e-mtp", false),
+            // Uncensored Qwen4 (OpenUncensored refusal-removal LoRA fused, 6-bit). 45 GB download,
+            // ~30 GB resident with the n-gram table read from disk.
+            ("Qwen4-35B-A3B-Uncensored-oQ6e", "vanch007/Qwen4-35B-A3B-Uncensored-oQ6e-mtp", false),
         ]
         return models
     }()
@@ -201,6 +207,20 @@ public class MLXInferenceEngine: ObservableObject {
 
     // MARK: - Model Loading
 
+    /// Picks the tokenizer loader for a model directory. Qwen4 ships a tiktoken vocabulary and
+    /// Python tokenizer code (needs `trust_remote_code`), so it gets the native Swift tokenizer;
+    /// everything else goes through swift-transformers.
+    private static func tokenizerLoader(for directory: URL) -> any TokenizerLoader {
+        if Qwen4TokenizerLoader.handles(directory: directory) {
+            return Qwen4TokenizerLoader()
+        }
+#if !SCREENSHOT_BUILD
+        return #huggingFaceTokenizerLoader()
+#else
+        return AriScreenshotTokenizerLoader()
+#endif
+    }
+
     /// Load an MLX model from a local directory path
     /// MLX models are directories containing: config.json, tokenizer.json, *.safetensors
     public func loadModel(from path: String, isVLM: Bool = false) async throws {
@@ -220,11 +240,7 @@ public class MLXInferenceEngine: ObservableObject {
         // mlx-swift-lm 3.x: loadContainer takes (from: URL, using: TokenizerLoader).
         // We hand it the model directory directly; the macro produces a
         // TokenizerLoader backed by swift-transformers' AutoTokenizer.
-#if !SCREENSHOT_BUILD
-        let tokenizerLoader = #huggingFaceTokenizerLoader()
-#else
-        let tokenizerLoader = AriScreenshotTokenizerLoader()
-#endif
+        let tokenizerLoader = Self.tokenizerLoader(for: modelURL)
         let configuration = ModelConfiguration(directory: modelURL)
 
         if isVLM {
@@ -247,12 +263,8 @@ public class MLXInferenceEngine: ObservableObject {
 
         print("🔄 [MLX] Loading model from repo: \(repoID), isVLM: \(isVLM)")
 
-#if !SCREENSHOT_BUILD
-        let tokenizerLoader = #huggingFaceTokenizerLoader()
-#else
-        let tokenizerLoader = AriScreenshotTokenizerLoader()
-#endif
         let repoURL = URL(fileURLWithPath: repoID)
+        let tokenizerLoader = Self.tokenizerLoader(for: repoURL)
         let configuration = ModelConfiguration(directory: repoURL)
 
         if isVLM {
@@ -1289,6 +1301,9 @@ public class MLXModelDownloader: ObservableObject {
                     || lowered.hasPrefix("qwen3.6") {
             // Qwen 3.5+ — ChatML with vision tokens.
             template = chatMLWithVision
+        } else if lowered.hasPrefix("qwen4") {
+            // Qwen4 renders its own protocol natively (Qwen4Tokenizer); never inject a template.
+            template = nil
         } else if lowered.hasPrefix("qwen") {
             // Qwen 2 / 2.5 / 3 — plain ChatML.
             template = chatMLPlain

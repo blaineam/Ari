@@ -1620,7 +1620,7 @@
 				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
 				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
-				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */,
 				0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */,
 				0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
@@ -2417,7 +2417,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2503,7 +2503,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2649,7 +2649,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2882,7 +2882,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2969,7 +2969,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3056,7 +3056,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3099,7 +3099,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3127,7 +3127,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3155,7 +3155,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3186,7 +3186,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3223,7 +3223,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3260,7 +3260,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3295,7 +3295,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3324,7 +3324,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3353,7 +3353,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3380,7 +3380,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3407,7 +3407,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3434,7 +3434,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.4.0;
+				MARKETING_VERSION = 7.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3549,6 +3549,10 @@
 		0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/MLXDiffusionKit;
+		};
+		0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/mlx-swift-lm;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -3719,14 +3723,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 2.4.1;
-			};
-		};
-		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm.git";
-			requirement = {
-				kind = exactVersion;
-				version = 3.31.4;
 			};
 		};
 		0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
@@ -3967,32 +3963,32 @@
 		};
 		0DMLX00030000000000000001 /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLX;
 		};
 		0DMLX00030000000000000002 /* MLXRandom */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLXRandom;
 		};
 		0DMLX00030000000000000003 /* MLXLLM */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLXLLM;
 		};
 		0DMLX00030000000000000004 /* MLXVLM */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLXVLM;
 		};
 		0DMLX00030000000000000005 /* MLXLMCommon */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLXLMCommon;
 		};
 		0DMLX00030000000000000006 /* MLXHuggingFace */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			package = 0DMLX00020000000000000002 /* XCLocalSwiftPackageReference "Packages/mlx-swift-lm" */;
 			productName = MLXHuggingFace;
 		};
 		0DSPLASHPROD001F1E96080025 /* Splash */ = {
