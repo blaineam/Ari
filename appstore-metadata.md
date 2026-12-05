@@ -50,34 +50,12 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
-• New: Soundboard, beside Photo Studio and Film Studio. Connect your own Suno or ElevenLabs account, describe the music, and listen to and keep what they make. It uses your credits there (ElevenLabs music needs a paid ElevenLabs plan), and Ari asks before every request. Fortress Mode turns it off.
-• New: Film Studio can render your shots with the ComfyUI video workflows you import, on your own server.
-• Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
-• ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
-• Stopping a ComfyUI job now reliably stops it on the server too.
-• New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
+• New: Qwen4 35B-A3B runs on your Mac, with no internet and nothing leaving the computer. Download “Qwen4-35B-A3B-oQ4e” in Model Management. It uses about 22 GB of memory, so it suits a Mac with 32 GB or more.
+• Ari can add any Qwen4 MLX model from Hugging Face with Custom Model.
 
 ## whats_new_macos
-• New: hear chat replies in your own ElevenLabs voices, using your API key and credits. It stays off until you allow it. Private chats and Fortress Mode never use it. ElevenLabs limits its free plan to non-commercial use.
-• New: Soundboard, beside Photo Studio and Film Studio. Connect your own Suno or ElevenLabs account, describe the music, and listen to and keep what they make. It uses your credits there (ElevenLabs music needs a paid ElevenLabs plan), and Ari asks before every request. Fortress Mode turns it off.
-• New: Film Studio can render your shots with the ComfyUI video workflows you import, on your own server.
-• Sensitive content you reveal is now blurred again after you leave Ari, including when an on-device model is selected. Before, it could stay visible when you came back.
-• Ari for Mac can now wake a sleeping ComfyUI, LocalAI or Ollama computer on your network when you send it work. Add its hardware address in Settings under Self-Hosted, Wake a Sleeping Server. The computer must be set up to wake from the network.
-• ComfyUI jobs no longer fail with “The request timed out” just because the server was briefly too busy to answer. Ari keeps waiting for your picture or video.
-• Stopping a ComfyUI job now reliably stops it on the server too.
-• New Shape setting for ComfyUI: Automatic follows an attached picture, or choose square, 16:9, 9:16, 4:3 or 3:4. Imported workflows follow it when they use Ari’s width and height placeholders.
-• ComfyUI support. Make pictures and video clips with ComfyUI on a computer you own. Pick any of its models for quick pictures, or import a workflow exported from ComfyUI for video and more. Attach a photo to start from it.
-• LocalAI support. Make pictures and clips with LocalAI's models, and add its chat and vision models to Ari in one tap.
-• Both count as your own network under Fortress Mode while their address is on your network.
-• More of Ari is translated, including Auto-Export, pinning and archiving, and Luma recipes.
-• Fixed a freeze that could happen in a chat while a retry or repeat queue was running.
-• Media gallery controls now stay out of the way while a slideshow plays.
-• You can now delete a message with a generated video: touch and hold (or right-click) the video and choose Delete.
-• Conversations with only generated videos now offer Export Generated Media and View Media Gallery. Export saves videos as well as pictures.
-• Auto-export now saves generated videos too, plus pictures and videos your other devices make for you once they sync.
-• Videos in a chat now get the same sensitive content cover as pictures.
-• Previewing a video in a private chat no longer leaves a decrypted copy behind.
+• New: Qwen4 35B-A3B runs on your Mac, with no internet and nothing leaving the computer. Download “Qwen4-35B-A3B-oQ4e” in Model Management. It uses about 22 GB of memory, so it suits a Mac with 32 GB or more.
+• Ari can add any Qwen4 MLX model from Hugging Face with Custom Model.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
@@ -104,29 +82,7 @@ new_territories: yes
 24.99
 
 ## review_notes_ios
-7.4.0 adds three optional features. Each uses an account or server the person already has, stays off until they set it up, and does nothing in Fortress Mode. The rest of the app works without any of them, so there is no demo account.
-
-1. ElevenLabs voices (Text to Speech settings). The person pastes their own ElevenLabs API key (kept in the Keychain) and chooses a voice. Ari first says what will be sent and asks permission. Only the text being read goes to ElevenLabs; private chats never use it.
-
-2. Soundboard, beside Photo Studio and Film Studio. The person makes music with their own Suno or ElevenLabs account and credits. Suno: they sign in on Suno's own page (OAuth, so the app never sees their password) and Ari lists, plays and keeps their songs. Ari asks before every request that spends credits. Suno does not let other apps stream its songs, so a song plays in Suno's own embedded player inside Soundboard, as Suno requires. ElevenLabs music needs a paid ElevenLabs plan. Only what the person types into Soundboard is sent; never their conversations. With Suno connected, the assistant in a chat can propose a song as a card with a Make button, and nothing is made until the person taps it and agrees to the credits.
-
-3. Film Studio can render shots with ComfyUI video workflows the person imports, on a ComfyUI server they run themselves.
-
-Background audio: Soundboard music keeps playing with the screen locked or Ari in the background and shows in the lock screen and Control Center (play, pause, next, previous), as in any music app. That is the only use of the audio background mode; Ari does not play audio in the background for any other reason.
-
-Privacy: the privacy policy describes what Soundboard and ElevenLabs voices send. This version also fixes a problem where a downloaded on-device model could be saved under the wrong file names and fail to load.
+7.5.0 adds one optional feature: the Qwen4 35B-A3B on-device model for Macs (text only). It is a download in Model Management that the person chooses; nothing downloads automatically and the rest of the app is unchanged, so there is no demo account. The model runs entirely on the device with Apple's MLX framework. Ari ships its own tokenizer and model code for it, so no downloaded code is executed. It needs roughly 22 GB of memory and is offered on Macs only. Its answers are filtered by the same in-app safety settings as the other local models. Everything in 7.4.0 is unchanged.
 
 ## review_notes_macos
-7.4.0 replaces 7.3.4, which we withdrew from review, and includes everything in it. It adds three optional features. Each uses an account or server the person already has, stays off until they set it up, and does nothing in Fortress Mode. The rest of the app works without any of them, so there is no demo account.
-
-1. ElevenLabs voices (Text to Speech settings). The person pastes their own ElevenLabs API key (kept in the Keychain) and chooses a voice. Ari first says what will be sent and asks permission. Only the text being read goes to ElevenLabs; private chats never use it.
-
-2. Soundboard, beside Photo Studio and Film Studio. The person makes music with their own Suno or ElevenLabs account and credits. Suno: they sign in on Suno's own page (OAuth, so the app never sees their password). Ari asks before every request that spends credits. Suno does not let other apps stream its songs, so a song plays in Suno's own embedded player inside Soundboard, as Suno requires. ElevenLabs music needs a paid ElevenLabs plan. Only what the person types into Soundboard is sent; never their conversations. With Suno connected, the assistant in a chat can propose a song as a card with a Make button, and nothing is made until the person taps it and agrees to the credits.
-
-Sign-in uses a temporary listener on 127.0.0.1 (a random local port) that receives Suno's redirect after the person signs in on Suno's page, then closes. It accepts nothing from the network and is covered by the com.apple.security.network.server entitlement explained in our earlier reply (appreview-network-server-entitlement).
-
-3. Film Studio can render shots with ComfyUI video workflows the person imports, on a ComfyUI server they run themselves.
-
-Soundboard music keeps playing when the window is in the background and responds to the Mac's media keys and Now Playing controls.
-
-Privacy: the privacy policy describes what Soundboard and ElevenLabs voices send. This version also fixes a problem where a downloaded on-device model could be saved under the wrong file names and fail to load.
+7.5.0 adds one optional feature: the Qwen4 35B-A3B on-device model for Macs (text only). It is a download in Model Management that the person chooses; nothing downloads automatically and the rest of the app is unchanged, so there is no demo account. The model runs entirely on the device with Apple's MLX framework. Ari ships its own tokenizer and model code for it, so no downloaded code is executed. It needs roughly 22 GB of memory and is offered on Macs only. Its answers are filtered by the same in-app safety settings as the other local models. Everything in 7.4.0 is unchanged.

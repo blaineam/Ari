@@ -52,34 +52,12 @@ GPT 5,chat,IA,intelligenza artificiale,assistente,llm locale,llm privato,api,off
 Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno studio cinematografico, un editor fotografico e una fotocamera che risponde.
 
 ## whats_new
-• Novità: ascolta le risposte della chat con le tue voci ElevenLabs, usando la tua chiave API e i tuoi crediti. Resta disattivato finché non lo consenti. Le chat private e la modalità Fortress non lo usano mai. Il piano gratuito di ElevenLabs è solo per uso non commerciale.
-• Novità: Soundboard, accanto a Photo Studio e Film Studio. Collega il tuo account Suno o ElevenLabs, descrivi la musica, poi ascolta e conserva ciò che creano. Usa i tuoi crediti lì (la musica di ElevenLabs richiede un piano ElevenLabs a pagamento) e Ari chiede prima di ogni richiesta. La modalità Fortezza lo disattiva.
-• Novità: Film Studio può renderizzare le tue inquadrature con i workflow video ComfyUI che importi, sul tuo server.
-• I contenuti sensibili che mostri ora vengono di nuovo sfocati dopo che esci da Ari, anche quando è selezionato un modello sul dispositivo. Prima potevano restare visibili al tuo ritorno.
-• I lavori di ComfyUI non falliscono più per timeout solo perché il server era momentaneamente troppo occupato per rispondere. Ari continua ad aspettare la tua immagine o il tuo video.
-• Quando interrompi un lavoro di ComfyUI, ora viene fermato in modo affidabile anche sul server.
-• Nuova impostazione “Forma” per ComfyUI: “Automatico” segue l’immagine allegata, oppure scegli quadrato, 16:9, 9:16, 4:3 o 3:4. I flussi di lavoro importati la rispettano se usano i segnaposto di larghezza e altezza di Ari.
+• Novità: Qwen4 35B-A3B funziona sul tuo Mac, senza internet e senza che nulla lasci il computer. Scarica «Qwen4-35B-A3B-oQ4e» in Gestione modelli. Usa circa 22 GB di memoria, quindi è adatto a un Mac con almeno 32 GB.
+• Con Modello personalizzato puoi aggiungere qualsiasi modello MLX Qwen4 da Hugging Face.
 
 ## whats_new_macos
-• Novità: ascolta le risposte della chat con le tue voci ElevenLabs, usando la tua chiave API e i tuoi crediti. Resta disattivato finché non lo consenti. Le chat private e la modalità Fortress non lo usano mai. Il piano gratuito di ElevenLabs è solo per uso non commerciale.
-• Novità: Soundboard, accanto a Photo Studio e Film Studio. Collega il tuo account Suno o ElevenLabs, descrivi la musica, poi ascolta e conserva ciò che creano. Usa i tuoi crediti lì (la musica di ElevenLabs richiede un piano ElevenLabs a pagamento) e Ari chiede prima di ogni richiesta. La modalità Fortezza lo disattiva.
-• Novità: Film Studio può renderizzare le tue inquadrature con i workflow video ComfyUI che importi, sul tuo server.
-• I contenuti sensibili che mostri ora vengono di nuovo sfocati dopo che esci da Ari, anche quando è selezionato un modello sul dispositivo. Prima potevano restare visibili al tuo ritorno.
-• Ari per Mac ora può riattivare un computer in stop sulla tua rete con ComfyUI, LocalAI o Ollama quando gli invii un lavoro. Aggiungi il suo indirizzo hardware nelle impostazioni, in “Riattiva un server in stop”. Il computer deve essere configurato per riattivarsi dalla rete.
-• I lavori di ComfyUI non falliscono più per timeout solo perché il server era momentaneamente troppo occupato per rispondere. Ari continua ad aspettare la tua immagine o il tuo video.
-• Quando interrompi un lavoro di ComfyUI, ora viene fermato in modo affidabile anche sul server.
-• Nuova impostazione “Forma” per ComfyUI: “Automatico” segue l’immagine allegata, oppure scegli quadrato, 16:9, 9:16, 4:3 o 3:4. I flussi di lavoro importati la rispettano se usano i segnaposto di larghezza e altezza di Ari.
-• Supporto per ComfyUI. Crea immagini e clip video con ComfyUI su un computer tuo. Scegli uno dei suoi modelli per immagini rapide oppure importa un flusso di lavoro esportato da ComfyUI per video e altro. Allega una foto per partire da quella.
-• Supporto per LocalAI. Crea immagini e clip con i modelli di LocalAI e aggiungi i suoi modelli di chat e visione ad Ari con un tocco.
-• Con la Modalità Fortezza entrambi contano come la tua rete, finché il loro indirizzo è sulla tua rete.
-• Più parti di Ari sono tradotte, tra cui l’esportazione automatica, fissare e archiviare, e le ricette di Luma.
-• Risolto un blocco che poteva verificarsi in una chat mentre era in esecuzione una coda di nuovi tentativi o ripetizioni.
-• I controlli della galleria ora restano nascosti durante la presentazione.
-• Ora puoi eliminare un messaggio con un video generato: tieni premuto sul video (o fai clic destro) e scegli di eliminarlo.
-• Le conversazioni con soli video generati ora offrono “Esporta contenuti generati” e “Mostra galleria multimediale”. L’esportazione salva anche i video, oltre alle immagini.
-• L’esportazione automatica ora salva anche i video generati, oltre alle immagini e ai video che i tuoi altri dispositivi creano per te, non appena si sincronizzano.
-• I video in una chat ora hanno la stessa copertura per contenuti sensibili delle immagini.
-• L’anteprima di un video in una chat privata non lascia più una copia decifrata.
+• Novità: Qwen4 35B-A3B funziona sul tuo Mac, senza internet e senza che nulla lasci il computer. Scarica «Qwen4-35B-A3B-oQ4e» in Gestione modelli. Usa circa 22 GB di memoria, quindi è adatto a un Mac con almeno 32 GB.
+• Con Modello personalizzato puoi aggiungere qualsiasi modello MLX Qwen4 da Hugging Face.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
