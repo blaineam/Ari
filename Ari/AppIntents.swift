@@ -1230,6 +1230,9 @@ struct ConversationEntityQuery: EntityQuery, EntityStringQuery {
 // MARK: - Open Conversation Intent
 
 struct OpenConversation: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches a conversation's title and contents.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static let title: LocalizedStringResource = "Open Conversation"
     static let description = IntentDescription("Opens a conversation in Ari")
     static let openAppWhenRun: Bool = true
@@ -1296,6 +1299,9 @@ struct LookAtSomething: AppIntent {
 // MARK: - Ask Ari Intent
 
 struct AskAri: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches a conversation's contents, the stored API keys and credits.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Ask Ari"
     static var description = IntentDescription(
         "Ask Ari a question and get a response. Pick any available model and optionally continue an existing conversation."
@@ -1506,6 +1512,9 @@ struct AskAri: AppIntent {
 // MARK: - Start Conversation Intent
 
 struct StartConversation: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches the stored API keys and credits.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Start Conversation"
     static var description = IntentDescription(
         "Starts a new Ari conversation, optionally with a chosen model and an initial prompt. Returns the conversation for chaining."
@@ -1810,6 +1819,9 @@ enum IntentImagePipeline {
 }
 
 struct GenerateImage: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches the stored API keys and credits.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Generate Image"
     static var description = IntentDescription(
         "Generates an image with Ari using Draw Things, Grok Imagine, GPT Image, or Gemini. Returns the image file."
@@ -1841,6 +1853,9 @@ struct GenerateImage: AppIntent {
 }
 
 struct EditImage: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches the stored API keys and credits.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Edit Image"
     static var description = IntentDescription(
         "Edits an image with Ari using GPT Image, Grok Imagine, or Gemini image models. Returns the edited image file."
@@ -1960,6 +1975,9 @@ enum IntentDocumentTextExtractor {
 }
 
 struct AnalyzeDocuments: AppIntent {
+    /// Round 17: never from a locked device (Siri runs intents there): it reaches the stored API keys and credits.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Analyze Documents"
     static var description = IntentDescription(
         "Analyzes one or more documents (PDF, text, source code) with Ari and returns the analysis."

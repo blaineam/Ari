@@ -6124,17 +6124,10 @@ struct ChatView: View {
                         .foregroundColor(.secondary)
                         .font(.callout)
                 } else {
-                    ForEach(projectPaths, id: \.self) { path in
-                        Button(action: {
-                            // Send addWorkspacePath command
-                            if let targetID = targetDeviceID {
-                                DispatchQueueProcessor.sendCodeSessionControl(
-                                    .init(action: .addWorkspacePath, stringValue: path),
-                                    targetDeviceID: targetID
-                                )
-                            }
-                            showRemoteWorkspacePicker = false
-                        }) {
+                    // Round 17: the Mac refuses a workspace added from another device (the request used to be sent and silently dropped), so this
+                    // lists the folders the Mac has granted and says where to add one. Nothing is sent.
+                    Section(footer: Text("Workspaces are added on the Mac: choose Grant Project Access there. A peer cannot add a folder to a code session.")) {
+                        ForEach(projectPaths, id: \.self) { path in
                             HStack {
                                 Image(systemName: "folder")
                                     .foregroundColor(.blue)
@@ -6151,7 +6144,7 @@ struct ChatView: View {
                     }
                 }
             }
-            .navigationTitle("Add Workspace")
+            .navigationTitle("Mac Workspaces")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
