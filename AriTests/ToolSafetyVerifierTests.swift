@@ -100,7 +100,7 @@ final class ToolSafetyVerifierTests: XCTestCase {
             ("memory_add", ["content": "x"], .ask),
             ("memory_delete", ["id": "x"], .ask),
             ("document_create", ["path": "docs/a.docx"], .safe),
-            ("document_create", ["path": "/etc/a.docx"], .ask),
+            ("document_create", ["path": "/etc/a.docx"], .blocked),
             ("image_resize", ["path": "a.png", "output": "b.png"], .safe),
             ("image_convert", ["path": "a.png", "output": "../b.png"], .ask),
             ("image_adjust", [:], .ask),
@@ -124,8 +124,8 @@ final class ToolSafetyVerifierTests: XCTestCase {
             ("undo_edit", ["path": "a"], .safe),
             ("undo_edit", ["path": "/a"], .ask),
             ("patch", ["changes": #"[{"path":"a"},{"path":"b/c"}]"#], .safe),
-            ("patch", ["changes": #"[{"path":"a"},{"path":"/etc/hosts"}]"#], .ask),
-            ("patch", ["changes": "not json"], .ask),
+            ("patch", ["changes": #"[{"path":"a"},{"path":"/etc/hosts"}]"#], .blocked),
+            ("patch", ["changes": "not json"], .blocked),
             ("patch", ["changes": "[]"], .ask),
             ("mcp:github_create_issue", ["title": "x"], .ask),
             ("some_future_tool", [:], .ask),
@@ -302,9 +302,12 @@ final class ToolSafetyVerifierTests: XCTestCase {
             "ls `id`", "ls \"$(id)\"", "cat README.md > ~/.zshrc", "ls\nnode evil.js",
             "python3 evil.py && swift build", "ls | node x", "cat <(node x)", "ls & node x",
         ]
+        // `node` is not whitelisted here: a whitelisted program runs unattended in Full mode inside the seatbelt, alone or
+        // in a chain, by design (ToolSafetyVerifier.classifyFullPromotion); the user's whitelist is the decision.
+        let noNode = context(whitelisted: ["ls", "cat", "make", "grep"])
         for mode in [CodeSessionAutoMode.off, .smart, .full] {
             for cmd in ask {
-                XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: mode)), .safe, "\(mode): \(cmd)")
+                XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: mode, ctx: noNode)), .safe, "\(mode): \(cmd)")
             }
         }
         // Still fluent for ordinary safe pipelines.

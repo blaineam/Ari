@@ -3240,6 +3240,9 @@ enum ShellPathAudit {
             }
             for c in candidates where !c.isEmpty {
                 let expanded = hasExpansion(ShellWords.Word(text: c, expands: w.expands, hasVariable: w.hasVariable))
+                // Round 11: a lone positional or special parameter (`$9`, `$1`, `$?`, `$$`, `$#`, `$@`) is no path: it is empty or a
+                // number in the fresh shell a command runs in, and `set -- /x` has to name the path itself.
+                if expanded, c.range(of: #"^\$(\{[0-9@*#?!$-]+\}|[0-9@*#?!$-])$"#, options: .regularExpression) != nil { continue }
                 if expanded {
                     let bareVar = c.range(of: #"^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$"#, options: .regularExpression) != nil
                     if bareVar {
@@ -3252,9 +3255,23 @@ enum ShellPathAudit {
                     let tail = pattern.hasPrefix("~/") ? String(pattern.dropFirst(2)) : pattern
                     let samples = PersistenceTargets.homeRelative + PersistenceTargets.systemPaths.map { String($0.dropFirst()) }
                     // A pattern that starts with an expansion could be any home path, a persistence file included.
-                    let couldBePersistence = ToolSafetyVerifier.globCouldName(tail, among: samples)
-                        || ToolSafetyVerifier.globCouldName(tail.hasPrefix("/") ? String(tail.dropFirst()) : tail, among: samples)
-                        || ToolSafetyVerifier.globCouldName("*/" + tail, among: samples)
+                    // Round 11: and every leading folder of it: `~/Library/Launch$9Agents/a.plist` and `~/.ss$9h/authorized_keys` name a FILE
+                    // inside a persistence folder, which the whole-path test above never matched.
+                    func could(_ t: String) -> Bool {
+                        let parts = t.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                        guard !parts.isEmpty else { return ToolSafetyVerifier.globCouldName(t, among: samples) }
+                        if ToolSafetyVerifier.globCouldName(t, among: samples) { return true }
+                        for k in 1...parts.count {
+                            let pre = parts.prefix(k).joined(separator: "/")
+                            // A prefix that is only wildcards (`*`, `*/*`) names nothing in particular.
+                            guard pre.filter({ !"*?[]/".contains($0) }).count >= 2 else { continue }
+                            if ToolSafetyVerifier.globCouldName(pre, among: samples) { return true }
+                        }
+                        return false
+                    }
+                    let couldBePersistence = could(tail)
+                        || could(tail.hasPrefix("/") ? String(tail.dropFirst()) : tail)
+                        || could("*/" + tail)
                     if couldBePersistence { result.persistenceCandidate = result.persistenceCandidate ?? c }
                     if result.cannotJudge == nil {
                         result.cannotJudge = "Path \(c) contains an expansion the scanner cannot resolve"
@@ -3747,7 +3764,7 @@ enum ToolSafetyVerifier {
         if tool == "view_image" {
             // Reads one image and shows it to the model. Safe for a workspace
             // path; anything else is the user's own file and they say so.
-            if let path = call.parameters["path"], context.isPathConfined(path) {
+            if let path = call.parameters["path"], context.isPathConfined(path), !path.hasPrefix("~") {
                 return .safe(reason: "Look at a workspace image")
             }
             return .needsApproval(reason: "Image path not confined to workspace")
@@ -4203,10 +4220,10 @@ enum ToolSafetyVerifier {
         #"curl\s+[^\n|]*\|\s*(ba)?sh"#,
         #"wget\s+[^\n|]*\|\s*(ba)?sh"#,
         #"curl\s+[^\n|]*\|\s*python"#,
-        #"git\s+push\s+[^\n]*--force"#,
-        #"git\s+push\s+[^\n]*\s-[a-z]*f"#,          // -f, -fu, -uf
-        #"git\s+push\s+[^\n]*\s\+\S"#,               // +refspec forces
-        #"git\s+push\s+[^\n]*\s:\S"#,                // :branch deletes
+        #"git\s+push\s+(?:[^\n]*\s)?--force"#,
+        #"git\s+push\s+(?:[^\n]*\s)?-[a-z]*f"#,      // -f, -fu, -uf (also as the FIRST argument: round 11)
+        #"git\s+push\s+(?:[^\n]*\s)?\+\S"#,         // +refspec forces
+        #"git\s+push\s+(?:[^\n]*\s)?:\S"#,          // :branch deletes
         #"git\s+reset\s+--hard"#,
         #"git\s+clean\s+-[a-zA-Z]*f"#,
     ])

@@ -158,8 +158,8 @@ final class SecurityRescan7Tests: XCTestCase {
         XCTAssertTrue(p.contains("com.apple.xpc.launchd.domain.user"), "no launchctl submit/bootstrap")
         XCTAssertTrue(p.contains("(allow signal (target same-sandbox))"))
         XCTAssertFalse(p.contains("(allow network*)"), "network is TCP/UDP out and loopback only, not unix sockets such as ssh-agent")
-        XCTAssertTrue(p.contains("/tmp/ws7/.git/hooks"), "git hooks and config are not writable from the shell")
-        XCTAssertTrue(p.contains("(literal \"/tmp/ws7/.git/config\")") || p.contains(".git/config"))
+        // Since round 8 the protection is a regex at any depth (not the literal `<root>/.git/hooks`).
+        for re in WorkspaceSeatbelt.gitProtectedRegexes { XCTAssertTrue(p.contains("(regex #\"\(re)\")"), "git hooks and config are not writable from the shell: \(re)") }
         // Toolchain folders stay readable.
         XCTAssertTrue(p.contains("/.cargo\")"))
         XCTAssertTrue(p.contains("Library/Developer"))

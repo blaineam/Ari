@@ -96,7 +96,8 @@ enum ConversationMerge {
         // without that exchange (round 9: pinning `history` outright dropped the context of every synced turn).
         // They are derived from the new ANSWERS themselves (never a new "user" message), quoted with a marker and capped per
         // conversation, so a forged snapshot can add to the context only text the user can read in the conversation.
-        result.history = local.history + contextTurns(forNewMessagesIn: result.messages, knownLocally: Set(local.messages.map(\.id)), localHistory: local.history)
+        result.history = local.history + contextTurns(forNewMessagesIn: result.messages, knownLocally: Set(local.messages.map(\.id)), localHistory: local.history,
+                                                                  localContent: Dictionary(local.messages.map { ($0.id, $0.content) }, uniquingKeysWith: { a, _ in a }))
         result.codeSessionWorkspacePaths = local.codeSessionWorkspacePaths
         result.codeSessionIsActive = local.codeSessionIsActive
 
@@ -143,7 +144,7 @@ enum ConversationMerge {
     /// elsewhere) brings that question along when the history does not already end with it. Round 10: a new message with
     /// `isCurrentUser: true` is shown in the transcript but never becomes a `.user` turn of the model's context (a forged snapshot
     /// could otherwise put "the user approves running X" there), and the total synced text per conversation is capped.
-    static func contextTurns(forNewMessagesIn messages: [Message], knownLocally: Set<UUID>, localHistory: [Chat]) -> [Chat] {
+    static func contextTurns(forNewMessagesIn messages: [Message], knownLocally: Set<UUID>, localHistory: [Chat], localContent: [UUID: String] = [:]) -> [Chat] {
         let sorted = messages.sorted { $0.timestamp < $1.timestamp }
         var turns: [Chat] = []
         func text(_ m: Message) -> String { String(m.content.prefix(maxContextTurnCharacters)) }
@@ -151,9 +152,11 @@ enum ConversationMerge {
             let body = text(m)
             guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             if i > 0, sorted[i - 1].isCurrentUser, knownLocally.contains(sorted[i - 1].id) {
-                let q = text(sorted[i - 1])
+                // Round 11: this device's own copy of the question, and only when the snapshot did not change its text.
+                let q = localContent[sorted[i - 1].id].map { String($0.prefix(maxContextTurnCharacters)) } ?? ""
+                let unchanged = localContent[sorted[i - 1].id] == sorted[i - 1].content
                 let recent = localHistory.suffix(4).contains { $0.role == .user && $0.content == q }
-                if !recent, !q.isEmpty { turns.append(Chat(role: .user, content: q)) }
+                if unchanged, !recent, !q.isEmpty { turns.append(Chat(role: .user, content: q)) }
             }
             turns.append(Chat(role: .bot, content: syncedTurnMarker + body))
         }

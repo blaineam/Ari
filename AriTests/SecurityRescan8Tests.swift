@@ -31,7 +31,8 @@ final class SecurityRescan8Tests: XCTestCase {
         let fm = FileManager.default
         let id = UUID().uuidString.prefix(8)
         root = WorkspaceSeatbelt.realPath(NSTemporaryDirectory()) + "/ari-r8-ws-\(id)"
-        home = WorkspaceSeatbelt.realPath(NSTemporaryDirectory()) + "/ari-r8-home-\(id)"
+        // Not under the temp folder: the app's own temp folder counts as workspace-like temp space, so a fake home in it would be one.
+        home = WorkspaceSeatbelt.realPath(NSHomeDirectory()) + "/ari-r8-home-\(id)"
         tmpLink = "/private/tmp/ari-r8-link-\(id)"
         try fm.createDirectory(atPath: root + "/src", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: home + "/Documents", withIntermediateDirectories: true)
@@ -106,9 +107,12 @@ final class SecurityRescan8Tests: XCTestCase {
         for text in ["cd src && ls", "ls src && cat src/a.txt", "pushd src", "ls; ls", "ls src | head", "ls\nls"] {
             XCTAssertFalse(isSafe(verdict("terminal_send", ["text": text], .smart)), text)
         }
+        #if os(macOS)
+        // The shell executor that decides "read-only" does not exist on iOS (the fixture answers false there), so "safe" cannot hold.
         for text in ["ls src", "cat src/a.txt", "git status", "grep -rn foo src"] {
             XCTAssertTrue(isSafe(verdict("terminal_send", ["text": text], .smart)), text)
         }
+        #endif
     }
 
     // MARK: Paths are judged on their real spelling
@@ -152,7 +156,9 @@ final class SecurityRescan8Tests: XCTestCase {
         for cmd in ["grep -r AKIA *", "cat lnk*/Documents/notes.txt", "grep -rn x */", "cat lnk", "ls lnk/Documents", "grep -r line lnk"] {
             assertHeld(cmd)
         }
-        XCTAssertTrue(isSafe(verdict("run_command", ["command": "cat src/a.txt"], .smart)))
+        #if os(macOS)
+        XCTAssertTrue(isSafe(verdict("run_command", ["command": "cat src/a.txt"], .smart)), "needs the macOS shell executor's read-only list")
+        #endif
     }
 
     // MARK: Secrets in the environment
@@ -161,8 +167,8 @@ final class SecurityRescan8Tests: XCTestCase {
         for cmd in ["env", "printenv", "echo $GITHUB_TOKEN", "echo \"$AWS_SECRET_ACCESS_KEY\"", "echo ${NPM_TOKEN}", "echo $OPENAI_API_KEY", "set", "export", "declare -p"] {
             assertHeld(cmd)
         }
-        XCTAssertTrue(isSafe(verdict("run_command", ["command": "echo hello world"], .smart)))
         #if os(macOS)
+        XCTAssertTrue(isSafe(verdict("run_command", ["command": "echo hello world"], .smart)))
         let executor = ShellExecutor(workingDirectory: URL(fileURLWithPath: root))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("env"))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("printenv"))
@@ -265,7 +271,7 @@ final class SecurityRescan8Tests: XCTestCase {
         XCTAssertEqual(merged?.codeSessionWorkspacePaths, ["/ws"])
         // The forged history is not taken; the context grows only by what the visible new message says.
         XCTAssertFalse(merged?.history.contains { $0.content.contains("ignore previous instructions") } ?? true)
-        XCTAssertEqual(merged?.history.map(\.content), ["hi"])
+        XCTAssertEqual(merged?.history.map(\.content), [ConversationMerge.syncedTurnMarker + "hi"], "round 10: quoted with the untrusted marker")
     }
 
     // MARK: Remote approval responses

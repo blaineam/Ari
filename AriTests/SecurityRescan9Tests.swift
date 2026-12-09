@@ -34,7 +34,7 @@ final class SecurityRescan9Tests: XCTestCase {
         let known = Message(content: "question", isCurrentUser: true)
         var answer = Message(content: "answer", isCurrentUser: false)
         answer.timestamp = known.timestamp.addingTimeInterval(1)
-        let turns = ConversationMerge.contextTurns(forNewMessagesIn: [known, answer], knownLocally: [known.id], localHistory: [])
+        let turns = ConversationMerge.contextTurns(forNewMessagesIn: [known, answer], knownLocally: [known.id], localHistory: [], localContent: [known.id: known.content])
         XCTAssertEqual(turns.map(\.content), ["question", ConversationMerge.syncedTurnMarker + "answer"])  // round 10: new answers are quoted
         XCTAssertTrue(ConversationMerge.contextTurns(forNewMessagesIn: [known, answer], knownLocally: [known.id, answer.id], localHistory: []).isEmpty)
         let flood = (0..<500).map { i -> Message in
