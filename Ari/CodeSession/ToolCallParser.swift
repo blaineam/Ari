@@ -2808,8 +2808,41 @@ enum ShellWords {
         }
     }
 
-    /// Nil for an unterminated quote or a trailing backslash.
+    /// The command as the shell reads it once `\<newline>` line continuations are
+    /// gone. The shell deletes the pair before it splits words, so
+    /// `find . -exe\<LF>c sh x \;` runs `-exec` and `cat ~/.aw\<LF>s/credentials`
+    /// reads `~/.aws/credentials`; a scanner that keeps the newline sees neither.
+    /// Single-quoted text is literal and keeps its backslashes; inside double
+    /// quotes and bare the pair is removed.
+    static func removingLineContinuations(_ command: String) -> String {
+        guard command.contains("\\\n") else { return command }
+        var out = ""
+        var inSingle = false, inDouble = false
+        let chars = Array(command)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if inSingle {
+                out.append(c)
+                if c == "'" { inSingle = false }
+                i += 1; continue
+            }
+            if c == "\\", i + 1 < chars.count {
+                if chars[i + 1] == "\n" { i += 2; continue }
+                out.append(c); out.append(chars[i + 1]); i += 2; continue
+            }
+            if c == "'" && !inDouble { inSingle = true }
+            else if c == "\"" { inDouble.toggle() }
+            out.append(c); i += 1
+        }
+        return out
+    }
+
+    /// Nil for an unterminated quote or a trailing backslash, or a `#` that
+    /// starts a comment (the shell drops the rest of the line, the scanner would
+    /// read a quote inside it and hide the lines that follow).
     static func split(_ command: String) -> [Word]? {
+        let command = removingLineContinuations(command)
         var words: [Word] = []
         var text = ""
         var expands = false
@@ -2843,6 +2876,8 @@ enum ShellWords {
             case "\\":
                 guard i + 1 < chars.count else { return nil }
                 text.append(chars[i + 1]); started = true; i += 1
+            case "#" where !started:
+                return nil
             case "*", "?", "[":
                 expands = true; text.append(c); started = true
             case "$", "`":
@@ -2920,9 +2955,16 @@ enum ToolSafetyVerifier {
             // amend alone is allowed under smart if not combined with push.
             return nil
 
-        case "write_file", "edit_file", "multiedit", "read_file":
-            if context.envProtection, let path = call.parameters["path"], isSensitiveCredentialPath(path) {
-                return "Credential/secrets path is protected (\(path))"
+        case "write_file", "edit_file", "multiedit", "read_file", "document_read", "document_create",
+             "image_info", "image_resize", "image_convert", "image_adjust", "diff_files", "view_image":
+            // Every tool that reads or writes a file by name: the protection must not
+            // depend on which tool the model picks (`diff_files path1=.env` prints the file).
+            if context.envProtection {
+                for key in ["path", "path1", "path2", "output"] {
+                    if let path = call.parameters[key], isSensitiveCredentialPath(path) {
+                        return "Credential/secrets path is protected (\(path))"
+                    }
+                }
             }
             return nil
 
@@ -3005,6 +3047,15 @@ enum ToolSafetyVerifier {
         if ["document_create", "image_resize", "image_convert", "image_adjust"].contains(tool) {
             let path = call.parameters["path"] ?? call.parameters["output"] ?? ""
             let out = call.parameters["output"] ?? path
+            // `document_create` writes any text to any workspace path: `.git/config`
+            // (core.fsmonitor), a bare repository's files and the tool configs the
+            // formatter trusts get the same hold as the same write through write_file.
+            if touchesGitInternals(path) || touchesGitInternals(out) {
+                return .needsApproval(reason: "Write inside git internals can make git run programs: \(out)")
+            }
+            if CodeSessionManager.isExecutableToolConfig(path) || CodeSessionManager.isExecutableToolConfig(out) {
+                return .needsApproval(reason: "Write to a file that decides what build tools run: \(out)")
+            }
             if !path.isEmpty && context.isPathConfined(path) && (out.isEmpty || context.isPathConfined(out)) {
                 return .safe(reason: "Document/image write confined to workspace")
             }
@@ -3439,7 +3490,14 @@ enum ToolSafetyVerifier {
         let lower = c.lowercased()
         // Reject if install/publish sneaks in
         if matchesAny(c, patterns: elevatedRiskShellPatterns) { return false }
-        return prefixes.contains { lower.hasPrefix($0) }
+        // The prefix must end at a word: `npx eslint-evil --yes` is not `npx eslint`
+        // (npx fetches and runs the package of that name), `npm run testx` is not `npm test`.
+        return prefixes.contains { raw in
+            let prefix = raw.trimmingCharacters(in: .whitespaces)
+            guard lower.hasPrefix(prefix) else { return false }
+            let rest = lower.dropFirst(prefix.count)
+            return rest.isEmpty || rest.first == " " || rest.first == "\t"
+        }
     }
 
     private static func isSafeFormatterOrLinter(_ command: String) -> Bool {
@@ -3449,7 +3507,7 @@ enum ToolSafetyVerifier {
         // `NODE_OPTIONS=--require=./x.js prettier .` is a program the agent chose.
         let binary = ((lower.components(separatedBy: .whitespaces).first ?? "") as NSString).lastPathComponent
         return bins.contains(binary) && !matchesAny(command, patterns: elevatedRiskShellPatterns)
-            || lower.hasPrefix("swift format")
+            || lower == "swift format" || lower.hasPrefix("swift format ")
     }
 
     /// Files that Launch Services runs rather than shows: an agent that can write
@@ -3476,26 +3534,42 @@ enum ToolSafetyVerifier {
     /// program sees a path, so `~/.s""sh/id_rsa`, `~/.s\sh/id_rsa` and
     /// `~/.s?h/id_*` are all the same file; each is checked in the form the
     /// shell would hand over, and a glob is checked against the names it could match.
-    static func commandMentionsCredentialPath(_ command: String) -> Bool {
+    static func commandMentionsCredentialPath(_ rawCommand: String) -> Bool {
+        let command = ShellWords.removingLineContinuations(rawCommand)
         let cleaned = command.filter { !"'\"\\".contains($0) }
-        for text in (cleaned == command ? [command] : [command, cleaned]) where credentialWordCheck(text) { return true }
+        // `$@` and `$*` expand to nothing in a command line, so `~/.a$@ws/credentials`
+        // is `~/.aws/credentials`: the words are also read with them taken out.
+        let withoutEmptyParams = cleaned.replacingOccurrences(of: "$@", with: "").replacingOccurrences(of: "$*", with: "")
+        var texts: [String] = [command]
+        for t in [cleaned, withoutEmptyParams] where !texts.contains(t) { texts.append(t) }
+        for text in texts where credentialWordCheck(text) { return true }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ";|&<>()=:,`"))
-        for word in cleaned.components(separatedBy: separators) where !word.isEmpty {
-            if word.contains(where: { "*?[".contains($0) }) && globCouldNameCredential(word) { return true }
+        for text in [cleaned, withoutEmptyParams] {
+            for word in text.components(separatedBy: separators) where !word.isEmpty {
+                if word.contains(where: { "*?[".contains($0) }) && globCouldNameCredential(word) { return true }
+            }
         }
         return false
     }
 
+    /// Per-user credential folders and files. Matched as a whole path part
+    /// (`.kube/config` after a `cd ~`, not only `~/.kube/config`).
+    private static let credentialFolders = [
+        ".ssh", ".aws", ".gnupg", ".kube", ".docker/config.json", ".config/gcloud", ".config/gh", ".config/op",
+        "library/keychains", ".git-credentials", ".netrc", ".azure", ".oci", ".password-store", ".vault-token",
+        ".terraform.d/credentials", ".config/git/credentials", ".config/doctl", ".npmrc", ".pypirc",
+        "library/cookies", ".zsh_history", ".bash_history",
+    ]
+
     private static func credentialWordCheck(_ command: String) -> Bool {
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`=:,;|&<>()"))
-        let folders = ["/.ssh", "/.aws", "/.gnupg", "/.kube", "/.docker/config.json", "/.config/gcloud", "/.config/gh",
-                       "/library/keychains", "/.git-credentials", "/.netrc"]
         for word in command.components(separatedBy: separators) where !word.isEmpty {
             if isSensitiveCredentialPath(word) { return true }
             let w = word.lowercased()
-            if w.hasPrefix("~/.ssh") || w.hasPrefix("~/.aws") || w.hasPrefix("~/.gnupg") || w.hasPrefix("~/.kube")
-                || w == ".ssh" || w == ".aws" || w == ".gnupg" || w == ".kube" { return true }
-            if folders.contains(where: { w.contains($0) }) { return true }
+            for folder in credentialFolders {
+                if w == folder || w == "~/" + folder || w.hasPrefix(folder + "/") || w.hasPrefix("~/" + folder)
+                    || w.contains("/" + folder) { return true }
+            }
         }
         return false
     }
@@ -3552,18 +3626,35 @@ enum ToolSafetyVerifier {
     /// an external diff driver turns a later `git status` or commit, which are
     /// auto-approved, into running a program the agent chose.
     static func touchesGitInternals(_ path: String) -> Bool {
-        path.replacingOccurrences(of: "\\", with: "/")
+        let parts = path.replacingOccurrences(of: "\\", with: "/")
             .split(separator: "/")
-            .contains { $0.lowercased() == ".git" }
+            .map { $0.lowercased() }
+        if parts.contains(".git") { return true }
+        // A repository does not have to be called `.git`: a folder holding `HEAD`,
+        // `objects/` and `config` is a bare repository that git uses from inside
+        // it (`cd x.git && git show` then runs the `textconv`/`fsmonitor` program
+        // its `config` names). Its own files are the same kind of target.
+        if parts.dropLast().contains(where: { $0.hasSuffix(".git") }) || parts.last?.hasSuffix(".git") == true { return true }
+        if let name = parts.last,
+           ["config", "head", "attributes", "alternates", "packed-refs", "gitdir", "commondir", "config.worktree"].contains(name) {
+            return true
+        }
+        return false
     }
 
-    private static func isSensitiveCredentialPath(_ path: String) -> Bool {
+    /// File names that hold secrets. Shared by the verifier and by the tools that
+    /// read files themselves (`diff_files`, `search_files`, `document_read`), so a
+    /// file the verifier would hold back for approval is not one a differently
+    /// named read tool hands to the model unprompted.
+    static func isSensitiveCredentialPath(_ path: String) -> Bool {
         let p = path.lowercased()
+        let base = (p as NSString).lastPathComponent
+        if base == ".env" || base.hasPrefix(".env.") { return true }
         let names = [
             ".env", ".env.local", ".env.production", ".env.staging",
-            "id_rsa", "id_ed25519", "id_ecdsa", ".pem", ".key", ".p12", ".pfx",
+            "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".pem", ".key", ".p12", ".pfx", ".p8", ".keystore",
             "credentials.json", "service-account", "secrets.json",
-            ".netrc", ".npmrc", ".pypirc", "aws/credentials", "gcloud/credentials"
+            ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".htpasswd", "aws/credentials", "gcloud/credentials"
         ]
         if names.contains(where: { p.hasSuffix($0) || p.contains("/\($0)") || p == $0 }) {
             return true
@@ -3590,6 +3681,7 @@ enum ToolSafetyVerifier {
     /// than to `/dev/null` or a descriptor (`2>&1`), or an unterminated quote.
     /// Quoted text is literal, so `grep "a;b" f` stays one segment.
     static func shellSegments(_ command: String) -> [String]? {
+        let command = ShellWords.removingLineContinuations(command)
         var segments: [String] = []
         var current = ""
         var quote: Character?
@@ -3618,6 +3710,13 @@ enum ToolSafetyVerifier {
             case "'", "\"":
                 quote = c; current.append(c)
             case "`": return nil
+            case "#":
+                // A comment: the shell ignores the rest of the line, but a quote inside
+                // it would open a "string" here that swallows the real commands on the
+                // lines below (`echo hi # '` LF `evil` LF `#'` is `echo` and `evil`).
+                let atWordStart = current.isEmpty || current.last.map { $0 == " " || $0 == "\t" } == true
+                if atWordStart { return nil }
+                current.append(c)
             case "$":
                 // `$'...'` / `$"..."`: ANSI-C quoting lets `\'` sit inside the
                 // quotes for bash while this scanner (where a backslash is literal

@@ -2421,12 +2421,38 @@ class CodeSessionManager: ObservableObject {
         return (found.0, url)
     }
 
+    /// The credential protection `read_file` applies, for every other tool that
+    /// reads a file by name (`diff_files path1=.env` prints it as a diff,
+    /// `document_read` extracts it). `batch` and sub-agents reach these tools
+    /// without the verifier, so the check lives here and not only there.
+    private func refuseProtectedRead(_ path: String) throws {
+        guard envProtection, ToolSafetyVerifier.isSensitiveCredentialPath(path) else { return }
+        throw ToolError.general("⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Disable credential protection in Code Session settings if you need this.")
+    }
+
+    /// Writes that turn a later auto-approved command into running a program:
+    /// git internals (`.git/config`, a bare repository's files), and a credentials file.
+    /// Only the tools that skip the verifier call this (document/image output, sub-agents).
+    private func refuseProtectedWrite(_ path: String) throws {
+        if ToolSafetyVerifier.touchesGitInternals(path) {
+            throw ToolError.general("Refusing to write inside git internals (\(path)): a git config or hook there runs programs. Edit it yourself if you need to.")
+        }
+        if envProtection, ToolSafetyVerifier.isSensitiveCredentialPath(path) {
+            throw ToolError.general("⚠️ Security: '\(path)' is a credentials file and is protected.")
+        }
+    }
+
     private func executeDocumentRead(path: String) throws -> String {
+        try refuseProtectedRead(path)
         let (_, url) = try resolveWorkspaceFile(path)
         return try DocumentToolkit.extractText(from: url)
     }
 
     private func executeDocumentCreate(path: String, format: String, content: String) throws -> String {
+        try refuseProtectedWrite(path)
+        if Self.isExecutableToolConfig(path) {
+            throw ToolError.general("document_create does not write build or formatter configuration (\(path)); use write_file so it is reviewed.")
+        }
         guard isPathStrictlyConfinedToAnyWorkspace(path) else {
             throw ToolError.general("Path not confined to workspace: \(path)")
         }
@@ -2489,6 +2515,7 @@ class CodeSessionManager: ObservableObject {
             let ext = (path as NSString).pathExtension
             outRel = "\(base)_resized.\(ext.isEmpty ? "png" : ext)"
         }
+        try refuseProtectedWrite(outRel)
         guard isPathStrictlyConfinedToAnyWorkspace(outRel) else {
             throw ToolError.general("Path not confined to workspace: \(outRel)")
         }
@@ -2500,6 +2527,7 @@ class CodeSessionManager: ObservableObject {
 
     private func executeImageConvert(path: String, output: String) throws -> String {
         let (_, src) = try resolveWorkspaceFile(path)
+        try refuseProtectedWrite(output)
         guard isPathStrictlyConfinedToAnyWorkspace(output) else {
             throw ToolError.general("Path not confined to workspace: \(output)")
         }
@@ -2519,6 +2547,7 @@ class CodeSessionManager: ObservableObject {
             let ext = (path as NSString).pathExtension
             outRel = "\(base)_adjusted.\(ext.isEmpty ? "png" : ext)"
         }
+        try refuseProtectedWrite(outRel)
         guard isPathStrictlyConfinedToAnyWorkspace(outRel) else {
             throw ToolError.general("Path not confined to workspace: \(outRel)")
         }
@@ -3202,6 +3231,21 @@ class CodeSessionManager: ObservableObject {
             )
         }
 
+        // A sub-agent's writes never pass the verifier (no approval card, no `.git`
+        // hold), so the holds that matter for what a later auto-approved command runs
+        // are enforced here: its isolated worktree's `.git` file and any git config
+        // it could plant (`gitdir: ./x` then `git status` from the parent session).
+        if subagentDepth > 0, ["write_file", "edit_file", "multiedit", "patch", "undo_edit"].contains(call.tool) {
+            var paths: [String] = []
+            if let p = call.parameters["path"] { paths.append(p) }
+            if let changesJSON = call.parameters["changes"],
+               let data = changesJSON.data(using: .utf8),
+               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                paths += changes.compactMap { $0["path"] as? String }
+            }
+            for p in paths { try refuseProtectedWrite(p) }
+        }
+
         // MARK: Plan Mode guard — block destructive tools (only .ari/plan.md writes allowed)
         if sessionMode == .plan {
             let blockedInPlan: Set<String> = ["write_file", "edit_file", "multiedit", "patch", "run_command"]
@@ -3235,7 +3279,7 @@ class CodeSessionManager: ObservableObject {
                     if pattern == ".env" && (filename == ".env" || filename.hasPrefix(".env.")) { return true }
                     return false
                 })
-                if isSensitive {
+                if isSensitive || ToolSafetyVerifier.isSensitiveCredentialPath(path) {
                     #if os(macOS)
                     return "⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Use 'run_command' with 'grep' to read only specific non-sensitive lines, or disable credential protection in Code Session settings."
                     #else
@@ -5294,6 +5338,17 @@ class CodeSessionManager: ObservableObject {
                                   "go.mod", "go.work", "pyproject.toml", "setup.py", "setup.cfg", "conftest.py", "gemfile",
                                   "rakefile", ".ruff.toml", "ruff.toml", "rustfmt.toml", ".rustfmt.toml", "build.gradle", "pom.xml"]
         if exact.contains(name) { return true }
+        if name.hasPrefix(".swift-format") || name.hasPrefix("babel.config") || name.hasPrefix(".babelrc")
+            || name.hasPrefix("mise.") || name.hasPrefix(".mise.") || name == ".tool-versions" || name == ".envrc"
+            || name.hasPrefix("bunfig") || name.hasPrefix("deno.json") || name == ".pnp.cjs" || name == ".pnp.loader.mjs" {
+            return true
+        }
+        // `npx prettier` / `npx tsc` run whatever sits in node_modules, a venv or a
+        // vendored bundle: the post-edit formatter would run code the agent wrote there.
+        let parts = path.replacingOccurrences(of: "\\", with: "/").lowercased().split(separator: "/").map(String.init)
+        if parts.contains(where: { ["node_modules", ".yarn", "venv", ".venv", "site-packages", ".bundle", "vendor"].contains($0) }) {
+            return true
+        }
         // SwiftPM build-tool plugins and macros live in these folders.
         let lowered = path.lowercased()
         return lowered.hasPrefix("plugins/") || lowered.contains("/plugins/") || lowered.contains(".cargo/")
@@ -5433,7 +5488,8 @@ class CodeSessionManager: ObservableObject {
     private func executeMCPTool(toolName: String, parameters: [String: String]) async throws -> String {
         let mcpManager = MCPManager.shared
 
-        // Find which server has this tool
+        // Find which server has this tool (names are unique across servers:
+        // MCPManager.refreshAllTools keeps only the first-configured server's copy).
         guard let discovered = mcpManager.allTools.first(where: { $0.tool.name == toolName }) else {
             throw ToolError.unknownTool("mcp:\(toolName) — tool not found on any connected MCP server")
         }
@@ -5803,6 +5859,15 @@ class CodeSessionManager: ObservableObject {
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: fullPath, isDirectory: &isDir), !isDir.boolValue else { continue }
 
+            // Credential files by name, and any file that is really somewhere else: a
+            // symlink in a cloned repository (`docs/notes.txt -> ~/.ssh/id_rsa`) is read
+            // through by `contents(atPath:)`, which read_file's path check would refuse.
+            if envProtection && ToolSafetyVerifier.isSensitiveCredentialPath(filePath) { continue }
+            if (try? fm.attributesOfItem(atPath: fullPath))?[.type] as? FileAttributeType == .typeSymbolicLink {
+                let relativeToWorkspace = (path as NSString).appendingPathComponent(filePath)
+                guard workspace.isPathStrictlyConfined(relativeToWorkspace) else { continue }
+            }
+
             // Skip binary files (check first few bytes)
             guard let data = fm.contents(atPath: fullPath),
                   data.count < 2_000_000, // Skip files > 2MB
@@ -5839,6 +5904,8 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.noWorkspace
         }
 
+        try refuseProtectedRead(path1)
+        if let path2 { try refuseProtectedRead(path2) }
         // Raw contents: readFile's "N\t" line-number prefixes would make
         // every line after an insertion look changed.
         let content1 = try workspace.readRawFile(relativePath: path1)

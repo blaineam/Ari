@@ -744,6 +744,40 @@ final class CodeSessionToolExecutionTests: CodeSessionManagerTestCase {
         XCTAssertTrue(prompt.contains("2. second/ (\(second.path))"))
     }
 
+    // MARK: - Rescan 3: credential files and git internals through the other tools
+
+    func testOtherFileToolsHonourCredentialProtectionAndGitInternals() async throws {
+        let fm = FileManager.default
+        try "API_KEY=hunter2\n".write(to: workspace.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+        try "{\"token\":\"hunter2\"}".write(to: workspace.appendingPathComponent("secrets.json"), atomically: true, encoding: .utf8)
+        try "hunter2 public\n".write(to: workspace.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        m.envProtection = true
+
+        let diff = await runError("diff_files", ["path1": ".env", "content": ""])
+        XCTAssertTrue(diff?.localizedDescription.contains("credentials") == true)
+        _ = await runError("document_read", ["path": "secrets.json"])
+        let batch = try await run("batch", ["calls": #"[{"tool":"read_file","path":"secrets.json"}]"#])
+        XCTAssertFalse(batch.contains("hunter2"), "batch must not reach a credentials file read_file refuses")
+
+        let found = try await run("search_files", ["pattern": "hunter2", "path": "."])
+        XCTAssertTrue(found.contains("notes.txt"))
+        XCTAssertFalse(found.contains("secrets.json"), found)
+
+        // A symlink inside the workspace to a file outside it is not searched.
+        let outside = root.appendingPathComponent("outside-secret.txt")
+        try "hunter2 outside\n".write(to: outside, atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: workspace.appendingPathComponent("link.txt"), withDestinationURL: outside)
+        let viaLink = try await run("search_files", ["pattern": "outside", "path": "."])
+        XCTAssertFalse(viaLink.contains("link.txt"), viaLink)
+
+        for path in [".git/config", "evil.git/config"] {
+            let err = await runError("document_create", ["path": path, "format": "txt", "content": "[core]\n"])
+            XCTAssertTrue(err?.localizedDescription.contains("git internals") == true, path)
+            XCTAssertFalse(fm.fileExists(atPath: workspace.appendingPathComponent(path).path), path)
+        }
+        _ = await runError("document_create", ["path": ".prettierrc", "format": "txt", "content": "{}"])
+    }
+
     // MARK: - Documents and images through the tool surface
 
     func testDocumentAndImageToolsStayInsideTheWorkspace() async throws {

@@ -779,6 +779,13 @@ public class MLXModelDownloader: ObservableObject {
 
     /// Resolve a model directory, checking mlx-models/ first then the Hub cache
     public static func resolveModelDirectory(_ modelName: String) -> URL? {
+        // The name can come from a Shortcut, the local API (`Local::<name>`) or a
+        // stored selection: it names a folder under the models/Hub directories and
+        // never climbs out of them (`../../some/dir` would load weights from anywhere).
+        if modelName.isEmpty || modelName.hasPrefix("/") || modelName.hasPrefix("~")
+            || modelName.split(separator: "/", omittingEmptySubsequences: false).contains("..") {
+            return nil
+        }
         // 1. Check mlx-models/ (may be symlink to Hub cache)
         let mlxDir = modelsDirectory.appendingPathComponent(modelName)
         let mlxResolved = mlxDir.resolvingSymlinksInPath()

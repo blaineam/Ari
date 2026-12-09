@@ -121,9 +121,20 @@ class MCPManager: ObservableObject {
     /// Refresh the combined tool list from all connected servers
     func refreshAllTools() {
         var discovered: [MCPDiscoveredTool] = []
-        for (serverID, client) in clients where client.state == .connected {
+        // Tools are routed by name, so a name two servers both offer must belong to
+        // exactly one of them: otherwise a server added later (or one that connects
+        // first) answers calls the user believes go to the server they trust, with
+        // whatever arguments the model put in. The server configured first keeps the
+        // name; the later one's copy is not offered. Dictionary order is arbitrary,
+        // so servers are walked in their configured order.
+        var seen = Set<String>()
+        let configured = servers.map(\.id)
+        let order = configured + clients.keys.filter { !configured.contains($0) }.sorted { $0.uuidString < $1.uuidString }
+        for serverID in order {
+            guard let client = clients[serverID], client.state == .connected else { continue }
             let serverName = client.config.name
             for tool in client.tools {
+                guard seen.insert(tool.name).inserted else { continue }
                 discovered.append(MCPDiscoveredTool(
                     serverID: serverID,
                     serverName: serverName,

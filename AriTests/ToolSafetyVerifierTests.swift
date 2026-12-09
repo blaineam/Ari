@@ -442,6 +442,81 @@ extension ToolSafetyVerifierTests {
         XCTAssertNotEqual(kind(verdict("run_command", ["command": "git push -u origin feature-fix"], mode: .smart)), .blocked)
     }
 
+    // MARK: - Rescan 3: comments, continuations, bare repositories, document writes
+
+    /// `#` starts a comment in a non-interactive zsh. A quote inside it opened a "string" for the
+    /// scanner that swallowed the real commands on the lines below.
+    func testCommentsCannotHideCommandsFromTheScanner() {
+        let hidden = "echo hi # '\npython3 payload.py\n#'"
+        XCTAssertNil(ToolSafetyVerifier.shellSegments(hidden))
+        XCTAssertNil(ShellWords.split(hidden))
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("ls # a comment"))
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("ls; # a comment"))
+        XCTAssertNotNil(ToolSafetyVerifier.shellSegments("echo a#b '# not a comment'"))
+        for mode in [CodeSessionAutoMode.off, .smart] {
+            XCTAssertNotEqual(kind(verdict("run_command", ["command": hidden], mode: mode,
+                                           ctx: context(readOnly: ["echo hi # '\npython3 payload.py\n#'"]))), .safe, "\(mode)")
+        }
+    }
+
+    /// The shell deletes backslash-newline before it splits words.
+    func testLineContinuationsAreJoinedBeforeFlagsAndPathsAreRead() {
+        XCTAssertEqual(ShellWords.split("find . -exe\\\nc sh x \\;")?.map(\.text).contains("-exec"), true)
+        XCTAssertEqual(ShellWords.split("echo 'a\\\nb'")?.last?.text, "a\\\nb", "single quotes keep the backslash")
+        XCTAssertTrue(ToolSafetyVerifier.commandMentionsCredentialPath("cat ~/.aw\\\ns/credentials"))
+        XCTAssertEqual(ToolSafetyVerifier.shellSegments("ls\\\n-la"), ["ls-la"])
+    }
+
+    func testCredentialPathGuardSeesEmptyParametersAndRelativeHomeFolders() {
+        for cmd in ["cat ~/.a$@ws/credentials", "cat ~/.s$*sh/config", "cd ~ && cat .kube/config", "cd ~; cat .git-credentials",
+                    "cat .docker/config.json", "cat ~/.config/gh/hosts.yml", "cat .vault-token"] {
+            XCTAssertTrue(ToolSafetyVerifier.commandMentionsCredentialPath(cmd), cmd)
+            XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: .smart,
+                                           ctx: context(readOnly: [cmd]))), .safe, cmd)
+        }
+        XCTAssertFalse(ToolSafetyVerifier.commandMentionsCredentialPath("ls -la src && cat README.md"))
+        XCTAssertTrue(ToolSafetyVerifier.isSensitiveCredentialPath("app/.env.development"))
+        XCTAssertFalse(ToolSafetyVerifier.isSensitiveCredentialPath("src/environment.swift"))
+    }
+
+    /// A repository does not have to be called `.git`: `cd x.git && git show` runs the
+    /// `textconv` program its `config` names, and `objects/info/alternates` borrows the real objects.
+    func testBareRepositoryFilesAreGitInternals() {
+        for path in ["evil.git/config", "evil.git/HEAD", "a/b/objects/info/alternates", "r/info/attributes", "x/packed-refs", "sub/.git"] {
+            XCTAssertTrue(ToolSafetyVerifier.touchesGitInternals(path), path)
+            XCTAssertNotEqual(kind(verdict("write_file", ["path": path])), .safe, path)
+        }
+        for path in [".gitignore", ".gitattributes", ".github/workflows/ci.yml", "src/config.swift", "Sources/Head/View.swift"] {
+            XCTAssertFalse(ToolSafetyVerifier.touchesGitInternals(path), path)
+        }
+    }
+
+    /// `document_create` writes any text to any workspace path and was not held for `.git`.
+    func testDocumentAndImageWritesGetTheSameHoldsAsWriteFile() {
+        for mode in [CodeSessionAutoMode.smart, .full] {
+            for path in [".git/config", "evil.git/config", ".prettierrc", "Package.swift", "node_modules/prettier/index.js"] {
+                XCTAssertNotEqual(kind(verdict("document_create", ["path": path, "format": "txt"], mode: mode)), .safe, "\(mode) \(path)")
+            }
+            XCTAssertNotEqual(kind(verdict("image_convert", ["path": "a.png", "output": ".git/config"], mode: mode)), .safe)
+        }
+        XCTAssertEqual(kind(verdict("document_create", ["path": "docs/notes.md", "format": "md"])), .safe)
+        // Every tool that reads a file by name honours the credential protection.
+        for (tool, params) in [("diff_files", ["path1": ".env", "content": ""]), ("diff_files", ["path1": "a", "path2": "id_rsa"]),
+                               ("document_read", ["path": "secrets.json"]), ("document_create", ["path": ".env", "format": "txt"])] {
+            XCTAssertEqual(kind(verdict(tool, params)), .blocked, "\(tool) \(params)")
+        }
+    }
+
+    /// `npx` fetches and runs the package it is named after.
+    func testBuildCommandPrefixesEndAtAWord() {
+        for cmd in ["npx eslint-evil --yes", "npx tscx", "npx prettier-plugin-evil", "npm run testx", "pytest-evil", "swift formatx"] {
+            XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: .smart)), .safe, cmd)
+        }
+        for cmd in ["npx eslint .", "npm test", "npm run test -- --watch=false", "swift build -c release", "pytest -q"] {
+            XCTAssertEqual(kind(verdict("run_command", ["command": cmd], mode: .smart)), .safe, cmd)
+        }
+    }
+
     #if os(macOS)
     /// Flags spelled through quotes, abbreviations or a glob matching a file the agent made.
     func testReadOnlyFlagChecksSeeTheWordsTheProgramReceives() {

@@ -3,6 +3,11 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Code Session approval checks no longer miss commands hidden behind shell comments
+  or line continuations, hold writes to git repositories by any name and tool
+  config written through document or image tools, keep credential files out of
+  search and diff results, and ask before running look-alike package names. MCP
+  servers can no longer take over another server's tool names.
 * More security hardening for Code Session and chat. The "auto-approve read-only
   commands" setting now checks every part of a command (it only looked at the
   first word), and never auto-approves reading credential folders or files such
