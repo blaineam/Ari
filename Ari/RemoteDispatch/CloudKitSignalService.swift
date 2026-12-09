@@ -629,8 +629,20 @@ class CloudKitSignalService: ObservableObject {
     }
 
     /// Route every signal to its callback with its own embedded payload.
+    /// Signals already routed (type, context, send time): a zone re-fetch (token reset, restored device) re-delivers records for up to an hour,
+    /// and an old approval or queue signal must not act twice (round 11).
+    private var routedSignalKeys: [String] = []
+    private var routedSignalSet: Set<String> = []
+    /// An approval older than this is never acted on (the consumers already ignore requests older than five minutes).
+    static let approvalSignalMaxAge: TimeInterval = 300
+
     func route(_ incoming: [IncomingSignal]) {
         for signal in incoming {
+            let key = "\(signal.type)|\(signal.contextID ?? "")|\(signal.timestamp.timeIntervalSince1970)|\(signal.payload?.count ?? 0)"
+            if routedSignalSet.contains(key) { continue }
+            routedSignalSet.insert(key); routedSignalKeys.append(key)
+            if routedSignalKeys.count > 500 { routedSignalSet.remove(routedSignalKeys.removeFirst()) }
+            if signal.type == "approval", Date().timeIntervalSince(signal.timestamp) > Self.approvalSignalMaxAge { continue }
             let payloadNote = signal.payload.map { " payload=\($0.count)B" } ?? ""
             print("☁️ [CloudKitSignal] Processing signal: \(signal.type)\(payloadNote)")
             switch signal.type {

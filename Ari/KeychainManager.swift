@@ -166,6 +166,10 @@ public final class KeychainManager {
     @discardableResult
     public func setData(_ data: Data, forKey key: String) -> Bool {
         if let store = memoryStore { store.write(key, data); return true }
+        // Round 11: keep the previous value so that a failed add (device locked, interaction not allowed, iCloud conflict) cannot leave the
+        // key empty: the delete-then-add used to turn a failed update into the loss of the working credential.
+        var previous: Data?
+        if case .found(let old) = readData(forKey: key) { previous = old }
         // First try to delete any existing item
         delete(forKey: key)
         liveOnly()
@@ -217,6 +221,17 @@ public final class KeychainManager {
 
         if status != errSecSuccess {
             print("Warning: [KeychainManager] Failed to store \(key): \(status)")
+            if let previous {
+                // Put the old value back (same attributes as the new add, the old bytes).
+                var restore = query
+                restore[kSecValueData as String] = previous
+                var rs = SecItemAdd(restore as CFDictionary, nil)
+                if rs != errSecSuccess && rs != errSecDuplicateItem {
+                    restore[kSecAttrSynchronizable as String] = false
+                    rs = SecItemAdd(restore as CFDictionary, nil)
+                }
+                if rs != errSecSuccess { print("Warning: [KeychainManager] Could not restore the previous value of \(key): \(rs)") }
+            }
             return false
         }
 

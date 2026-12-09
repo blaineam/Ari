@@ -837,14 +837,26 @@ class MCPClient: ObservableObject {
 
     private func sendStdioRequest(id: Int, body: Data) async throws -> Any {
         try ensureStdioProcess()
-        try writeStdioMessage(body)
-
+        // Round 11: register the waiting request BEFORE the write (a fast server's reply used to arrive with nobody to give it to, and the
+        // caller hung for good) and give it a time limit (a server that never answers used to hold the tool loop forever).
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Any, Error>) in
             stdioLock.lock()
             pendingStdio[id] = cont
             stdioLock.unlock()
+            do { try writeStdioMessage(body) } catch {
+                stdioLock.lock(); let c = pendingStdio.removeValue(forKey: id); stdioLock.unlock()
+                c?.resume(throwing: error)
+                return
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.stdioRequestTimeout) { [weak self] in
+                guard let self else { return }
+                self.stdioLock.lock(); let c = self.pendingStdio.removeValue(forKey: id); self.stdioLock.unlock()
+                c?.resume(throwing: MCPError.timedOut)
+            }
         }
     }
+
+    static let stdioRequestTimeout: TimeInterval = 60
 
     private func sendStdioNotification(body: Data) async throws {
         try ensureStdioProcess()
@@ -1019,9 +1031,11 @@ enum MCPError: LocalizedError {
     case stdioUnavailable
     case stdioMisconfigured
     case stdioDisconnected
+    case timedOut
 
     var errorDescription: String? {
         switch self {
+        case .timedOut: return "The MCP server did not answer in time"
         case .invalidResponse: return "Invalid response from MCP server"
         case .authenticationRequired: return "Authentication required"
         case .accessForbidden: return "Access forbidden"

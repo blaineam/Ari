@@ -1104,6 +1104,14 @@ class ToolCallParser {
         return seen
     }
 
+    private static let priorityParameterNames: Set<String> = [
+        "path", "path1", "path2", "file_path", "filepath", "file", "filename", "command", "cmd", "content", "contents", "text", "search", "replace",
+        "old_string", "new_string", "old_str", "new_str", "pattern", "query", "url", "urls", "timeout", "start_line", "end_line", "offset", "limit",
+        "line", "character", "operation", "output", "input", "format", "width", "height", "app", "key", "keys", "selector", "ref", "tab_id",
+        "changes", "message", "branch", "name", "mode", "prompt", "description", "agent", "title", "items", "todos", "id", "type", "recursive",
+        "include", "exclude", "glob", "regex", "case_sensitive", "context", "force", "ref_name", "new_path", "value", "expression", "script",
+    ]
+
     /// Extract tool calls where the outer XML tag name IS the tool name and child tags are parameters.
     /// Example: <read_file><path>foo.swift</path><start_line>10</start_line></read_file>
     private static func extractSimpleElementXMLCalls(from text: String) -> [ToolCall] {
@@ -1121,7 +1129,11 @@ class ToolCallParser {
 
             // Extract child element tags as parameters: <param_name>value</param_name>
             var params: [String: String] = [:]
-            for child in boundedElementBlocks(names: openingElementNames(in: body), in: body) {
+            // Round 11: a `<content>` full of HTML (80+ distinct tags) used to use up the name budget before `<path>` after it was reached, so the
+            // call lost its path. The parameter names a tool really takes are scanned first; other tags fill what is left of the budget.
+            let seenNames = openingElementNames(in: body, limit: 400)
+            let childNames = seenNames.filter { priorityParameterNames.contains($0.lowercased()) } + seenNames.filter { !priorityParameterNames.contains($0.lowercased()) }
+            for child in boundedElementBlocks(names: childNames, in: body) {
                 params[child.name] = String(body[child.body])
             }
 

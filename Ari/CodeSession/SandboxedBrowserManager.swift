@@ -168,16 +168,24 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
                                                            loopbackPorts: LoopbackPorts.trustedPorts, openWeb: openWebBrowsingEnabled)
         guard json != appliedPolicyJSON else { return }
         appliedPolicyJSON = json
-        if let old = policyList {
-            contentController.remove(old)
-            policyList = nil
+        guard let json else {
+            if let old = policyList { contentController.remove(old); policyList = nil }
+            return
         }
-        guard let json else { return }
+        // Round 11: compile the new list FIRST and swap afterwards. The old list used to be removed before the new one compiled, so subresource
+        // loads ran with no private-range or loopback block while a compile was pending, or for good when it failed. A compile that fails now
+        // installs a block-everything list (the page does not load its subresources) instead of leaving the gap.
         Task { @MainActor [weak self] in
-            guard let id = self?.policyID,
-                  let list = try? await WKContentRuleListStore.default()
-                .compileContentRuleList(forIdentifier: id, encodedContentRuleList: json),
-                  let self, self.appliedPolicyJSON == json else { return }
+            guard let id = self?.policyID else { return }
+            let store = WKContentRuleListStore.default()
+            var list = try? await store?.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
+            if list == nil {
+                let blockAll = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#
+                list = try? await store?.compileContentRuleList(forIdentifier: id, encodedContentRuleList: blockAll)
+                self?.appliedPolicyJSON = nil   // try the real list again at the next call
+            }
+            guard let self, let list, self.appliedPolicyJSON == json || self.appliedPolicyJSON == nil else { return }
+            if let old = self.policyList { self.contentController.remove(old) }
             self.contentController.add(list)
             self.policyList = list
         }

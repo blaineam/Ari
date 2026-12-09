@@ -805,5 +805,12 @@ do {
 }
 #endif
 
+do {
+    var html = ""
+    for i in 0..<120 { html += "<tag\(i)>x</tag\(i)>" }
+    let calls = ToolCallParser.parse(from: "<write_file><content>" + html + "</content><path>x.txt</path></write_file>")
+    check9("R11 EXPLOIT-turned-regression: a call whose content has 120 distinct tags keeps its path", calls.count == 1 && calls[0].parameters["path"] == "x.txt", "\(calls.map(\.parameters))")
+}
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)
