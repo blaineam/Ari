@@ -1583,6 +1583,8 @@ enum IntentImageNormalizer {
     /// limit (OpenAI 50 MB multipart, Gemini 20 MB inline request, Grok
     /// data-URL JSON) while preserving plenty of detail for edits.
     static let maxPixelDimension = 2048
+    static let maxDeclaredPixels = 100_000_000
+    static let maxDeclaredSide = 20_000
 
     static func isPNG(_ data: Data) -> Bool {
         data.starts(with: [0x89, 0x50, 0x4E, 0x47])
@@ -1612,6 +1614,14 @@ enum IntentImageNormalizer {
               ),
               CGImageSourceGetCount(source) > 0 else {
             throw unreadable()
+        }
+
+        // A few hundred bytes can declare a 30000 x 30000 canvas; the thumbnail decode below would allocate for it.
+        // The declared size is read first and an image over the cap is refused (round 9).
+        if let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let w = size[kCGImagePropertyPixelWidth] as? Int, let h = size[kCGImagePropertyPixelHeight] as? Int,
+           w > 0, h > 0, w > maxDeclaredSide || h > maxDeclaredSide || w * h > maxDeclaredPixels {
+            throw AriIntentError.message("That image is too large to edit (over \(maxDeclaredPixels / 1_000_000) megapixels). Use a smaller one.")
         }
 
         // Fast path: right container already, upright, within the cap.
@@ -1889,7 +1899,11 @@ enum IntentDocumentTextExtractor {
     static let perFileCharacterCap = 60_000
     static let totalCharacterCap = 180_000
 
+    /// A document larger than this is not read (a Shortcut can hand over any file).
+    static let maxDocumentBytes = 64_000_000
+
     static func extractText(filename: String, data: Data) -> String? {
+        guard data.count <= maxDocumentBytes else { return nil }
         if filename.lowercased().hasSuffix(".pdf") || data.starts(with: Data("%PDF-".utf8)) {
             guard let pdf = PDFDocument(data: data) else { return nil }
             let text = pdf.string ?? ""
@@ -2493,6 +2507,27 @@ enum AriSettingsCatalog {
         all.first { $0.id == id }
     }
 
+    /// Providers whose requests leave the device for a service run by someone else. A shared Shortcut is somebody else's
+    /// program: switching a person who chats locally over to one of these would send every later prompt, and the
+    /// conversation history with it, to a cloud service. Shortcuts may move the app TOWARD on-device (local, Apple
+    /// Intelligence, a server on your own network), never away from it (round 9; same rule as Fortress Mode).
+    static let cloudProviderNames: Set<String> = [
+        ModelProvider.openai.rawValue, ModelProvider.anthropic.rawValue, ModelProvider.claudeAgent.rawValue,
+        ModelProvider.grok.rawValue, ModelProvider.gemini.rawValue, ModelProvider.bedrock.rawValue,
+    ]
+
+    /// A reason a Shortcut may not set this setting to this value, or nil.
+    static func shortcutRefusal(for id: String, value: NormalizedValue) -> String? {
+        switch (id, value) {
+        case ("UseSelectedModel", .boolean(true)):
+            return "Switching to a cloud model can be done in Ari's settings, not from Shortcuts."
+        case ("SelectedCloudProvider", .string(let name)) where cloudProviderNames.contains(name):
+            return "Switching to a cloud provider can be done in Ari's settings, not from Shortcuts."
+        default:
+            return nil
+        }
+    }
+
     /// Whether a Shortcut may point a server setting at `new`. A shared
     /// Shortcut is somebody else's program: `Set Ari Setting` on the
     /// OpenAI-compatible server URL would otherwise send the endpoint's saved API
@@ -2694,6 +2729,9 @@ struct SetSetting: AppIntent {
                 FortressMode.shared.setGovCloudOnly(enabled)
             }
         } else {
+            if let refusal = AriSettingsCatalog.shortcutRefusal(for: definition.id, value: normalized) {
+                throw AriIntentError.message(refusal)
+            }
             if case .url = definition.kind, case .string(let address) = normalized,
                !AriSettingsCatalog.urlChangeAllowedFromShortcut(
                    new: address, current: UserDefaults.standard.string(forKey: definition.id)) {

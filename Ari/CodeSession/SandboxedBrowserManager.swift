@@ -399,8 +399,23 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
                     + (16...31).map({ "172\\.\($0)\\." }) {
                     rules.append(rule(scheme + prefix, "block"))
                 }
-                rules.append(rule(scheme + "[^/?#]*\\.local[/?#:]", "block"))
-                rules.append(rule(scheme + "[^/?#]*\\.ts\\.net[/?#:]", "block"))
+                // Round 9: every other spelling of "inside the network". An IPv6 literal (`[fd00::1]`, `[fe80::1]`,
+                // `[::ffff:10.0.0.1]`) is never a public subresource host; a name with no dot (`router`, `nas`) or only
+                // digits (`2130706433`, `0x7f000001`) resolves locally; `127.1` is loopback; a userinfo section
+                // (`https://x@10.0.0.1/`) hides the real host from a prefix rule; and the private name suffixes.
+                // (Content-rule regexes have no alternation or groups: each spelling is its own rule, and a host that ends the
+                // URL is a second rule with `$`.)
+                rules.append(rule(scheme + "\\[", "block"))
+                rules.append(rule(scheme + "127\\.", "block"))
+                rules.append(rule(scheme + "[^/?#]*@", "block"))
+                for tail in ["[/?#:]", "$"] {
+                    rules.append(rule(scheme + "[^/?#.:@]+" + tail, "block"))
+                    rules.append(rule(scheme + "[0-9]+" + tail, "block"))
+                    rules.append(rule(scheme + "0x[0-9a-f]+" + tail, "block"))
+                    for suffix in ["internal", "lan", "home\\.arpa", "intranet", "corp", "localhost", "private", "local", "ts\\.net"] {
+                        rules.append(rule(scheme + "[^/?#]*\\." + suffix + tail, "block"))
+                    }
+                }
             }
         } else {
             rules = [rule("^https?://", "block"), rule("^wss?://", "block")]
@@ -557,7 +572,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         }
 
         if h == "localhost" || h.hasSuffix(".localhost") || h.hasSuffix(".local") || h.hasSuffix(".internal")
-            || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") || h.hasSuffix(".intranet") || h.hasSuffix(".corp") {
+            || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") || h.hasSuffix(".intranet") || h.hasSuffix(".corp")
+            || h.hasSuffix(".ts.net") || h.hasSuffix(".private") || h.hasSuffix(".test") || h.hasSuffix(".example") || h == "ts.net" {
             return true
         }
         // A bare single-label name ("router", "nas") resolves through the
@@ -1690,6 +1706,23 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
                 decisionHandler(.cancel); return
             }
             if Self.isAllowed(url, openWebEnabled: openWebBrowsingEnabled) {
+                // A public-looking name can point inside the network (`10.0.0.10.nip.io`, `localtest.me`, a tailnet host
+                // behind a public CNAME). Every main-frame and iframe navigation and redirect under Open Web is resolved first,
+                // with the same check web_fetch uses (round 9). The address the connection really uses is not pinned, so a name
+                // that answers differently on the second lookup is a residual (DNS rebinding).
+                if url.scheme?.lowercased() == "https", !Self.isLoopback(url), !Self.isTrustedCDN(url) {
+                    let isMain = navigationAction.targetFrame?.isMainFrame != false
+                    Task { @MainActor [weak self] in
+                        let refusal = await Task.detached { SandboxedBrowserManager.webFetchRefusal(for: url) }.value
+                        if refusal != nil {
+                            if isMain { self?.lastBlockedURL = url.absoluteString }
+                            decisionHandler(.cancel)
+                        } else {
+                            decisionHandler(.allow)
+                        }
+                    }
+                    return
+                }
                 decisionHandler(.allow); return
             }
             // about:blank / about:srcdoc used internally and by some SPA shells

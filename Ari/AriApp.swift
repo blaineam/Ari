@@ -345,15 +345,21 @@ enum AriURLRoute: Equatable {
         guard raw.hasPrefix("/") else { return nil }
         return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
     }
+    static let maxLumaLookCharacters = 500
     /// The words, name and intensity in a luma-look URL.
     static func lumaLook(in url: URL) -> (look: String, name: String?, intensity: Double?, keepAsPreset: Bool)? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? {
             items.first(where: { $0.name == name })?.value.flatMap { $0.isEmpty ? nil : $0 }
         }
-        guard let look = value("look")?.trimmingCharacters(in: .whitespacesAndNewlines), !look.isEmpty else { return nil }
+        // A link from any web page or message reaches here, and the words are sent to the current model: bounded
+        // (a look is a few words), and the intensity is 0...100 as Luma reads it (round 9).
+        guard let look = value("look")?.trimmingCharacters(in: .whitespacesAndNewlines), !look.isEmpty,
+              look.count <= maxLumaLookCharacters else { return nil }
         let preset = ["1", "true", "yes"].contains(value("preset")?.lowercased() ?? "")
-        return (look, value("name"), value("intensity").flatMap(Double.init), preset)
+        let name = value("name").map { String($0.prefix(80)) }
+        let intensity = value("intensity").flatMap(Double.init).flatMap { $0.isFinite ? min(max($0, 0), 100) : nil }
+        return (look, name, intensity, preset)
     }
 
 }
@@ -673,13 +679,21 @@ struct AriApp: App {
         }
     }
 
+    @MainActor private static var lumaLookInFlight = false
+    @MainActor private static var lastLumaLookAt = Date.distantPast
+
     /// `ari://luma-look`: the described look becomes Luma sliders, written
     /// by the current model, and Luma opens with them. Failures are logged
     /// and reported through Luma's own door — a refused recipe shows Luma's
     /// alert naming the field — so an automation gets a visible outcome.
     private func writeLookForLuma(_ url: URL) {
         guard let request = AriURLRoute.lumaLook(in: url) else { return }
+        // One at a time, and not more than one every few seconds: each link costs a model call, and a page can fire many.
         Task { @MainActor in
+            guard !Self.lumaLookInFlight, Date().timeIntervalSince(Self.lastLumaLookAt) > 5 else { return }
+            Self.lumaLookInFlight = true
+            Self.lastLumaLookAt = Date()
+            defer { Self.lumaLookInFlight = false }
             do {
                 let model = IntentModelRouter.resolve(nil)
                 let recipe = try await LumaRecipeBridge.write(look: request.look, model: model)

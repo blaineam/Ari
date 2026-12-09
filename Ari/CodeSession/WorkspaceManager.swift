@@ -407,6 +407,17 @@ class WorkspaceManager {
     func writeFile(relativePath: String, content: String) throws {
         let url = try validatePath(relativePath)
 
+        // The replace below deletes the target first. A folder (a symlink is the link itself, not its target) or a
+        // workspace root there would be deleted with everything in it: callers check "was it read" first, but this is
+        // the last line before `removeItem`, so it holds on its own (round 9).
+        if let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType, type == .typeDirectory {
+            throw WorkspaceError.isADirectory(relativePath)
+        }
+        let resolvedURLPath = url.resolvingSymlinksInPath().path
+        if resolvedURLPath == resolvedWorkspacePath || resolvedURLPath == standardizedWorkspacePath {
+            throw WorkspaceError.isADirectory(relativePath)
+        }
+
         // Create parent directories if needed
         let parent = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -847,6 +858,7 @@ enum WorkspaceError: LocalizedError {
     case ambiguousEditMatch(occurrences: Int, path: String)
     case binaryFile(String)
     case fileTooLarge(String, Int)
+    case isADirectory(String)
 
     var errorDescription: String? {
         switch self {
@@ -860,6 +872,8 @@ enum WorkspaceError: LocalizedError {
             return "Directory not found: '\(path)'. Use list_files with path \".\" to see available directories."
         case .notADirectory(let path):
             return "'\(path)' is a file, not a directory. Use read_file to read its contents."
+        case .isADirectory(let path):
+            return "'\(path)' is a folder: write_file replaces files only and never removes a folder."
         case .searchStringNotFound(let search, let path):
             return "Search string not found in '\(path)': '\(search.prefix(50))'"
         case .ambiguousEditMatch(let occurrences, let path):

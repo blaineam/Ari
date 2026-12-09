@@ -413,6 +413,12 @@ timed9("R11 the verifier verdict for ls /*/*/*/*/*/* finishes and is not auto-ap
     !run("run_command", cmd("ls /*/*/*/*/*/*"), mode: .smart).isAutoApprovable
 }
 check9("R11 CONTROL ls /usr/lib/* is still a read-only system read", ShellPathAudit.audit("ls /usr/lib/*", roots: ["/private/tmp/ari-ws"], isConfined: { _ in true }).readOnlyOK)
+// R12. a language server runs project code: lsp is held for approval in every mode, status reads stay automatic
+for m in [CodeSessionAutoMode.smart, .off] {
+    check9("R12 lsp is not auto-approved (\(m))", !run("lsp", ["operation": "diagnostics", "path": "a.swift"], mode: m).isAutoApprovable)
+}
+check9("R12 CONTROL read_file is still auto-approved", run("read_file", ["path": "a.swift"], mode: .smart).isAutoApprovable)
+check9("R12 CONTROL git_status is still auto-approved", run("git_status", [:], mode: .smart).isAutoApprovable)
 #if ROUND9_API
 for (bad, line) in [("(a|aa)+$", String(repeating: "a", count: 60) + "!"), ("(.|\\s)*x", String(repeating: "a b", count: 25))] {
     let re = try! NSRegularExpression(pattern: bad, options: [.caseInsensitive])

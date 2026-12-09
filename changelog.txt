@@ -3,6 +3,24 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 9. Fixes round 8's side effects: commands like `echo $(date)` or
+  `$HOME` are no longer refused outright, builds (swift, xcodebuild, npm, cargo, go)
+  work again in Local Sandbox, and git status/log/diff/commit/branch work in the
+  shell (git init, clone, remote and config still go through the git tools, and a
+  failed attempt now says so). Conversations synced from another device keep the
+  other device's answers in context. LAN pairing can no longer be blocked by one
+  device flooding connections. Credential files are fully hidden in git diffs, a
+  slow search pattern is stopped instead of freezing the app, and wildcard paths
+  outside the workspace are never expanded before you approve.
+* Terminal keys Enter, Return, Up, Down and Tab, memory changes and the language
+  server tool now ask first. Memory notes are shown to the model as notes, not
+  instructions. Browser batches stop at a blocked step, Open Web blocks IPv6,
+  tailnet and internal hosts and credentials in addresses, and public pages are
+  checked before loading. app_open only opens plain documents without asking.
+  Shortcuts can no longer switch Ari to a cloud model or provider. Git push and
+  fetch ignore URL rewrite rules in your git config. ari://luma-look is limited
+  in size and rate.
+
 * Security round 8. Shell approval now judges real paths (symlinks, the Data volume
   firmlink, /var/folders), checks every word and flag value, and no longer treats a
   bare cd as harmless. The Terminal tab auto-types only one simple read-only command

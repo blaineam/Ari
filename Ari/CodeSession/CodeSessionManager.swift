@@ -278,7 +278,18 @@ class CodeSessionManager: ObservableObject {
     /// When > 0, tools run inside a subagent (research or implement).
     private(set) var subagentDepth: Int = 0
     /// Allowlist for the current subagent depth (nil = parent / unrestricted built-ins).
-    private(set) var subagentToolAllowlist: Set<String>?
+    ///
+    /// Several subagents can run at once (a TaskGroup), so this is NOT one shared variable that each run saves and restores
+    /// (round 9: a read-only explore agent could end up running with an implement agent's wider list, or an agent could be
+    /// left unrestricted when two runs ended out of order). A call made inside a run's task tree sees exactly that run's list
+    /// (a task-local); a call made without that context while any run is active sees the INTERSECTION of every active list.
+    var subagentToolAllowlist: Set<String>? {
+        if let own = Self.taskSubagentAllowlist { return own }
+        guard let first = activeSubagentAllowlists.values.first else { return nil }
+        return activeSubagentAllowlists.values.dropFirst().reduce(first) { $0.intersection($1) }
+    }
+    @TaskLocal static var taskSubagentAllowlist: Set<String>?
+    private var activeSubagentAllowlists: [UUID: Set<String>] = [:]
     /// Native API tool definitions for the active subagent Bot turn (Grok/OpenAI).
     var subagentNativeToolsOverride: [[String: Any]]?
     /// Compact system prompt used while a subagent Bot is responding.
@@ -296,21 +307,21 @@ class CodeSessionManager: ObservableObject {
         systemPrompt: String?,
         nativeTools: [[String: Any]]?,
         _ body: () async throws -> T
-    ) async rethrows -> T {
+    ) async throws -> T {
         subagentDepth += 1
-        let prevAllow = subagentToolAllowlist
+        let token = UUID()
+        activeSubagentAllowlists[token] = allowlist
         let prevPrompt = subagentSystemPromptOverride
         let prevTools = subagentNativeToolsOverride
-        subagentToolAllowlist = allowlist
         subagentSystemPromptOverride = systemPrompt
         subagentNativeToolsOverride = nativeTools
         defer {
             subagentDepth = max(0, subagentDepth - 1)
-            subagentToolAllowlist = prevAllow
+            activeSubagentAllowlists[token] = nil
             subagentSystemPromptOverride = prevPrompt
             subagentNativeToolsOverride = prevTools
         }
-        return try await body()
+        return try await Self.$taskSubagentAllowlist.withValue(allowlist) { try await body() }
     }
 
     /// Look up the WorkspaceManager for a given workspace URL. Returns nil if the
@@ -3401,6 +3412,7 @@ class CodeSessionManager: ObservableObject {
                                               "memory_add", "memory_update", "memory_delete"]
             let isPlanFile = call.parameters["path"] == ".ari/plan.md"
             let allowed = call.isReadOnly || planSafeTools.contains(call.tool)
+                || call.tool == "lsp"
                 || (planFileTools.contains(call.tool) && isPlanFile)
                 || (call.tool == "task" && SubAgentMode.parse(call.parameters["mode"]) != .implement)
             if !allowed {
@@ -4494,6 +4506,11 @@ class CodeSessionManager: ObservableObject {
     /// slow/hanging language server (e.g. sourcekit-lsp indexing a large project)
     /// cannot freeze the entire agentic loop.
     private func executeLSP(call: ToolCall) async throws -> String {
+        // A language server runs project code. The main loop asks first; a subagent never gets that question,
+        // so it does not get the tool.
+        if subagentDepth > 0 {
+            throw ToolError.general("lsp is not available to subagents: a language server runs project code and needs the user's approval.")
+        }
         // Normalize tool aliases — LLMs sometimes call "lsp_diagnostics" instead of lsp+operation
         var operation = call.parameters["operation"] ?? ""
         let toolName = call.tool.lowercased()
@@ -5306,7 +5323,7 @@ class CodeSessionManager: ObservableObject {
         isolatedWorkspaceManagers.removeAll()
         isolationStack.removeAll()
         subagentDepth = 0
-        subagentToolAllowlist = nil
+        activeSubagentAllowlists.removeAll()
         subagentNativeToolsOverride = nil
         subagentSystemPromptOverride = nil
     }

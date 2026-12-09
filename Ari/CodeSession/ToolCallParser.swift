@@ -277,7 +277,7 @@ struct ToolCall: Identifiable, Codable {
          "browser_wait", "browser_back", "browser_forward",
          "browser_read_page", "browser_find", "browser_scroll_to", "browser_network_log",
          "browser_network_body", "browser_zoom_region",
-         "glob", "todoread", "batch", "skill", "lsp",
+         "glob", "todoread", "batch", "skill",
          "terminal_list", "terminal_read",
          "memory_list", "memory_search", "document_read", "image_info", "view_image"].contains(tool)
     }
@@ -3664,6 +3664,14 @@ enum ToolSafetyVerifier {
 
     private static func classifySmart(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
         let tool = call.tool
+
+        // `lsp` starts a language server in the workspace, and a language server runs project code: R loads `.Rprofile`,
+        // rust-analyzer runs `build.rs` and proc macros, SourceKit-LSP evaluates `Package.swift`, ruby-lsp loads the Gemfile,
+        // the TypeScript server loads tsconfig plugins. The server is launched directly, not inside the seatbelt, so the
+        // call is held for approval in every mode (round 9; the same family as the formatter stand-down, row 59).
+        if tool == "lsp" {
+            return .needsApproval(reason: "A language server runs project code (build scripts, plugins, .Rprofile); approve to start it")
+        }
 
         // Always-safe / in-memory
         if call.isReadOnly {

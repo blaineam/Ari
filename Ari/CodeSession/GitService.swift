@@ -484,6 +484,32 @@ public final class GitService {
         return true
     }()
 
+    /// An in-memory remote for `url` that does NOT apply the repository's (or the user's) `url.<base>.insteadOf` and
+    /// `pushInsteadOf` rewrites. `git_remote_create_anonymous` applies them, and the URL here carries the access token for
+    /// ONE host: a rewrite in a repository's config (`url.https://evil.example/.insteadOf=https://github.com/`) would hand the
+    /// token to another one (round 9; verified in libgit2's `remote.c`, `GIT_REMOTE_CREATE_SKIP_INSTEADOF`).
+    nonisolated static func createAnonymousRemote(_ out: inout OpaquePointer?, repo: OpaquePointer, url: String) -> Int32 {
+        var opts = git_remote_create_options()
+        git_remote_create_options_init(&opts, UInt32(GIT_REMOTE_CREATE_OPTIONS_VERSION))
+        opts.repository = repo
+        opts.flags = GIT_REMOTE_CREATE_SKIP_INSTEADOF.rawValue
+        return url.withCString { git_remote_create_with_opts(&out, $0, &opts) }
+    }
+
+    /// One path component of a ref (`main`, `feature-x`, `ari/agent/t1`), safe to place into a refspec: no `:` (a second
+    /// side), `*`, `?`, `[`, `\`, `^`, `~`, spaces or control characters, no `..` or `@{`, no leading `-` or `/`, no
+    /// trailing `/`, `.` or `.lock`.
+    nonisolated static func isPlainRefComponent(_ name: String) -> Bool {
+        guard !name.isEmpty, name.utf8.count <= 200, name != "@" else { return false }
+        if name.hasPrefix("-") || name.hasPrefix("/") || name.hasSuffix("/") || name.hasSuffix(".") || name.hasSuffix(".lock") { return false }
+        if name.contains("..") || name.contains("@{") || name.contains("//") { return false }
+        for u in name.unicodeScalars {
+            if u.value < 0x21 || u.value == 0x7F { return false }
+            if ":*?[\\^~".unicodeScalars.contains(u) { return false }
+        }
+        return true
+    }
+
     private nonisolated static func ensureLibgit2Init() {
         _ = _libgit2Initialized
     }
@@ -505,6 +531,9 @@ public final class GitService {
         branch: String,
         force: Bool
     ) throws {
+        guard isPlainRefComponent(branch) else {
+            throw GitServiceError.operationFailed("Refusing to push '\(branch)': not a plain branch name.")
+        }
         ensureLibgit2Init()
         var repoPtr: OpaquePointer?
         guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
@@ -513,7 +542,7 @@ public final class GitService {
         defer { git_repository_free(repo) }
 
         var remotePtr: OpaquePointer?
-        guard git_remote_create_anonymous(&remotePtr, repo, authedURL) == 0, let r = remotePtr else {
+        guard createAnonymousRemote(&remotePtr, repo: repo, url: authedURL) == 0, let r = remotePtr else {
             throw GitServiceError.operationFailed("Could not create in-memory remote (\(libgit2LastError()))")
         }
         defer { git_remote_free(r) }
@@ -1580,6 +1609,9 @@ public final class GitService {
         authedURL: String,
         remoteName: String
     ) throws {
+        guard isPlainRefComponent(remoteName) else {
+            throw GitServiceError.operationFailed("Refusing to fetch for remote '\(remoteName)': not a plain remote name.")
+        }
         ensureLibgit2Init()
         var repoPtr: OpaquePointer?
         guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
@@ -1588,7 +1620,7 @@ public final class GitService {
         defer { git_repository_free(repo) }
 
         var remotePtr: OpaquePointer?
-        guard git_remote_create_anonymous(&remotePtr, repo, authedURL) == 0, let r = remotePtr else {
+        guard createAnonymousRemote(&remotePtr, repo: repo, url: authedURL) == 0, let r = remotePtr else {
             throw GitServiceError.operationFailed("Could not create in-memory remote (\(libgit2LastError()))")
         }
         defer { git_remote_free(r) }
