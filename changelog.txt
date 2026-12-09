@@ -47,6 +47,33 @@ Ari Changelog
   with a file name that contains shell syntax; images or apps outside the
   project and credential files (including by wildcard) now ask first; the
   local servers reject malformed requests and protected files more strictly.
+* Code Session patches that rename, move or delete files now always ask, and the
+  destination of a rename gets the same credential and startup-file checks as a
+  write. Sub-agents can no longer write or rename onto build and tool
+  configuration. Formatting and diagnostics after an edit now run only tools that
+  do not execute project code (swiftc typecheck, py_compile, gofmt, rustfmt, ruff,
+  black, swiftformat, shfmt); swift build, tsc, go vet, cargo check, prettier and
+  rubocop no longer run on their own. Plan Mode is a read-only allowlist, and the
+  plan is approved only by the offered option. "Always allow" no longer trusts
+  shells or interpreters. Workspace rules files are read only if they are real
+  files inside the folder (no links, 64 KB cap). Paths from other devices are
+  resolved before the protected-folder check, and the list now covers all of
+  Application Support, .config, .local and similar.
+* web_fetch, search_files and diff_files are bounded (streamed size cap, linear
+  HTML clean-up, catastrophic search patterns refused, oversized diffs refused),
+  git diff and git show hide credential files, and confined commands cannot read
+  credential folders, open apps or write Ari's own data. Remote approvals apply
+  only to the request that was sent for the pending calls. Media file names in
+  saved chats, dropped items and tool output are checked, remote images load only
+  from public web addresses, and model downloads reject names that climb out of
+  their folder.
+* A custom endpoint's key is sent only to that endpoint and is removed when its
+  server changes, local-service redirects stay on the same server, Fortress Mode
+  covers Bedrock regions and Ollama addresses, and Shortcuts can no longer turn
+  Fortress off or point an endpoint at a tailnet name and now ask for unlock.
+  MCP tokens go over HTTPS or local hosts only, OpenCode credentials are
+  owner-only, token copies are concealed and expire, and the direct build cache
+  is keyed on the source revision.
 
 7.5.1
 --------------------
