@@ -157,6 +157,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     private var policyList: WKContentRuleList?
     private let policyID = "ari.browser.subresourcePolicy"
     private var appliedPolicyJSON: String?
+    /// Bumped by every `applySubresourcePolicy` that changes the list; a compile task that is not the newest never installs (round 12).
+    private var policyGeneration = 0
 
     /// Installs (or removes) the subresource allow-list. With Open Web off, a page
     /// may only load from loopback and trusted CDNs; with it on, the person has
@@ -168,6 +170,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
                                                            loopbackPorts: LoopbackPorts.trustedPorts, openWeb: openWebBrowsingEnabled)
         guard json != appliedPolicyJSON else { return }
         appliedPolicyJSON = json
+        policyGeneration += 1
+        let generation = policyGeneration
         guard let json else {
             if let old = policyList { contentController.remove(old); policyList = nil }
             return
@@ -180,11 +184,14 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             let store = WKContentRuleListStore.default()
             var list = try? await store?.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json)
             if list == nil {
-                let blockAll = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#
+                // Round 12: block SUBRESOURCES only (the main document still loads, so a persistent compile failure does not brick all browsing).
+                let blockAll = #"[{"trigger":{"url-filter":".*","resource-type":["image","style-sheet","script","font","raw","svg-document","media"]},"action":{"type":"block"}}]"#
                 list = try? await store?.compileContentRuleList(forIdentifier: id, encodedContentRuleList: blockAll)
-                self?.appliedPolicyJSON = nil   // try the real list again at the next call
+                // Retry the real list at the next call, but only when this task is still the newest: a stale failure used to reset the applied
+                // JSON of a newer list that had compiled, and then installed its block-all list over the good one.
+                if self?.policyGeneration == generation { self?.appliedPolicyJSON = nil }
             }
-            guard let self, let list, self.appliedPolicyJSON == json || self.appliedPolicyJSON == nil else { return }
+            guard let self, let list, self.policyGeneration == generation else { return }
             if let old = self.policyList { self.contentController.remove(old) }
             self.contentController.add(list)
             self.policyList = list

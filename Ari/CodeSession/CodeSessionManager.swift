@@ -2798,7 +2798,8 @@ class CodeSessionManager: ObservableObject {
             let (_, fileURL) = try resolveWorkspaceFile(path)
             // Round 11: the verifier judged the file when the call was classified, and a call earlier in the same turn (`cp scripts/build
             // notes.txt`) may have turned it into a program since. Re-judge the real file now; only a person's approval opens it.
-            if app == nil, !(callID.map { userApprovedCallIDs.contains($0) } ?? false),
+            // Round 12: also when an app is named (`app_open x.command app=Terminal` runs the file); only a person's approval opens such a file.
+            if !(callID.map { userApprovedCallIDs.contains($0) } ?? false),
                ToolSafetyVerifier.opensAsProgram(fileURL.path) || ToolSafetyVerifier.opensAsProgramOnDisk(fileURL.path, roots: [""]) {
                 throw ToolError.general("app_open refused: \(path) can run as a program (executable, symlink, bundle or a type that is not a plain document). Ask the user to approve it.")
             }
@@ -3103,6 +3104,8 @@ class CodeSessionManager: ObservableObject {
     func approveToolCall(_ call: ToolCall, alwaysAllow: Bool = false) {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
+            // Round 12: the set was never pruned; keep only ids that are still on the board once it grows.
+            if userApprovedCallIDs.count > 500 { let live = Set(pendingToolCalls.map(\.id)); userApprovedCallIDs.formIntersection(live) }
             userApprovedCallIDs.insert(call.id)
             // Round 12: acknowledging is an explicit act on a card that showed the report. It needs (a) a card built while the report existed
             // (`heldGitCards`), (b) a call that really is a git invocation (not `echo git`), and clears only the reports that card showed.

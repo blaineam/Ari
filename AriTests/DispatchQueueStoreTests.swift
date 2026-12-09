@@ -266,6 +266,20 @@ final class DispatchQueueStoreTests: XCTestCase {
             p, now: start.addingTimeInterval(DispatchQueueProcessor.inFlightPromptTimeout * 10)),
             "only in-flight prompts can be stale")
     }
+
+    /// Round 12: a batch that runs longer than the timeout keeps writing its prompt; the reaper measures from the last write and never reaps a paused one.
+    func testALongRunningBatchThatKeepsWritingIsNotStale() {
+        var p = prompt("x", status: .processing)
+        let start = Date(timeIntervalSince1970: 10_000)
+        p.startedAt = start
+        let late = start.addingTimeInterval(DispatchQueueProcessor.inFlightPromptTimeout * 3)
+        XCTAssertTrue(DispatchQueueProcessor.isStaleInFlight(p, now: late), "precondition: without activity it is stale")
+        p.lastActivityAt = late.addingTimeInterval(-30)
+        XCTAssertFalse(DispatchQueueProcessor.isStaleInFlight(p, now: late))
+        p.lastActivityAt = nil
+        p.pauseRequested = true
+        XCTAssertFalse(DispatchQueueProcessor.isStaleInFlight(p, now: late), "a paused template waits on purpose")
+    }
 }
 
 // MARK: - Legacy command, retry reader, device identity

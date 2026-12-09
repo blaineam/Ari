@@ -641,7 +641,14 @@ class DispatchQueueProcessor: ObservableObject {
         print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
     }
 
+    /// This device is executing the prompt right now (never reaped as abandoned, whatever its age).
+    private func isRunningHere(_ prompt: QueuedPrompt) -> Bool {
+        inFlightPrompts[prompt.id] != nil || (prompt.conversationID.map { processingConversations.contains($0) } ?? false)
+    }
+
     func updatePrompt(_ prompt: QueuedPrompt) {
+        var prompt = prompt
+        if prompt.status == .processing || prompt.status == .assigned { prompt.lastActivityAt = Date() }
         // Writes only this prompt's own file. No read-modify-write of a shared
         // document, so a status update from the executor can no longer stomp a
         // cancel the dispatcher wrote a moment earlier.
@@ -946,7 +953,10 @@ class DispatchQueueProcessor: ObservableObject {
     /// True when a prompt claims to be running but has clearly been abandoned.
     static func isStaleInFlight(_ prompt: QueuedPrompt, now: Date = Date()) -> Bool {
         guard prompt.status == .processing || prompt.status == .assigned else { return false }
-        let started = prompt.startedAt ?? prompt.createdAt
+        // Round 12: measured from the last write by the executing device, not only from the claim (a long batch kept flapping failed/processing,
+        // and the sender then dropped the real result as already handled). A paused prompt waits on purpose and is never reaped.
+        if prompt.pauseRequested { return false }
+        let started = max(prompt.startedAt ?? prompt.createdAt, prompt.lastActivityAt ?? .distantPast)
         return now.timeIntervalSince(started) > inFlightPromptTimeout
     }
 
@@ -972,7 +982,7 @@ class DispatchQueueProcessor: ObservableObject {
         // Resolve prompts stuck in flight before deciding what to keep, so a
         // dead run stops counting as active work.
         var reapedInFlight = 0
-        for prompt in queue where Self.isStaleInFlight(prompt, now: now) {
+        for prompt in queue where Self.isStaleInFlight(prompt, now: now) && !isRunningHere(prompt) {
             var dead = prompt
             dead.status = .failed
             dead.completedAt = now
@@ -985,7 +995,7 @@ class DispatchQueueProcessor: ObservableObject {
         }
 
         let kept = queue.filter { prompt in
-            if Self.isStaleInFlight(prompt, now: now) { return false }
+            if Self.isStaleInFlight(prompt, now: now) && !isRunningHere(prompt) { return false }
             if prompt.status == .cancelled {
                 return (prompt.completedAt ?? prompt.createdAt) >= cancelledCutoff
             }
@@ -1215,7 +1225,9 @@ class DispatchQueueProcessor: ObservableObject {
                     // ever handed to the UI and the other N-1 were silently
                     // swallowed as duplicates.
                     let batchKey = "\(prompt.batchID?.uuidString ?? "-")#\(prompt.batchIndex ?? -1)"
-                    let dedupKey = "\(prompt.conversationID?.uuidString ?? "")-\(batchKey)-\(prompt.prompt.prefix(80))-\(prompt.status.rawValue)"
+                    // Round 12: includes the prompt id and completion time. The id-less key made a second identical prompt ("continue", or a retry that
+                    // fails again) in the same conversation look already handled, so its completion never reached the UI.
+                    let dedupKey = "\(prompt.id.uuidString)-\(prompt.conversationID?.uuidString ?? "")-\(batchKey)-\(prompt.prompt.prefix(80))-\(prompt.status.rawValue)-\(prompt.completedAt?.timeIntervalSince1970 ?? 0)"
                     if !handledCompletions.contains(prompt.id) && !handledCompletionKeys.contains(dedupKey) {
                         handledCompletions.insert(prompt.id)
                         handledCompletionKeys.insert(dedupKey)

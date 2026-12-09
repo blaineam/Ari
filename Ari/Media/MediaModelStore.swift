@@ -790,6 +790,11 @@ enum ZipArchive {
         return true
     }
 
+    /// Round 12: one entry is capped, but a padded archive of the same byte count could still write about 1100 times its size across many entries.
+    /// Total expansion over every entry, and the entry count, are capped as well.
+    static let maxTotalExpandedBytes = 8 * 1024 * 1024 * 1024
+    static let maxEntries = 20_000
+
     private static let endOfCentralDirectorySignature: UInt32 = 0x0605_4b50
     private static let centralFileHeaderSignature: UInt32 = 0x0201_4b50
 
@@ -797,6 +802,8 @@ enum ZipArchive {
         guard let end = locateEndOfCentralDirectory(data) else { throw Failure.notAZip }
         let entryCount = Int(data.u16(end + 10))
         var offset = Int(data.u32(end + 16))
+        guard entryCount <= maxEntries else { throw Failure.notAZip }
+        var totalExpanded = 0
 
         for _ in 0..<entryCount {
             guard offset + 46 <= data.count, data.u32(offset) == centralFileHeaderSignature else {
@@ -827,6 +834,8 @@ enum ZipArchive {
             guard isPlausibleExpansion(compressed: compressedSize, uncompressed: uncompressedSize, method: method) else {
                 throw Failure.inflateFailed(name)
             }
+            totalExpanded += uncompressedSize
+            guard totalExpanded <= maxTotalExpandedBytes else { throw Failure.inflateFailed(name) }
 
             guard isSafeEntryName(name) else { continue }
             let destination = directory.appendingPathComponent(name)

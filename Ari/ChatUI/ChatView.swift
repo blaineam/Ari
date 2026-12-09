@@ -16964,6 +16964,12 @@ struct ChatView: View {
 
     func loadVideoAsDataURI(url: URL, isPrivate: Bool) async -> String? {
         do {
+            // Round 12: the same 64 MB cap as images. A multi-GB generated video was read whole, base64-expanded and embedded in one HTML
+            // string, which can run the app out of memory on export or share.
+            if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber, size.int64Value > 64 * 1024 * 1024 {
+                print("Video too large to embed (\(size.int64Value) bytes)")
+                return nil
+            }
             var videoData: Data
 
             // Load and decrypt if private

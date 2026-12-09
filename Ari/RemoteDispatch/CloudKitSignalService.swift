@@ -680,12 +680,15 @@ class CloudKitSignalService: ObservableObject {
         let query = CKQuery(recordType: signalRecordType, predicate: predicate)
 
         do {
-            let recordIDs = try await backend.recordIDs(matching: query, in: zoneID, limit: 100)
-
-            guard !recordIDs.isEmpty else { return }
-
-            let errorCount = try await backend.delete(recordIDs: recordIDs)
-            print("☁️ [CloudKitSignal] Cleaned up \(recordIDs.count - errorCount) old signals")
+            // Round 12: one page of 100 an hour could not keep up with a running dispatch (thousands of delta signals an hour), so the zone's
+            // backlog grew without bound. Page until a short page comes back, bounded per pass, and stop when a page deletes nothing.
+            for _ in 0..<50 {
+                let recordIDs = try await backend.recordIDs(matching: query, in: zoneID, limit: 100)
+                guard !recordIDs.isEmpty else { return }
+                let errorCount = try await backend.delete(recordIDs: recordIDs)
+                print("☁️ [CloudKitSignal] Cleaned up \(recordIDs.count - errorCount) old signals")
+                if recordIDs.count < 100 || errorCount >= recordIDs.count { return }
+            }
         } catch {
             // Non-fatal — old signals will just expire naturally
             print("☁️ [CloudKitSignal] Cleanup failed: \(error.localizedDescription)")

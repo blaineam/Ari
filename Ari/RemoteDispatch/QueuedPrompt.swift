@@ -46,6 +46,9 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     var createdAt: Date = Date()
     var startedAt: Date?
     var completedAt: Date?
+    /// Last time the executing device wrote this prompt while it was running (round 12). The reaper measures from the later of this and
+    /// `startedAt`: a template or repeat batch that legitimately runs longer than the in-flight timeout is not failed by its own device or a peer.
+    var lastActivityAt: Date? = nil
 
     // Conversation context
     var conversationID: UUID?

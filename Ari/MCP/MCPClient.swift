@@ -848,7 +848,7 @@ class MCPClient: ObservableObject {
                 c?.resume(throwing: error)
                 return
             }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.stdioRequestTimeout) { [weak self] in
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.stdioTimeout(forBody: body)) { [weak self] in
                 guard let self else { return }
                 self.stdioLock.lock(); let c = self.pendingStdio.removeValue(forKey: id); self.stdioLock.unlock()
                 c?.resume(throwing: MCPError.timedOut)
@@ -857,6 +857,13 @@ class MCPClient: ObservableObject {
     }
 
     static let stdioRequestTimeout: TimeInterval = 60
+    /// Round 12: a tool call (a build, a browser task, a large export) may legitimately run for minutes; the 60 s limit made it fail while the
+    /// server kept running and dropped its late reply. Calls get a longer limit; everything else (initialize, list) keeps 60 s.
+    nonisolated static let stdioToolCallTimeout: TimeInterval = 600
+    nonisolated static func stdioTimeout(forBody body: Data) -> TimeInterval {
+        if let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any], obj["method"] as? String == "tools/call" { return stdioToolCallTimeout }
+        return stdioRequestTimeout
+    }
 
     private func sendStdioNotification(body: Data) async throws {
         try ensureStdioProcess()
