@@ -314,7 +314,7 @@ check8("control: a small document is read", (try? DocumentToolkit.extractText(fr
 #endif
 
 // ===== Round 9 corpus (fourth parallel review): regressions from round 8 first, then the new findings =====
-func check9(_ name: String, _ ok: Bool) { total += 1; print((ok ? "PASS " : "FAIL ") + name); if !ok { failures += 1 } }
+func check9(_ name: String, _ ok: Bool, _ detail: String = "") { total += 1; print((ok ? "PASS " : "FAIL ") + name + (ok || detail.isEmpty ? "" : "  -> " + detail)); if !ok { failures += 1 } }
 func blockedV(_ v: ToolSafetyVerdict) -> Bool { if case .blocked = v { return true }; return false }
 func askedV(_ v: ToolSafetyVerdict) -> Bool { if case .needsApproval = v { return true }; return false }
 /// Runs `body` on a thread and gives it `seconds`; a body that is still running is a failure (the process exits at the end anyway).
@@ -769,6 +769,41 @@ do {
         check9("R11 CONTROL git read is auto-approved: \(c)", ex.isSafeReadOnlyCommand(c))
     }
 }
+
+#if ROUND11_API
+// Round 11: the DNS gate cannot build a backlog, park a thread per waiting lookup, or run lookups for pages already refused
+do {
+    let rl = NSLock(); var ran: [String] = []
+    let slow = NavigationDNSGate(slots: 1, maxPending: 4, ttl: 60, resolver: { h in rl.lock(); ran.append(h); rl.unlock(); Thread.sleep(forTimeInterval: 1.0); return nil })
+    let g = DispatchGroup(); let out = ResultBox()
+    for i in 0..<4 { g.enter(); slow.check(host: "h\(i).evil.example", timeout: 0.2) { _ in g.leave() } }
+    _ = g.wait(timeout: .now() + 3)
+    Thread.sleep(forTimeInterval: 3.5)   // long enough for the old design to have run all four, one after the other
+    rl.lock(); let count = ran.count; rl.unlock()
+    check9("R11 EXPLOIT lookups whose page already timed out are not resolved later (backlog)", count == 1, "ran \(count)")
+    check9("R11 the worker pool stays at its size", slow.workerCount == 1 && slow.outstanding == 0)
+    // 200 iframes at distinct slow names: the pool and the pending count stay bounded; a later honest lookup is not stuck behind them
+    let flood = NavigationDNSGate(slots: 4, maxPending: 32, ttl: 60, resolver: { h in if h.hasPrefix("slow") { Thread.sleep(forTimeInterval: 2.0) }; return h == "private.example" ? "private address" : nil })
+    let g2 = DispatchGroup()
+    for i in 0..<200 { g2.enter(); flood.check(host: "slow\(i).evil.example", timeout: 0.3) { _ in g2.leave() } }
+    check9("R11 EXPLOIT at most `slots` threads exist however many lookups arrive", flood.workerCount <= 4 && flood.outstanding <= 32)
+    _ = g2.wait(timeout: .now() + 5)
+    let sem = DispatchSemaphore(value: 0); let box = ResultBox()
+    var probeStart = Date()
+    Thread.sleep(forTimeInterval: 2.2)   // the 4 running slow lookups finish; the dropped ones never run
+    probeStart = Date()
+    flood.check(host: "private.example", timeout: 3) { box.value = $0; sem.signal() }; sem.wait()
+    check9("R11 CONTROL an honest private name is still refused, promptly, after the flood", box.value == "private address" && Date().timeIntervalSince(probeStart) < 1.0, "\(String(describing: box.value)) \(Date().timeIntervalSince(probeStart))")
+    // a second request for a host shares the first lookup
+    let n = NSLock(); var calls = 0
+    let share = NavigationDNSGate(slots: 2, maxPending: 8, ttl: 60, resolver: { _ in n.lock(); calls += 1; n.unlock(); Thread.sleep(forTimeInterval: 0.3); return nil })
+    let g3 = DispatchGroup()
+    for _ in 0..<5 { g3.enter(); share.check(host: "same.example", timeout: 2) { _ in g3.leave() } }
+    _ = g3.wait(timeout: .now() + 3)
+    n.lock(); let c = calls; n.unlock()
+    check9("R11 concurrent requests for one host share one lookup", c == 1, "calls \(c)")
+}
+#endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

@@ -749,48 +749,117 @@ private final class OnceFlag: @unchecked Sendable {
     private var taken = false
     /// True for the first caller only.
     func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if taken { return false }; taken = true; return true }
+    var isTaken: Bool { lock.lock(); defer { lock.unlock() }; return taken }
 }
 
 final class NavigationDNSGate: @unchecked Sendable {
     static let shared = NavigationDNSGate(resolver: { _ in nil })
-    private let queue = DispatchQueue(label: "ari.browser.dns-gate", qos: .utility, attributes: .concurrent)
-    private let slots: DispatchSemaphore
-    private let lock = NSLock()
-    private var cache: [String: (refusal: String?, at: Date)] = [:]
-    private var pending = 0
-    private let maxPending: Int
-    private let ttl: TimeInterval
-    private var resolver: @Sendable (String) -> String?
 
-    init(slots: Int = 4, maxPending: Int = 32, ttl: TimeInterval = 60, resolver: @escaping @Sendable (String) -> String?) {
-        self.slots = DispatchSemaphore(value: slots)
-        self.maxPending = maxPending
-        self.ttl = ttl
-        self.resolver = resolver
+    /// One lookup of one host, with everybody who is waiting for its answer (concurrent requests for a host share it).
+    private final class Job {
+        let key: String
+        let host: String
+        var waiters: [(once: OnceFlag, completion: @Sendable (String?) -> Void)] = []
+        var started = false
+        init(key: String, host: String) { self.key = key; self.host = host }
     }
 
-    func setResolver(_ r: @escaping @Sendable (String) -> String?) { lock.lock(); resolver = r; lock.unlock() }
+    /// The shared state, held by the worker threads too (so the gate can be released and its workers told to stop).
+    private final class Core: @unchecked Sendable {
+        let cv = NSCondition()
+        var queue: [Job] = []
+        var inflight: [String: Job] = [:]    // queued or running
+        var cache: [String: (refusal: String?, at: Date)] = [:]
+        var stopped = false
+        var resolver: @Sendable (String) -> String?
+        var started = 0
+        init(resolver: @escaping @Sendable (String) -> String?) { self.resolver = resolver }
+    }
+
+    private let core: Core
+    private let slots: Int
+    private let maxPending: Int
+    private let ttl: TimeInterval
+    /// Timeout timers live on their own serial queue: they never wait on anything, so a saturated pool cannot stop them firing.
+    private let timers = DispatchQueue(label: "ari.browser.dns-gate.timers", qos: .utility)
+    /// A host whose lookup timed out is refused for this long without a new lookup (one slow name server must not be retried per subdomain-iframe).
+    private let timeoutTTL: TimeInterval = 30
+
+    /// Round 11: a FIXED set of `slots` worker threads and a bounded FIFO. Round 10 parked one GCD thread per waiting lookup on a semaphore
+    /// (32 iframes at slow names exhausted the worker pool), released the pending count when the timeout fired while the job stayed queued (so
+    /// the backlog grew without bound), and let a job run after its page had been refused. Now: `maxPending` counts queued AND running lookups
+    /// until they really finish, a job whose every waiter already timed out is dropped unrun, concurrent requests for one host share one job,
+    /// and a timeout is remembered for `timeoutTTL`.
+    init(slots: Int = 4, maxPending: Int = 32, ttl: TimeInterval = 60, resolver: @escaping @Sendable (String) -> String?) {
+        self.core = Core(resolver: resolver)
+        self.slots = max(1, slots)
+        self.maxPending = maxPending
+        self.ttl = ttl
+    }
+
+    deinit { core.cv.lock(); core.stopped = true; core.cv.broadcast(); core.cv.unlock() }
+
+    func setResolver(_ r: @escaping @Sendable (String) -> String?) { core.cv.lock(); core.resolver = r; core.cv.unlock() }
+
+    /// Threads currently running a lookup or waiting for work (for tests).
+    var workerCount: Int { core.cv.lock(); defer { core.cv.unlock() }; return core.started }
+    /// Lookups queued or running (for tests).
+    var outstanding: Int { core.cv.lock(); defer { core.cv.unlock() }; return core.inflight.count }
+
+    private static func workerLoop(_ core: Core) {
+        while true {
+            core.cv.lock()
+            while core.queue.isEmpty && !core.stopped { core.cv.wait() }
+            if core.stopped { core.cv.unlock(); return }
+            let job = core.queue.removeFirst()
+            // Every waiter already gave up (timed out): do not resolve at all.
+            let live = job.waiters.contains { !$0.once.isTaken }
+            if !live { core.inflight[job.key] = nil; core.cv.unlock(); continue }
+            job.started = true
+            let resolve = core.resolver
+            core.cv.unlock()
+            let result = resolve(job.host)
+            core.cv.lock()
+            core.inflight[job.key] = nil
+            if core.cache.count > 2000 { core.cache.removeAll() }
+            core.cache[job.key] = (result, Date())
+            let waiters = job.waiters
+            core.cv.unlock()
+            for w in waiters where w.once.claim() { w.completion(result) }
+        }
+    }
 
     /// `completion` runs exactly once, on an arbitrary queue, with a refusal reason or nil (allowed).
     func check(host: String, timeout: TimeInterval = 3, completion: @escaping @Sendable (String?) -> Void) {
         let key = host.lowercased()
-        lock.lock()
-        if let hit = cache[key], Date().timeIntervalSince(hit.at) < ttl { lock.unlock(); completion(hit.refusal); return }
-        if pending >= maxPending { lock.unlock(); completion("Too many address lookups are waiting"); return }
-        pending += 1
-        let resolve = resolver
-        lock.unlock()
         let once = OnceFlag()
-        let finish: @Sendable (String?, Bool) -> Void = { [self] result, cacheIt in
-            guard once.claim() else { return }
-            lock.lock(); pending -= 1; if cacheIt { cache[key] = (result, Date()) }; lock.unlock()
-            completion(result)
+        core.cv.lock()
+        if let hit = core.cache[key], Date().timeIntervalSince(hit.at) < (hit.refusal == "The address lookup timed out" ? timeoutTTL : ttl) {
+            core.cv.unlock(); completion(hit.refusal); return
         }
-        queue.asyncAfter(deadline: .now() + timeout) { finish("The address lookup timed out", false) }
-        queue.async { [self] in
-            slots.wait()
-            defer { slots.signal() }
-            finish(resolve(host), true)
+        if let job = core.inflight[key] {
+            job.waiters.append((once, completion))      // share the lookup that is already queued or running
+        } else {
+            if core.inflight.count >= maxPending { core.cv.unlock(); completion("Too many address lookups are waiting"); return }
+            let job = Job(key: key, host: host)
+            job.waiters.append((once, completion))
+            core.inflight[key] = job
+            core.queue.append(job)
+            if core.started < slots {
+                core.started += 1
+                let core = self.core
+                let t = Thread { NavigationDNSGate.workerLoop(core) }
+                t.name = "ari.browser.dns-gate.worker"; t.qualityOfService = .utility; t.start()
+            }
+            core.cv.signal()
+        }
+        core.cv.unlock()
+        let c = core
+        timers.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard once.claim() else { return }
+            c.cv.lock(); c.cache[key] = ("The address lookup timed out", Date()); c.cv.unlock()
+            _ = self
+            completion("The address lookup timed out")
         }
     }
 
