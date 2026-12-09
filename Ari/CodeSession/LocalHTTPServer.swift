@@ -181,19 +181,27 @@ final class LocalHTTPServer: ObservableObject {
             return
         }
 
-        // Pull out the Range header so serveFile can do partial responses.
-        // Case-insensitive lookup per RFC 7230.
+        // Pull out the Range and Host headers. Case-insensitive lookup per
+        // RFC 7230.
         var rangeHeader: String?
+        var hostHeader: String?
         for line in lines.dropFirst() {
             if line.isEmpty { break }
             if let colonIdx = line.firstIndex(of: ":") {
                 let name = line[..<colonIdx].trimmingCharacters(in: .whitespaces).lowercased()
-                if name == "range" {
-                    rangeHeader = String(line[line.index(after: colonIdx)...])
-                        .trimmingCharacters(in: .whitespaces)
-                    break
-                }
+                let value = String(line[line.index(after: colonIdx)...]).trimmingCharacters(in: .whitespaces)
+                if name == "range", rangeHeader == nil { rangeHeader = value }
+                if name == "host", hostHeader == nil { hostHeader = value }
             }
+        }
+
+        // DNS-rebinding guard. A web page on attacker.example can re-point its
+        // name at 127.0.0.1 and then read this server same-origin; the request
+        // still carries the attacker's name in Host. Only the loopback names
+        // the in-app browser actually uses are served.
+        guard Self.isLoopbackHostHeader(hostHeader) else {
+            send(status: 421, contentType: "text/plain", body: Data("Misdirected Request".utf8), on: conn)
+            return
         }
 
         // Strip query string / fragment.
@@ -203,6 +211,33 @@ final class LocalHTTPServer: ObservableObject {
         Task { @MainActor in
             self.serve(path: path, headOnly: method == "HEAD", rangeHeader: rangeHeader, conn: conn)
         }
+    }
+
+    /// Whether a `Host` header names this machine's loopback address.
+    nonisolated static func isLoopbackHostHeader(_ value: String?) -> Bool {
+        guard var host = value?.trimmingCharacters(in: .whitespaces).lowercased(), !host.isEmpty else { return false }
+        if host.hasPrefix("[") {
+            guard let close = host.firstIndex(of: "]") else { return false }
+            let rest = host[host.index(after: close)...]
+            guard rest.isEmpty || (rest.hasPrefix(":") && rest.dropFirst().allSatisfy(\.isNumber)) else { return false }
+            host = String(host[host.index(after: host.startIndex)..<close])
+        } else if let colon = host.firstIndex(of: ":") {
+            let port = host[host.index(after: colon)...]
+            guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return false }
+            host = String(host[..<colon])
+        }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+
+    /// Workspace files a page served from here must never be able to read:
+    /// repository internals and credential files sit beside the site's own
+    /// files, and a hidden-file listing is skipped but a direct request is not.
+    nonisolated static func isProtectedSegment(_ segment: String) -> Bool {
+        let s = segment.lowercased()
+        return s == ".git" || s == ".ssh" || s == ".aws" || s == ".npmrc" || s == ".netrc"
+            || s == ".pypirc" || s == ".docker" || s.hasPrefix(".env")
+            || s.hasSuffix(".pem") || s.hasSuffix(".p12") || s.hasSuffix(".pfx")
+            || s == "id_rsa" || s == "id_ed25519" || s == "id_ecdsa"
     }
 
     @MainActor
@@ -220,6 +255,9 @@ final class LocalHTTPServer: ObservableObject {
         for segment in decoded.split(separator: "/") {
             if segment == "." || segment == ".." {
                 send(status: 400, contentType: "text/plain", body: Data("Bad path".utf8), on: conn); return
+            }
+            if Self.isProtectedSegment(String(segment)) {
+                send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn); return
             }
             candidate.appendPathComponent(String(segment))
         }
@@ -404,7 +442,7 @@ final class LocalHTTPServer: ObservableObject {
     ) {
         let reason = ["200": "OK", "206": "Partial Content",
                       "400": "Bad Request", "403": "Forbidden", "404": "Not Found",
-                      "405": "Method Not Allowed", "416": "Range Not Satisfiable",
+                      "405": "Method Not Allowed", "421": "Misdirected Request", "416": "Range Not Satisfiable",
                       "500": "Internal Server Error", "503": "Service Unavailable"][String(status)] ?? "OK"
         var headers = """
         HTTP/1.1 \(status) \(reason)\r

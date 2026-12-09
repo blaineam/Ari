@@ -12,7 +12,7 @@
 //  Strategy:
 //    - `data:image/...;base64,...`  → decode bytes directly into an Image
 //    - `file://...`                 → load from disk via UIImage/NSImage
-//    - anything else                → AsyncImage fallback
+//    - http(s)                      → tap-to-load (never fetched unprompted)
 //
 
 import SwiftUI
@@ -35,26 +35,11 @@ struct DataURLImageProvider: ImageProvider {
                 } else if url.isFileURL {
                     FileURLImageView(url: url)
                 } else {
-                    // Remote URL — fall back to the standard AsyncImage path
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .empty:
-                            ProgressView()
-                        case .success(let image):
-                            image.resizable().scaledToFit()
-                                // Sensitive-content guard (USER QA build 554):
-                                // markdown inline images are a display surface
-                                // too — same pipeline as chat-bubble images.
-                                .sensitiveContentShield(key: url.absoluteString,
-                                                        cornerRadius: 8) { [url] in
-                                    try? await URLSession.shared.data(from: url).0
-                                }
-                        case .failure:
-                            placeholder
-                        @unknown default:
-                            placeholder
-                        }
-                    }
+                    // Remote URL: never fetched on its own. A model (or text it
+                    // read in a file or web page) can write `![](https://host/?d=<secret>)`
+                    // and the request would carry the data out the moment the
+                    // reply rendered. The person taps to load it.
+                    RemoteMarkdownImageView(url: url)
                 }
             } else {
                 placeholder
@@ -65,6 +50,53 @@ struct DataURLImageProvider: ImageProvider {
     private var placeholder: some View {
         Image(systemName: "photo")
             .foregroundColor(.secondary)
+    }
+}
+
+/// A remote markdown image that loads only after the person asks for it.
+struct RemoteMarkdownImageView: View {
+    let url: URL
+    @State private var requested = false
+
+    var body: some View {
+        if requested {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .empty:
+                    ProgressView()
+                case .success(let image):
+                    image.resizable().scaledToFit()
+                        // Sensitive-content guard (USER QA build 554):
+                        // markdown inline images are a display surface
+                        // too — same pipeline as chat-bubble images.
+                        .sensitiveContentShield(key: url.absoluteString,
+                                                cornerRadius: 8) { [url] in
+                            try? await URLSession.shared.data(from: url).0
+                        }
+                case .failure:
+                    Image(systemName: "photo").foregroundColor(.secondary)
+                @unknown default:
+                    Image(systemName: "photo").foregroundColor(.secondary)
+                }
+            }
+        } else {
+            Button {
+                requested = true
+            } label: {
+                Label(Self.caption(for: url), systemImage: "photo")
+                    .font(.footnote)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Load image from \(url.host ?? "the web")")
+        }
+    }
+
+    /// What the button says: the host the request would go to, and nothing of the path or query.
+    static func caption(for url: URL) -> String {
+        "Load image from \(url.host ?? "the web")"
     }
 }
 

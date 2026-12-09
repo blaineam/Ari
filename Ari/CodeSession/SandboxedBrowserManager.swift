@@ -376,41 +376,113 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// network address. Used to block open-web SSRF into the user's LAN.
     /// Loopback is handled separately and is always allowed.
     nonisolated static func isPrivateOrLocalNetworkHost(_ host: String) -> Bool {
-        let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h.hasSuffix(".local") {
-            // Loopback / Bonjour — not "open web"; classified elsewhere.
-            return true
-        }
-        // IPv4 private / link-local / CGNAT
-        if let ipv4 = parseIPv4(h) {
-            let a = ipv4.0, b = ipv4.1
-            if a == 10 { return true }                         // 10.0.0.0/8
-            if a == 127 { return true }                        // loopback range
-            if a == 0 { return true }
-            if a == 169 && b == 254 { return true }             // link-local
-            if a == 172 && (16...31).contains(b) { return true } // 172.16/12
-            if a == 192 && b == 168 { return true }             // 192.168/16
-            if a == 100 && (64...127).contains(b) { return true } // CGNAT
-            if a >= 224 { return true }                        // multicast / reserved
+        var h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        // `localhost.` and `10.0.0.1.` are the same hosts as without the dot.
+        while h.hasSuffix(".") { h.removeLast() }
+        if h.isEmpty { return true }
+        // Zone id on a link-local literal (fe80::1%en0).
+        if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }
+
+        // IPv6 literal: parse it rather than guessing from a prefix, so
+        // `::ffff:10.0.0.1`, `0:0:0:0:0:0:0:1` and 6to4/NAT64 wrappers of a
+        // private IPv4 are all caught.
+        if h.contains(":") {
+            var addr = in6_addr()
+            guard inet_pton(AF_INET6, h, &addr) == 1 else { return true } // unparseable: never "public"
+            let b = withUnsafeBytes(of: &addr) { Array($0) }
+            if b.allSatisfy({ $0 == 0 }) { return true }                              // ::
+            if b[0..<15].allSatisfy({ $0 == 0 }) && b[15] == 1 { return true }       // ::1
+            if b[0] & 0xfe == 0xfc { return true }                                    // fc00::/7 ULA
+            if b[0] == 0xfe && b[1] & 0xc0 == 0x80 { return true }                    // fe80::/10
+            if b[0] == 0xfe && b[1] & 0xc0 == 0xc0 { return true }                    // fec0::/10 site-local
+            if b[0] == 0xff { return true }                                           // multicast
+            // ::ffff:a.b.c.d (mapped) and ::a.b.c.d (compatible)
+            if b[0..<10].allSatisfy({ $0 == 0 }) && ((b[10] == 0xff && b[11] == 0xff) || (b[10] == 0 && b[11] == 0)) {
+                return isPrivateIPv4(b[12], b[13], b[14], b[15])
+            }
+            // 64:ff9b::/96 (NAT64)
+            if b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4..<12].allSatisfy({ $0 == 0 }) {
+                return isPrivateIPv4(b[12], b[13], b[14], b[15])
+            }
+            // 2002::/16 (6to4) embeds the IPv4 in bytes 2...5
+            if b[0] == 0x20 && b[1] == 0x02 { return isPrivateIPv4(b[2], b[3], b[4], b[5]) }
             return false
         }
-        // IPv6 ULA / link-local
-        if h.contains(":") {
-            if h.hasPrefix("fe80") || h.hasPrefix("fc") || h.hasPrefix("fd") || h == "::" {
+
+        // IPv4 in any spelling the system resolver accepts: 2130706433,
+        // 0x7f000001, 0177.0.0.1, 127.1. inet_aton understands them all, and
+        // an attacker URL can use any of them to name 127.0.0.1 or a LAN host.
+        if h.allSatisfy({ $0.isHexDigit || $0 == "." || $0 == "x" }),
+           h.first?.isNumber == true {
+            var v4 = in_addr()
+            if inet_aton(h, &v4) != 0 {
+                let n = UInt32(bigEndian: v4.s_addr)
+                return isPrivateIPv4(UInt8(n >> 24), UInt8((n >> 16) & 0xff), UInt8((n >> 8) & 0xff), UInt8(n & 0xff))
+            }
+            // Looks numeric but is not a valid address ("999.1.1.1"): not a host.
+            if h.allSatisfy({ $0.isNumber || $0 == "." }) { return false }
+        }
+
+        if h == "localhost" || h.hasSuffix(".localhost") || h.hasSuffix(".local") || h.hasSuffix(".internal")
+            || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") || h.hasSuffix(".intranet") || h.hasSuffix(".corp") {
+            return true
+        }
+        // A bare single-label name ("router", "nas") resolves through the
+        // local search domain or mDNS, never the public DNS.
+        if !h.contains(".") { return true }
+        return false
+    }
+
+    nonisolated private static func isPrivateIPv4(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Bool {
+        if a == 10 || a == 127 || a == 0 { return true }
+        if a == 169 && b == 254 { return true }              // link-local
+        if a == 172 && (16...31).contains(b) { return true } // 172.16/12
+        if a == 192 && b == 168 { return true }              // 192.168/16
+        if a == 192 && b == 0 && c == 0 { return true }      // 192.0.0.0/24
+        if a == 198 && (b == 18 || b == 19) { return true }  // benchmarking
+        if a == 100 && (64...127).contains(b) { return true } // CGNAT
+        if a >= 224 { return true }                          // multicast / reserved
+        return false
+    }
+
+    /// Whether the name resolves (via the system resolver) to any private,
+    /// loopback or link-local address. Catches public hostnames that point at
+    /// the LAN (`10.0.0.1.nip.io`, `localtest.me`). Blocking: call off the main
+    /// actor. An unresolvable name is reported as not private; the request
+    /// itself will fail.
+    nonisolated static func resolvesToPrivateAddress(_ host: String) -> Bool {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return false }
+        defer { freeaddrinfo(res) }
+        var node: UnsafeMutablePointer<addrinfo>? = first
+        while let n = node {
+            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(n.pointee.ai_addr, n.pointee.ai_addrlen, &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0,
+               isPrivateOrLocalNetworkHost(String(cString: buf)) {
                 return true
             }
+            node = n.pointee.ai_next
         }
         return false
     }
 
-    nonisolated private static func parseIPv4(_ host: String) -> (Int, Int, Int, Int)? {
-        let parts = host.split(separator: ".").map(String.init)
-        guard parts.count == 4,
-              let a = Int(parts[0]), let b = Int(parts[1]),
-              let c = Int(parts[2]), let d = Int(parts[3]),
-              (0...255).contains(a), (0...255).contains(b),
-              (0...255).contains(c), (0...255).contains(d) else { return nil }
-        return (a, b, c, d)
+    /// Why the agent's `web_fetch` may not request this URL, or nil when it may.
+    /// The tool is auto-approved as read-only, so it must not be a way to reach
+    /// loopback services, the user's LAN or cloud metadata endpoints, or to
+    /// smuggle data out to a non-web scheme. Blocking (DNS): call off the main actor.
+    nonisolated static func webFetchRefusal(for url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return "Only http(s) URLs can be fetched"
+        }
+        guard let host = url.host, !host.isEmpty else { return "URL has no host" }
+        if url.user != nil || url.password != nil { return "URLs with embedded credentials are not fetched" }
+        if isPrivateOrLocalNetworkHost(host) || resolvesToPrivateAddress(host) {
+            return "Refusing to fetch a loopback, private or local-network address (\(host)). Use run_command or the browser for local services."
+        }
+        return nil
     }
 
     /// True for a public-internet HTTPS URL that Open Web mode may load.
@@ -1628,3 +1700,19 @@ struct SandboxedBrowserView: UIViewRepresentable {
     }
 }
 #endif
+
+/// URLSession delegate for the agent's `web_fetch` / `web_search`: a redirect
+/// may not take a public request to a loopback, private or non-web target
+/// (an open redirect on a public site would otherwise reach the LAN).
+final class PublicWebRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, SandboxedBrowserManager.webFetchRefusal(for: url) == nil else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}

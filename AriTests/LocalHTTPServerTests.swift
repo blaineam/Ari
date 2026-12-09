@@ -210,7 +210,7 @@ final class LocalHTTPServerTests: XCTestCase {
         let (s2, _, _) = try await request("/./ok.txt".replacingOccurrences(of: "/./", with: "/%2E/"))
         XCTAssertEqual(s2, 400)
 
-        let rawTraversal = try await raw(Data("GET /../secret.txt HTTP/1.1\r\nHost: x\r\n\r\n".utf8))
+        let rawTraversal = try await raw(Data("GET /../secret.txt HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".utf8))
         XCTAssertTrue(rawTraversal.hasPrefix("HTTP/1.1 400 Bad Request\r\n"), rawTraversal)
     }
 
@@ -240,6 +240,45 @@ final class LocalHTTPServerTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: site.appendingPathComponent("evil"), withDestinationURL: sibling)
         let (s, _, _) = try await request("/evil/x.txt")
         XCTAssertEqual(s, 403, "/site-evil must not pass a /site prefix check")
+    }
+
+    func testHostHeaderMustBeLoopback() async throws {
+        // DNS rebinding: a page on another origin re-pointed at 127.0.0.1 still
+        // sends its own name in Host, and must get nothing.
+        try put("a.txt", Data("a".utf8))
+        let rebound = try await raw(Data("GET /a.txt HTTP/1.1\r\nHost: attacker.example:\(port)\r\n\r\n".utf8))
+        XCTAssertTrue(rebound.hasPrefix("HTTP/1.1 421 "), rebound)
+        XCTAssertFalse(rebound.contains("\r\n\r\na"))
+        let none = try await raw(Data("GET /a.txt HTTP/1.1\r\n\r\n".utf8))
+        XCTAssertTrue(none.hasPrefix("HTTP/1.1 421 "), none)
+        let ok = try await raw(Data("GET /a.txt HTTP/1.1\r\nHost: localhost:\(port)\r\n\r\n".utf8))
+        XCTAssertTrue(ok.hasPrefix("HTTP/1.1 200 "), ok)
+
+        for good in ["127.0.0.1", "127.0.0.1:8080", "localhost", "LOCALHOST:3000", "[::1]", "[::1]:9"] {
+            XCTAssertTrue(LocalHTTPServer.isLoopbackHostHeader(good), good)
+        }
+        for bad in [nil, "", "127.0.0.1.evil.com", "evil.com", "localhost.evil.com:80", "127.0.0.1:", "127.0.0.1:80x",
+                    "10.0.0.1", "[::1", "[::1]x", "0.0.0.0"] as [String?] {
+            XCTAssertFalse(LocalHTTPServer.isLoopbackHostHeader(bad), bad ?? "nil")
+        }
+    }
+
+    func testRepositoryInternalsAndCredentialFilesAreNeverServed() async throws {
+        try put(".git/config", Data("[remote]".utf8))
+        try put(".env", Data("KEY=1".utf8))
+        try put(".env.local", Data("KEY=2".utf8))
+        try put("deploy/server.pem", Data("pem".utf8))
+        try put("ok.txt", Data("ok".utf8))
+        try put(".well-known/security.txt", Data("Contact".utf8))
+        for path in ["/.git/config", "/.env", "/.env.local", "/deploy/server.pem", "/%2Egit/config", "/.GIT/config"] {
+            let (status, _, body) = try await request(path)
+            XCTAssertEqual(status, 403, path)
+            XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("KEY="), path)
+        }
+        let (okStatus, _, _) = try await request("/ok.txt")
+        XCTAssertEqual(okStatus, 200)
+        let (wk, _, _) = try await request("/.well-known/security.txt")
+        XCTAssertEqual(wk, 200)
     }
 
     func testMethodAndRequestLineValidation() async throws {
@@ -300,9 +339,11 @@ final class CodeSessionWebFetchTests: CodeSessionManagerTestCase {
         server = LocalHTTPServer()
         let port = await server.startAndWaitForReady(port: 0, servingRoot: site, timeoutSeconds: 10)
         base = "http://127.0.0.1:\(try XCTUnwrap(port))"
+        CodeSessionManager.testAllowsLoopbackFetch = true
     }
 
     override func tearDown() async throws {
+        CodeSessionManager.testAllowsLoopbackFetch = false
         server.stop()
         try await super.tearDown()
     }
@@ -363,5 +404,15 @@ final class CodeSessionWebFetchTests: CodeSessionManagerTestCase {
 
         let missing = await runError("web_fetch", ["url": "\(base)/nope.html"])
         XCTAssertEqual(missing?.localizedDescription, "Web error: HTTP 404")
+    }
+
+    func testWebFetchRefusesLoopbackAndLANWhenNotUnderTestSeam() async throws {
+        CodeSessionManager.testAllowsLoopbackFetch = false
+        for url in ["http://127.0.0.1:9/x", "http://localhost/x", "http://192.168.1.1/", "http://2130706433/",
+                    "http://0x7f000001/", "http://[::ffff:10.0.0.1]/", "http://169.254.169.254/latest/meta-data/",
+                    "file:///etc/passwd", "ftp://example.com/x"] {
+            let error = await runError("web_fetch", ["url": url])
+            XCTAssertNotNil(error, url)
+        }
     }
 }

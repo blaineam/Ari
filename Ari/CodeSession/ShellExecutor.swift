@@ -104,10 +104,87 @@ class ShellExecutor {
         if binary == "find",
            trimmed.range(of: #"\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b"#,
                          options: .regularExpression) != nil { return false }
-        if Self.autoApproveReadOnlyCommands.contains(binary) { return true }
-        if Self.autoApproveGitReadPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
+        if Self.autoApproveReadOnlyCommands.contains(binary) {
+            return !Self.readOnlyCommandHasSideEffects(binary: binary, command: trimmed)
+        }
+        if Self.autoApproveGitReadPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
+            return !Self.gitReadCommandHasSideEffects(trimmed)
+        }
         if Self.autoApproveVersionPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
         return false
+    }
+
+    /// Commands on the read-only list that still write a file or run another
+    /// program when given the right flag. `sort -o ~/.zprofile notes.txt`
+    /// would write an attacker-chosen line into a shell startup file,
+    /// `rg --pre ./x` runs `./x` on every file, `uniq in out` writes `out`.
+    static func readOnlyCommandHasSideEffects(binary: String, command: String) -> Bool {
+        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        let flags = words.dropFirst().filter { $0.hasPrefix("-") }
+        let positional = words.dropFirst().filter { !$0.hasPrefix("-") }
+        switch binary {
+        case "sort":
+            // -o FILE, -oFILE, clustered (-ro FILE), --output=FILE, --compress-program=CMD
+            return flags.contains { f in
+                if f.hasPrefix("--") { return f.hasPrefix("--output") || f.hasPrefix("--compress-program") || f.hasPrefix("--files0-from") }
+                return f.dropFirst().contains("o")
+            }
+        case "uniq":
+            return positional.count > 1
+        case "rg", "ag":
+            return flags.contains { $0.hasPrefix("--pre") || $0.hasPrefix("--hostname-bin") || $0.hasPrefix("--pager") }
+        case "file":
+            return flags.contains { $0 == "-C" || $0.hasPrefix("--compile") }
+        case "less", "more":
+            // Interactive pagers: `!cmd`, `v` and LESSOPEN-style hooks. Never
+            // an unattended read.
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// `git branch/tag/remote` list when bare, but also create, delete and
+    /// repoint (`git remote set-url origin <attacker>` then push); `--output`
+    /// writes a file; `--ext-diff`/`--textconv` run configured programs.
+    static func gitReadCommandHasSideEffects(_ command: String) -> Bool {
+        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard words.count >= 2 else { return false }
+        for w in words.dropFirst(2) {
+            let lw = w.lowercased()
+            if lw.hasPrefix("--output") || lw.hasPrefix("--ext-diff") || lw.hasPrefix("--textconv")
+                || lw.hasPrefix("--exec-path") || lw.hasPrefix("--open-files-in-pager") { return true }
+        }
+        let rest = Array(words.dropFirst(2))
+        func base(_ t: String) -> String { t.components(separatedBy: "=")[0] }
+        /// A listing invocation: only listing flags, and positional arguments
+        /// (patterns, commits) only when a listing flag says what they are for.
+        func isListing(flags: Set<String>, listModes: Set<String>) -> Bool {
+            let hasListMode = rest.contains { listModes.contains(base($0)) }
+            for t in rest {
+                if t.hasPrefix("-") {
+                    if !flags.contains(base(t)) { return false }
+                } else if !hasListMode {
+                    return false
+                }
+            }
+            return true
+        }
+        switch words[1] {
+        case "branch":
+            let modes: Set<String> = ["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]
+            let flags = modes.union(["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+                                     "--sort", "--format", "--color", "--no-color", "--column", "--no-column"])
+            return !isListing(flags: flags, listModes: modes)
+        case "tag":
+            let modes: Set<String> = ["-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]
+            let flags = modes.union(["--sort", "--format", "--color", "--no-color", "--column", "--no-column"])
+            return !isListing(flags: flags, listModes: modes)
+        case "remote":
+            return !(rest.isEmpty || rest == ["-v"] || rest == ["--verbose"] || rest.first == "get-url" || rest.first == "show")
+        default:
+            return false
+        }
     }
 
     /// Default safe commands

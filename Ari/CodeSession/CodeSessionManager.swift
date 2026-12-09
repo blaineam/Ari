@@ -352,7 +352,7 @@ class CodeSessionManager: ObservableObject {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 60
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: PublicWebRedirectGuard(), delegateQueue: nil)
     }()
 
     private let autoApproveReadsKey = "CodeSession_AutoApproveReads"
@@ -2855,11 +2855,16 @@ class CodeSessionManager: ObservableObject {
 
             case .off:
                 // Granular toggles only (legacy path). Verifier note still attached for UI.
-                if autoApproveReads && call.isReadOnly {
+                if case .blocked = verdict {
+                    // Hard blocks (destructive patterns, force push, credential files)
+                    // are never waved through by a toggle.
+                    print("🛠️ [CodeSession] Hard-blocked \(call.tool) — held for approval: \(verdict.reason)")
+                } else if autoApproveReads && call.isReadOnly {
                     queued.status = .approved
                 } else if autoApproveWorkspaceEdits && ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool) {
                     if let path = call.parameters["path"],
-                       isPathStrictlyConfinedToAnyWorkspace(path) {
+                       isPathStrictlyConfinedToAnyWorkspace(path),
+                       !ToolSafetyVerifier.touchesGitInternals(path) {
                         queued.status = .approved
                         print("🛠️ [CodeSession] Auto-approved \(call.tool) — path '\(path)' is strictly confined")
                     } else if call.tool == "undo_edit" && call.parameters["path"] == nil {
@@ -2873,7 +2878,7 @@ class CodeSessionManager: ObservableObject {
                        let data = changesJSON.data(using: .utf8),
                        let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                         let paths = changes.compactMap { $0["path"] as? String }
-                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) }) {
+                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) && !ToolSafetyVerifier.touchesGitInternals($0) }) {
                             queued.status = .approved
                             print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
                         } else {
@@ -2889,8 +2894,10 @@ class CodeSessionManager: ObservableObject {
                     print("🛠️ [CodeSession] Auto-approved \(call.tool) (cross-session memory)")
                 } else if autoApproveReadCommands && call.tool == "run_command",
                           let cmd = call.parameters["command"],
-                          let executor = findShellExecutor(),
-                          executor.isSafeReadOnlyCommand(cmd) {
+                          // Every simple command the shell would run must be read-only,
+                          // not just the first word: `ls && node x.js`, `cat f | sh`,
+                          // `ls $(...)` and `cat f > ~/.zshrc` all begin with `ls`/`cat`.
+                          ToolSafetyVerifier.isReadOnlyShellCommand(cmd, context: context) {
                     queued.status = .approved
                     print("🛠️ [CodeSession] Auto-approved safe read-only command: \(cmd.prefix(80))")
                 }
@@ -5498,6 +5505,9 @@ class CodeSessionManager: ObservableObject {
         return "Search Results:\n\n" + results.joined(separator: "\n\n")
     }
 
+    /// Lets web_fetch tests read a loopback fixture server. Honoured only under XCTest.
+    nonisolated(unsafe) static var testAllowsLoopbackFetch = false
+
     /// Fetch a web page and return its content as markdown or plain text
     private func executeWebFetch(urlString: String, format: String = "markdown") async throws -> String {
         // Ensure it has a scheme
@@ -5508,6 +5518,18 @@ class CodeSessionManager: ObservableObject {
 
         guard let url = URL(string: finalURLString) else {
             throw ToolError.webError("Invalid URL: \(urlString)")
+        }
+
+        // web_fetch is auto-approved as read-only, so it may only reach the
+        // public web (see SandboxedBrowserManager.webFetchRefusal); redirects
+        // are re-checked by PublicWebRedirectGuard.
+        // The test seam only exists inside an XCTest host, so the shipping app
+        // can never be told to skip the check.
+        let testLoopback = Self.testAllowsLoopbackFetch && AriScreenshotMode.isRunningTests
+            && SandboxedBrowserManager.isLoopback(url)
+        if !testLoopback,
+           let refusal = await Task.detached(operation: { SandboxedBrowserManager.webFetchRefusal(for: url) }).value {
+            throw ToolError.webError(refusal)
         }
 
         var request = URLRequest(url: url)

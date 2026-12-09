@@ -162,7 +162,10 @@ public final class GitCredentialStore: ObservableObject {
     public func httpsURLWithToken(for originalURL: String) -> String? {
         guard let parsed = URL(string: originalURL),
               let scheme = parsed.scheme?.lowercased(),
-              scheme == "https" || scheme == "http",
+              // A PAT goes out as HTTP Basic credentials. Over plain http any
+              // on-path device can read it, and a remote URL is repository
+              // configuration, so it is only attached to https (or to http on the user's own LAN, for a self-hosted server).
+              scheme == "https" || (scheme == "http" && parsed.host.map(SandboxedBrowserManager.isPrivateOrLocalNetworkHost) == true),
               let host = parsed.host,
               let token = token(host: host) else {
             return nil

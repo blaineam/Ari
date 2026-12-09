@@ -176,7 +176,11 @@ final class GitCredentialStoreTests: XCTestCase {
         XCTAssertFalse(comps.percentEncodedPassword?.contains("/") ?? true)
         XCTAssertFalse(comps.percentEncodedPassword?.contains("%25") ?? true, "no double encoding")
         XCTAssertEqual(comps.path, "/me/repo.git")
-        XCTAssertEqual(URLComponents(string: try XCTUnwrap(store.httpsURLWithToken(for: "http://bitbucket.org/x/y")))?.user, "x-token-auth")
+        XCTAssertEqual(URLComponents(string: try XCTUnwrap(store.httpsURLWithToken(for: "https://bitbucket.org/x/y")))?.user, "x-token-auth")
+        // A PAT is never sent over plain http to a public host (an on-path device reads it,
+        // and a remote URL is repository configuration an agent or a clone can set).
+        XCTAssertNil(store.httpsURLWithToken(for: "http://bitbucket.org/x/y"))
+        XCTAssertNil(store.httpsURLWithToken(for: "http://github.com/me/repo.git"))
 
         XCTAssertNil(store.httpsURLWithToken(for: "https://gitlab.no-token.example/x"), "no stored token: leave the URL alone")
         XCTAssertNil(store.httpsURLWithToken(for: "git@github.com:me/repo.git"), "ssh remotes are never rewritten")

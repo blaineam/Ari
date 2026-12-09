@@ -2858,16 +2858,23 @@ enum ToolSafetyVerifier {
             return .safe(reason: "Read-only / in-memory tool")
         }
         if ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool),
-           let path = call.parameters["path"], context.isPathConfined(path) {
+           let path = call.parameters["path"], context.isPathConfined(path), !touchesGitInternals(path) {
             return .safe(reason: "Workspace-confined edit")
         }
         if call.tool == "run_command",
            let cmd = call.parameters["command"],
-           let segments = shellSegments(cmd),
-           segments.allSatisfy({ isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }) {
+           isReadOnlyShellCommand(cmd, context: context) {
             return .safe(reason: "Read-only shell command")
         }
         return .needsApproval(reason: "Auto Mode is Off — waiting for manual approval or a matching toggle")
+    }
+
+    /// True when every simple command the shell would run is on the read-only
+    /// list. The one place the "auto-approve read-only commands" toggle and the
+    /// Off-mode baseline decide, so neither can ride on a harmless first word.
+    static func isReadOnlyShellCommand(_ command: String, context: ToolSafetyContext) -> Bool {
+        guard let segments = shellSegments(command) else { return false }
+        return segments.allSatisfy { isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }
     }
 
     // MARK: Smart classification
@@ -2948,6 +2955,9 @@ enum ToolSafetyVerifier {
             guard let path = call.parameters["path"] else {
                 return .needsApproval(reason: "Missing path")
             }
+            if touchesGitInternals(path) {
+                return .needsApproval(reason: "Edit inside .git can make git run programs: \(path)")
+            }
             if context.isPathConfined(path) {
                 return .safe(reason: "Edit confined to workspace (\(path))")
             }
@@ -2957,7 +2967,7 @@ enum ToolSafetyVerifier {
             if call.parameters["path"] == nil {
                 return .safe(reason: "Undo most recent session edit")
             }
-            if let path = call.parameters["path"], context.isPathConfined(path) {
+            if let path = call.parameters["path"], context.isPathConfined(path), !touchesGitInternals(path) {
                 return .safe(reason: "Undo confined to workspace")
             }
             return .needsApproval(reason: "Undo path not confined to workspace")
@@ -2967,7 +2977,7 @@ enum ToolSafetyVerifier {
                let data = changesJSON.data(using: .utf8),
                let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                 let paths = changes.compactMap { $0["path"] as? String }
-                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) }) {
+                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) && !touchesGitInternals($0) }) {
                     return .safe(reason: "Patch confined to workspace (\(paths.count) files)")
                 }
             }
@@ -3325,6 +3335,16 @@ enum ToolSafetyVerifier {
         let binary = shellBinary(command).lowercased()
         return bins.contains(binary) && !matchesAny(command, patterns: elevatedRiskShellPatterns)
             || lower.hasPrefix("swift format")
+    }
+
+    /// A path inside a repository's own `.git` directory (config, hooks).
+    /// Writing there is not an edit to the project: `core.fsmonitor`, a hook or
+    /// an external diff driver turns a later `git status` or commit, which are
+    /// auto-approved, into running a program the agent chose.
+    static func touchesGitInternals(_ path: String) -> Bool {
+        path.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/")
+            .contains { $0.lowercased() == ".git" }
     }
 
     private static func isSensitiveCredentialPath(_ path: String) -> Bool {

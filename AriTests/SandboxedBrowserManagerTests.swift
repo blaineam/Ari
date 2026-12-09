@@ -92,6 +92,31 @@ final class BrowserPolicyTests: XCTestCase {
         }
     }
 
+    func testNumericAndWrappedAddressSpellingsAreClassifiedByWhatTheyResolveTo() {
+        // Every spelling below reaches 127.0.0.1 or a LAN host through the system resolver.
+        for h in ["2130706433", "0x7f000001", "0177.0.0.1", "127.1", "3232235777", "0xa.1", "10.1",
+                  "::ffff:10.0.0.1", "::ffff:a00:1", "0:0:0:0:0:0:0:1", "[fe80::1%en0]", "2002:c0a8:101::1",
+                  "64:ff9b::a00:1", "localhost.", "app.localhost", "router", "nas.internal", "printer.lan", "fec0::1", "ff02::1"] {
+            XCTAssertTrue(SandboxedBrowserManager.isPrivateOrLocalNetworkHost(h), h)
+        }
+        for h in ["::ffff:8.8.8.8", "2606:4700::1111", "1e.de", "dead.beef", "1password.com", "example.org."] {
+            XCTAssertFalse(SandboxedBrowserManager.isPrivateOrLocalNetworkHost(h), h)
+        }
+        XCTAssertFalse(SandboxedBrowserManager.isSafePublicHTTPSURL(url("https://2130706433/")))
+        XCTAssertFalse(SandboxedBrowserManager.isSafePublicHTTPSURL(url("https://[::ffff:192.168.1.1]/")))
+    }
+
+    func testWebFetchRefusalCoversSchemesCredentialsAndPrivateHosts() {
+        func why(_ s: String) -> String? { SandboxedBrowserManager.webFetchRefusal(for: url(s)) }
+        XCTAssertNotNil(why("ftp://example.com/x"))
+        XCTAssertNotNil(why("https://user:pw@example.com/"))
+        XCTAssertNotNil(why("http://127.0.0.1:8765/v1/models"))
+        XCTAssertNotNil(why("http://169.254.169.254/latest/meta-data/"))
+        XCTAssertNotNil(why("http://localhost:11434/"))
+        XCTAssertNotNil(why("https://2130706433/"))
+        XCTAssertNotNil(why("http://192.168.0.1/"))
+    }
+
     func testSafePublicHTTPSURL() {
         XCTAssertTrue(SandboxedBrowserManager.isSafePublicHTTPSURL(url("https://example.com/a?b=1")))
         XCTAssertFalse(SandboxedBrowserManager.isSafePublicHTTPSURL(url("http://example.com")))

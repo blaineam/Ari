@@ -239,6 +239,32 @@ final class ToolSafetyVerifierTests: XCTestCase {
         XCTAssertEqual(ToolSafetyVerdict.blocked(reason: "b").reason, "b")
     }
 
+    /// The "auto-approve read-only commands" toggle (on by default) decides through
+    /// isReadOnlyShellCommand, so it must judge every segment, not the first word.
+    func testReadOnlyToggleJudgesEverySegment() {
+        let ctx = context(readOnly: ["ls", "cat README.md", "git status", "tail", "ls 2>&1", "ls > /dev/null"])
+        for ok in ["ls", "cat README.md", "git status && ls", "ls 2>&1 | tail", "cd app; ls", "ls > /dev/null"] {
+            XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand(ok, context: ctx), ok)
+        }
+        for bad in ["ls && node evil.js", "cat README.md | sh", "ls $(node x.js)", "ls `id`", "cat README.md > ~/.zshrc",
+                    "ls; python3 x.py", "git status\nnode x", "ls & node x", "ls >> notes", "cat <(node x)"] {
+            XCTAssertFalse(ToolSafetyVerifier.isReadOnlyShellCommand(bad, context: ctx), bad)
+        }
+    }
+
+    func testEditsInsideDotGitNeverRunUnattended() {
+        for mode in [CodeSessionAutoMode.off, .smart, .full] {
+            for path in [".git/config", "sub/.git/hooks/pre-commit", ".GIT/config", "a\\.git\\config"] {
+                for tool in ["write_file", "edit_file", "multiedit", "undo_edit"] {
+                    XCTAssertNotEqual(kind(verdict(tool, ["path": path], mode: mode)), .safe, "\(mode) \(tool) \(path)")
+                }
+            }
+            XCTAssertNotEqual(kind(verdict("patch", ["changes": #"[{"path":".git/config"}]"#], mode: mode)), .safe)
+        }
+        XCTAssertEqual(kind(verdict("write_file", ["path": ".gitignore"])), .safe, ".gitignore is an ordinary project file")
+        XCTAssertEqual(kind(verdict("write_file", ["path": "src/digit/a.swift"])), .safe)
+    }
+
     // MARK: - Compound commands are judged part by part
 
     func testChainedSubstitutedAndRedirectedCommandsNeverRideOnTheFirstWord() {
@@ -268,6 +294,24 @@ final class ToolSafetyVerifierTests: XCTestCase {
         XCTAssertTrue(executor.isSafeReadOnlyCommand("find . -name '*.swift'"))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("find . -exec sh {} ;"))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("find . -delete"))
+    }
+
+    /// Read-only list members that write a file or run a program through a flag.
+    func testReadOnlyListMembersWithWriteOrExecFlagsAreNotAutoApproved() {
+        let executor = ShellExecutor(workingDirectory: FileManager.default.temporaryDirectory)
+        for ok in ["ls -la", "cat a.txt", "sort a.txt", "sort -rn -t, -k2 a", "uniq -c a", "rg foo src", "git status",
+                   "git log --oneline -5", "git diff HEAD~1", "git branch", "git branch -a", "git branch -vv",
+                   "git branch --list feat*", "git branch --contains abc123", "git tag", "git tag -l v1*",
+                   "git remote", "git remote -v", "git remote get-url origin", "git show HEAD", "git stash list"] {
+            XCTAssertTrue(executor.isSafeReadOnlyCommand(ok), ok)
+        }
+        for ask in ["sort -o ~/.zprofile a", "sort -ro out a", "sort --output=x a", "sort --compress-program=sh a",
+                    "uniq in out", "rg --pre ./evil foo", "rg --pre=./evil foo", "git diff --output=/tmp/x",
+                    "git log --output=x", "git show --ext-diff x", "git branch -D main", "git branch newbranch",
+                    "git branch -m a b", "git tag -d v1", "git tag v1", "git remote add x url",
+                    "git remote set-url origin evil", "git remote remove origin", "less f", "more f", "file -C"] {
+            XCTAssertFalse(executor.isSafeReadOnlyCommand(ask), ask)
+        }
     }
     #endif
 }
