@@ -434,6 +434,31 @@ for h in ["8.8.8.8", "1.1.1.1", "example.com", "100.1.1.1", "172.32.0.1", "2001:
 }
 #endif
 
+// Round 10: unterminated XML tool tags are linear (50 KB of `<bash>` took 3 s, 200 KB 54 s, on every streamed chunk)
+for (name, text) in [("bash", String(repeating: "<bash>echo hi ", count: 6000)), ("invoke", String(repeating: "<invoke name=\"run_command\"><parameter name=\"command\">x ", count: 2500)),
+                     ("tool_call", String(repeating: "<tool_call>{\"name\":\"read_file\"", count: 5000)), ("function_calls", String(repeating: "<function_calls><invoke name=\"a\">", count: 4000)),
+                     ("read_file + stray close", String(repeating: "<read_file><path>a", count: 4000) + "</bash>"), ("close first, opens after", "</bash>" + String(repeating: "<bash>x", count: 15000)),
+                     ("many distinct child names", "<read_file>" + (0..<3000).map { "<p\($0)>x" }.joined() + "</read_file>"), ("fences", String(repeating: "```json\n{ ", count: 8000))] {
+    timed9("R10 \(name) unterminated x\(text.utf8.count / 1000) KB: parse and strip are bounded", seconds: 8) {
+        _ = ToolCallParser.parse(from: text); _ = ToolCallParser.stripToolCalls(from: text); return true
+    }
+}
+do {
+    let ok = "Let me look.\n<read_file><path>a.txt</path></read_file>\nand\n<bash>ls -la</bash> done"
+    let calls = ToolCallParser.parse(from: ok)
+    check9("R10 CONTROL element XML still parses (read_file + path)", calls.first?.tool == "read_file" && calls.first?.parameters["path"] == "a.txt")
+    let inv = ToolCallParser.parse(from: "<function_calls><invoke name=\"read_file\"><parameter name=\"path\">b.txt</parameter></invoke></function_calls>")
+    check9("R10 CONTROL invoke XML still parses", inv.first?.tool == "read_file" && inv.first?.parameters["path"] == "b.txt")
+    let tc = ToolCallParser.parse(from: "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"c.txt\"}}</tool_call>")
+    check9("R10 CONTROL tool_call JSON still parses", tc.first?.tool == "read_file" && tc.first?.parameters["path"] == "c.txt")
+    let two = ToolCallParser.parse(from: "<read_file><path>a</path></read_file> text <read_file><path>b</path></read_file>")
+    check9("R10 CONTROL two blocks in order", two.map { $0.parameters["path"] ?? "" } == ["a", "b"])
+    let stripped = ToolCallParser.stripToolCalls(from: "before <read_file><path>a</path></read_file> after <tool_call>{\"name\":\"x\"}</tool_call> end")
+    check9("R10 CONTROL strip removes the blocks and keeps the prose", stripped.contains("before") && stripped.contains("after") && stripped.contains("end") && !stripped.contains("read_file") && !stripped.contains("tool_call"))
+    let unclosed = ToolCallParser.stripToolCalls(from: "keep <bash>this is unterminated text")
+    check9("R10 CONTROL an unterminated tag is left as text", unclosed.contains("unterminated"))
+}
+
 // R5. terminal_key: up/down recall history, enter runs the line
 for key in ["up", "down", "enter", "return", "tab", "Up", "ENTER"] {
     for m in [CodeSessionAutoMode.smart, .full] {

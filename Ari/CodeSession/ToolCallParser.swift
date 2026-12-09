@@ -950,8 +950,8 @@ class ToolCallParser {
         // --- 0a: <invoke name="tool_name">...</invoke> (Anthropic/Claude format) ---
         if text.contains("<invoke") {
             let invokePattern = #"<invoke\s+name="([^"]+)">([\s\S]*?)</invoke>"#
-            if let invokeRegex = cachedRegexOpt(pattern: invokePattern) {
-                let matches = invokeRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            do {
+                let matches = boundedMatches(invokePattern, close: "</invoke>", in: text)
                 for match in matches {
                     guard match.numberOfRanges >= 3,
                           let nameRange = Range(match.range(at: 1), in: text),
@@ -963,8 +963,8 @@ class ToolCallParser {
 
                     var params: [String: String] = [:]
                     let paramPattern = #"<parameter\s+name="([^"]+)">([\s\S]*?)</parameter>"#
-                    if let paramRegex = cachedRegexOpt(pattern: paramPattern) {
-                        let paramMatches = paramRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
+                    do {
+                        let paramMatches = boundedMatches(paramPattern, close: "</parameter>", in: body)
                         for pm in paramMatches {
                             if pm.numberOfRanges >= 3,
                                let keyRange = Range(pm.range(at: 1), in: body),
@@ -987,8 +987,8 @@ class ToolCallParser {
         // --- 0b: <tool_call>JSON</tool_call> (Hermes / Functionary style) ---
         if calls.isEmpty && text.contains("<tool_call>") {
             let toolCallPattern = #"<tool_call>([\s\S]*?)</tool_call>"#
-            if let tcRegex = cachedRegexOpt(pattern: toolCallPattern) {
-                let matches = tcRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            do {
+                let matches = boundedMatches(toolCallPattern, close: "</tool_call>", in: text)
                 for match in matches {
                     guard match.numberOfRanges >= 2,
                           let bodyRange = Range(match.range(at: 1), in: text) else { continue }
@@ -1049,6 +1049,61 @@ class ToolCallParser {
         return nil
     }
 
+    // MARK: - Bounded XML scanning (round 10)
+    //
+    // `<x>[\s\S]*?</x>` is quadratic when the closing tag is missing: every opening tag scans to the end of the text, and
+    // the parser runs on each streamed chunk (50 KB of `<bash>` took 3 s, 200 KB took 54 s). Running the pattern only on the
+    // text up to the LAST closing tag guarantees every opening tag in it has a closing tag after it, so each match ends at
+    // its first close and the scan is linear. Names that have no closing tag at all are not scanned.
+
+    /// The text up to and including the last `close`, or nil when `close` does not occur.
+    private static func upToLastClose(_ text: String, _ close: String) -> Range<String.Index>? {
+        guard let last = text.range(of: close, options: .backwards) else { return nil }
+        return text.startIndex..<last.upperBound
+    }
+
+    /// Matches of `pattern` (a lazy `open ... close` pattern) in `text`, bounded as described above.
+    static func boundedMatches(_ pattern: String, close: String, in text: String) -> [NSTextCheckingResult] {
+        guard let region = upToLastClose(text, close), let regex = cachedRegexOpt(pattern: pattern) else { return [] }
+        return regex.matches(in: text, range: NSRange(region, in: text))
+    }
+
+    /// `<name>body</name>` blocks of the given element names, in document order, non-overlapping.
+    /// At most `maxNames` distinct names are scanned (a hostile text can name thousands).
+    static func boundedElementBlocks(names: [String], in text: String, maxNames: Int = 80)
+        -> [(name: String, whole: Range<String.Index>, body: Range<String.Index>)] {
+        var found: [(name: String, whole: Range<String.Index>, body: Range<String.Index>)] = []
+        var scanned = 0
+        for name in names where text.contains("<\(name)>") {
+            scanned += 1
+            if scanned > maxNames { break }
+            for m in boundedMatches("<\(NSRegularExpression.escapedPattern(for: name))>([\\s\\S]*?)</\(NSRegularExpression.escapedPattern(for: name))>", close: "</\(name)>", in: text) {
+                guard let whole = Range(m.range, in: text), let body = Range(m.range(at: 1), in: text) else { continue }
+                found.append((name, whole, body))
+            }
+        }
+        found.sort { $0.whole.lowerBound < $1.whole.lowerBound }
+        var out: [(name: String, whole: Range<String.Index>, body: Range<String.Index>)] = []
+        for b in found {
+            if let last = out.last, b.whole.lowerBound < last.whole.upperBound { continue }
+            out.append(b)
+        }
+        return out
+    }
+
+    /// The distinct element names that occur as `<name>` in `text` (first `limit`).
+    private static func openingElementNames(in text: String, limit: Int = 80) -> [String] {
+        guard let re = cachedRegexOpt(pattern: "<([a-zA-Z_][a-zA-Z0-9_]*)>") else { return [] }
+        var seen: [String] = []
+        var set = Set<String>()
+        re.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { m, _, stop in
+            guard let m, let r = Range(m.range(at: 1), in: text) else { return }
+            let n = String(text[r])
+            if set.insert(n).inserted { seen.append(n); if seen.count >= limit { stop.pointee = true } }
+        }
+        return seen
+    }
+
     /// Extract tool calls where the outer XML tag name IS the tool name and child tags are parameters.
     /// Example: <read_file><path>foo.swift</path><start_line>10</start_line></read_file>
     private static func extractSimpleElementXMLCalls(from text: String) -> [ToolCall] {
@@ -1060,32 +1115,14 @@ class ToolCallParser {
         let toolPattern = allNames.sorted().joined(separator: "|")
         guard !toolPattern.isEmpty else { return [] }
 
-        let pattern = "<(\(toolPattern))>([\\s\\S]*?)</\\1>"
-        guard let regex = cachedRegexOpt(pattern: pattern) else { return [] }
-
-        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        for match in matches {
-            guard match.numberOfRanges >= 3,
-                  let nameRange = Range(match.range(at: 1), in: text),
-                  let bodyRange = Range(match.range(at: 2), in: text) else { continue }
-
-            let toolName = String(text[nameRange])
-            let body = String(text[bodyRange])
+        for block in boundedElementBlocks(names: allNames.sorted(), in: text) {
+            let toolName = block.name
+            let body = String(text[block.body])
 
             // Extract child element tags as parameters: <param_name>value</param_name>
             var params: [String: String] = [:]
-            let childPattern = #"<([a-zA-Z_][a-zA-Z0-9_]*)>([\s\S]*?)</\1>"#
-            if let childRegex = cachedRegexOpt(pattern: childPattern) {
-                let childMatches = childRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
-                for cm in childMatches {
-                    if cm.numberOfRanges >= 3,
-                       let keyRange = Range(cm.range(at: 1), in: body),
-                       let valRange = Range(cm.range(at: 2), in: body) {
-                        let key = String(body[keyRange])
-                        let val = String(body[valRange])
-                        params[key] = val
-                    }
-                }
+            for child in boundedElementBlocks(names: openingElementNames(in: body), in: body) {
+                params[child.name] = String(body[child.body])
             }
 
             // Require at least one parameter; naked <tool_name></tool_name> is suspicious
@@ -1095,9 +1132,7 @@ class ToolCallParser {
             let resolvedName = resolveToolName(toolName) ?? toolName
             let normalizedParams = normalizeParameters(params, forTool: resolvedName)
             var call = ToolCall(tool: resolvedName, parameters: normalizedParams)
-            if let fullRange = Range(match.range, in: text) {
-                call.rawJSON = String(text[fullRange])
-            }
+            call.rawJSON = String(text[block.whole])
             calls.append(call)
         }
 
@@ -1841,25 +1876,35 @@ class ToolCallParser {
             }
         }
 
+        // The lazy `open ... close` patterns run only up to the last closing tag (see "Bounded XML scanning"), then the rest of
+        // the text is appended unchanged: an unterminated tag costs one pass, not one pass per opening tag.
+        let stripBounded: (String, String) -> Void = { pattern, close in
+            guard let region = upToLastClose(result, close), let regex = cachedRegex(pattern) else { return }
+            let head = String(result[region])
+            let tail = String(result[region.upperBound...])
+            let cleaned = regex.stringByReplacingMatches(in: head, range: NSRange(head.startIndex..., in: head), withTemplate: "")
+            result = cleaned + tail
+        }
+
         // 0a: <function_calls>...</function_calls> (Anthropic/Claude)
-        strip("<function_calls>[\\s\\S]*?</function_calls>")
+        stripBounded("<function_calls>[\\s\\S]*?</function_calls>", "</function_calls>")
 
         // 0a: Standalone <invoke>...</invoke> blocks (without wrapping function_calls)
-        strip("<invoke\\s+name=\"[^\"]+\">[\\s\\S]*?</invoke>")
+        stripBounded("<invoke\\s+name=\"[^\"]+\">[\\s\\S]*?</invoke>", "</invoke>")
 
         // 0b: <tool_call>...</tool_call> (Hermes/Functionary JSON-in-XML)
-        strip("<tool_call>[\\s\\S]*?</tool_call>")
+        stripBounded("<tool_call>[\\s\\S]*?</tool_call>", "</tool_call>")
 
         // 0c: Simple element XML where the outer tag is a known tool name or alias
         let allToolNames = Set(knownTools).union(Set(toolNameAliases.keys))
-        let toolNames = allToolNames.sorted().joined(separator: "|")
-        if !toolNames.isEmpty {
-            strip("<(\(toolNames))>[\\s\\S]*?</\\1>")
+        for name in allToolNames.sorted() where result.contains("<\(name)>") {
+            stripBounded("<\(NSRegularExpression.escapedPattern(for: name))>[\\s\\S]*?</\(NSRegularExpression.escapedPattern(for: name))>", "</\(name)>")
         }
 
         // 1: ```tool...``` / ```json...``` fenced blocks that look like tools
         strip("```tool[\\s\\S]*?```")
-        strip("```(?:json|JSON)?\\s*\\n\\{[\\s\\S]*?\"tool\"[\\s\\S]*?```")
+        // Two lazy gaps: only on text of a size a reply can have (an unterminated fence costs a pass per fence).
+        if result.utf16.count <= 30_000 { strip("```(?:json|JSON)?\\s*\\n\\{[\\s\\S]*?\"tool\"[\\s\\S]*?```") }
 
         // 2: `tool {...}` inline blocks
         strip("`tool\\s*\\{[^`]*\\}`")

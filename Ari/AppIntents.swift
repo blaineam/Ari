@@ -1878,13 +1878,32 @@ struct EditImage: AppIntent {
     }
 }
 
+/// Largest file an intent reads into memory.
+enum IntentFileLimits {
+    static let maxFileBytes = 256_000_000
+}
+
 extension IntentFile {
     /// Read the file's bytes, handling security-scoped URLs from Shortcuts.
-    func loadData() throws -> Data {
+    func loadData(maxBytes: Int = IntentFileLimits.maxFileBytes) throws -> Data {
         if let url = fileURL {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return try Data(contentsOf: url)
+            // Round 10: the size is checked BEFORE the read. A Shortcut can hand over a multi-gigabyte file, and reading it first
+            // and counting afterwards killed the app for memory.
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes {
+                throw AriIntentError.message("That file is too large to process here (over \(maxBytes / 1_000_000) MB).")
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let bytes = try handle.read(upToCount: maxBytes + 1) ?? Data()
+            if bytes.count > maxBytes {
+                throw AriIntentError.message("That file is too large to process here (over \(maxBytes / 1_000_000) MB).")
+            }
+            return bytes
+        }
+        if data.count > maxBytes {
+            throw AriIntentError.message("That file is too large to process here (over \(maxBytes / 1_000_000) MB).")
         }
         return data
     }
@@ -1974,7 +1993,7 @@ struct AnalyzeDocuments: AppIntent {
         var unreadable: [String] = []
         for file in files {
             let name = file.filename
-            guard let data = try? file.loadData(),
+            guard let data = try? file.loadData(maxBytes: IntentDocumentTextExtractor.maxDocumentBytes),
                   let text = IntentDocumentTextExtractor.extractText(filename: name, data: data) else {
                 unreadable.append(name)
                 continue
@@ -2517,7 +2536,23 @@ enum AriSettingsCatalog {
     ]
 
     /// A reason a Shortcut may not set this setting to this value, or nil.
-    static func shortcutRefusal(for id: String, value: NormalizedValue) -> String? {
+    static func shortcutRefusal(for id: String, value: NormalizedValue, defaults: UserDefaults = .standard) -> String? {
+        // Round 10: a server on the person's own network is the on-device side of the line; the same two providers pointed at a
+        // remote host (OpenRouter, a public gateway) are not, and a Shortcut must not switch to them either.
+        if id == "SelectedCloudProvider", case .string(let name) = value,
+           name == ModelProvider.ollama.rawValue || name == ModelProvider.openAICompatible.rawValue {
+            let key = name == ModelProvider.ollama.rawValue ? "Ollama_Base_URL" : CustomEndpointSettings.baseURLKey
+            let saved = (defaults.string(forKey: key) ?? (name == ModelProvider.ollama.rawValue ? "http://localhost:11434" : ""))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !saved.isEmpty {
+                let host = URL(string: saved)?.host?.lowercased() ?? ""
+                var bare = host
+                while bare.hasSuffix(".") { bare.removeLast() }
+                if host.isEmpty || bare.hasSuffix(".ts.net") || !EndpointValidator.isLocalOrPrivateHost(host) {
+                    return "Switching to a server that is not on your own network can be done in Ari's settings, not from Shortcuts."
+                }
+            }
+        }
         switch (id, value) {
         case ("UseSelectedModel", .boolean(true)):
             return "Switching to a cloud model can be done in Ari's settings, not from Shortcuts."
