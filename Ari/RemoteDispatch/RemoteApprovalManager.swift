@@ -376,7 +376,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
         guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { return [] }
 
-        let approvalFiles = contents.filter { $0.lastPathComponent.hasPrefix(Self.filePrefix) }
+        // Round 17: bounded count too (a peer able to write the container could plant thousands of files, each re-read every 3 seconds).
+        let approvalFiles = Array(contents.filter { $0.lastPathComponent.hasPrefix(Self.filePrefix) }.prefix(200))
 
         var newRequests: [RemoteApprovalRequest] = []
         let myDeviceID = DeviceIdentification.deviceID
@@ -390,7 +391,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 }
             } catch {}
 
-            guard let data = try? Data(contentsOf: fileURL) else {
+            guard let data = Self.boundedApprovalFileData(at: fileURL) else {   // round 17: bounded read
                 print("🔔 [RemoteApproval] Could not read file: \(fileURL.lastPathComponent)")
                 continue
             }

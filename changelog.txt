@@ -3,6 +3,48 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 17: the first review that read all of the chat screen, and the
+  fixes it led to.
+  - Fixed: the app did not compile since round 16 (a loop in the MCP stdio
+    client still expected the old waiter table). It builds again.
+  - Fixed: a repository set up with index.skipHash (turned on by git's
+    manyFiles feature, used by large monorepos) could never be trusted, so git
+    there always asked. Such repositories work again; a damaged index still asks.
+  - Behaviour you will notice: summaries of a long code session, and
+    subagents, now go only to the model provider the conversation itself uses.
+    A conversation on an on-device model, or any private conversation, is never
+    summarised by a cloud model: older turns are replaced by a short note
+    built on the device (your first request and the file paths seen), and
+    subagents say they are unavailable there instead of using whichever cloud
+    provider was last selected in Settings.
+  - Fixed: after a prompt sent from another device ran a code session on the
+    Mac, the Mac kept the sender's device and folder: later conversation
+    switches did nothing, tool calls ran in the old project, and later approval
+    requests were posted to that device. The state is now fully reset.
+  - Fixed: two prompts from other devices with their own image, video or code
+    settings could overwrite each other's settings, and leave this Mac's own
+    Draw Things settings changed. Such prompts now run one at a time; plain
+    prompts still run side by side.
+  - Fixed: saving an MCP server from the edit sheet dropped its custom headers
+    (API keys, cookies) and deleted them from the Keychain. They are kept.
+  - Fixed: a prompt template with deeply nested choices could use gigabytes of
+    memory; nested groups are limited to 10,000 combinations.
+  - Fixed: a plain sync file could make a "private" conversation appear on a
+    device that had never seen it; the privacy of a snapshot is now always
+    checked. Sync notifications were handled several times after the chat
+    screen reappeared; there is one set now. Approval polling reads only its
+    own request file (size limited) instead of every file in the shared folder.
+  - Fixed: private videos and images no longer leave decrypted copies in the
+    temporary folder after their duration or audio track is read. The language
+    server tool no longer keeps a dead server cached after a failed start, and
+    an enormous line number can no longer crash the app.
+  - Siri and Shortcuts now ask you to unlock the device first for Ask Ari,
+    Start Conversation, Open Conversation, Generate Image, Edit Image and
+    Analyze Documents (they use your stored API keys).
+  - MCP tools whose argument names would be rewritten are no longer offered in
+    the prompt text either (round 16 did this only for native tool calls). The
+    iPhone's "Add Workspace" sheet now lists the Mac's granted folders and says
+    to add workspaces on the Mac (the Mac has refused remote adds since round 15).
 * Security round 16: closed a way a downloaded project could run a program on
   an automatic "git log", and fixed three problems from round 15.
   - Fixed: a repository config that names the gpg program as a path
