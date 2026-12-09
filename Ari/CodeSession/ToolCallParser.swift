@@ -263,13 +263,20 @@ struct ToolCall: Identifiable, Codable {
             return !p.isEmpty && !p.hasPrefix("/") && !p.hasPrefix("~") && !p.contains("..")
         }
         if tool == "worktree_prune" || tool == "worktree_merge" { return false }
+        // Opening a tab with an address is a navigation: it must be judged like browser_open
+        // (which `classifyBrowser` does for a call that is not read-only).
+        if tool == "browser_tabs" {
+            let action = (parameters["action"] ?? "list").lowercased()
+            let url = (parameters["url"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return !(["create", "new", "open"].contains(action) && !url.isEmpty)
+        }
         return ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files",
          "git_diff", "git_status", "git_log", "git_show",
          "browser_screenshot", "browser_get_page_text", "browser_console_logs",
          "browser_resize", "browser_zoom", "browser_info", "browser_scroll",
          "browser_wait", "browser_back", "browser_forward",
          "browser_read_page", "browser_find", "browser_scroll_to", "browser_network_log",
-         "browser_network_body", "browser_tabs", "browser_zoom_region",
+         "browser_network_body", "browser_zoom_region",
          "glob", "todoread", "batch", "skill", "lsp",
          "terminal_list", "terminal_read",
          "memory_list", "memory_search", "document_read", "image_info", "view_image"].contains(tool)
@@ -2987,12 +2994,19 @@ enum ToolSafetyVerifier {
 
     // MARK: Off-mode baseline (informational / for notes)
 
+    /// Writes that are never waved through by a workspace-edit rule: git internals and the files
+    /// that decide what build/test/format tools run (an auto-approved `npm test` or `make test`
+    /// then executes what the agent wrote).
+    static func holdsWriteForReview(_ path: String) -> Bool {
+        touchesGitInternals(path) || CodeSessionManager.isExecutableToolConfig(path)
+    }
+
     private static func baselineOffMode(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
         if call.isReadOnly || call.tool == "todowrite" {
             return .safe(reason: "Read-only / in-memory tool")
         }
         if ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool),
-           let path = call.parameters["path"], context.isPathConfined(path), !touchesGitInternals(path) {
+           let path = call.parameters["path"], context.isPathConfined(path), !holdsWriteForReview(path) {
             return .safe(reason: "Workspace-confined edit")
         }
         if call.tool == "run_command",
@@ -3113,6 +3127,9 @@ enum ToolSafetyVerifier {
             if touchesGitInternals(path) {
                 return .needsApproval(reason: "Edit inside .git can make git run programs: \(path)")
             }
+            if CodeSessionManager.isExecutableToolConfig(path) {
+                return .needsApproval(reason: "Write to a file that decides what build tools run: \(path)")
+            }
             if context.isPathConfined(path) {
                 return .safe(reason: "Edit confined to workspace (\(path))")
             }
@@ -3122,7 +3139,7 @@ enum ToolSafetyVerifier {
             if call.parameters["path"] == nil {
                 return .safe(reason: "Undo most recent session edit")
             }
-            if let path = call.parameters["path"], context.isPathConfined(path), !touchesGitInternals(path) {
+            if let path = call.parameters["path"], context.isPathConfined(path), !holdsWriteForReview(path) {
                 return .safe(reason: "Undo confined to workspace")
             }
             return .needsApproval(reason: "Undo path not confined to workspace")
@@ -3132,7 +3149,7 @@ enum ToolSafetyVerifier {
                let data = changesJSON.data(using: .utf8),
                let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                 let paths = changes.compactMap { $0["path"] as? String }
-                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) && !touchesGitInternals($0) }) {
+                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) && !holdsWriteForReview($0) }) {
                     return .safe(reason: "Patch confined to workspace (\(paths.count) files)")
                 }
             }
@@ -3159,6 +3176,11 @@ enum ToolSafetyVerifier {
             let text = call.parameters["text"] ?? ""
             if (call.parameters["enter"] ?? "true").lowercased() == "false" {
                 return .needsApproval(reason: "Typing into an interactive program")
+            }
+            // Keystrokes, not a command line: `\r` is Enter and ESC / Ctrl-U edit the line, so a
+            // second command can ride behind a harmless first one.
+            if text.unicodeScalars.contains(where: { ($0.value < 0x20 && $0 != "\n") || $0.value == 0x7f }) {
+                return .needsApproval(reason: "Keystrokes contain control characters")
             }
             return classifyShell(text, context: context, full: false)
         }
@@ -3396,7 +3418,10 @@ enum ToolSafetyVerifier {
         }
 
         if SandboxedBrowserManager.isLoopback(url) {
-            return .safe(reason: "Loopback browser navigation")
+            // Any service on this machine answers on loopback. Only the workspace preview
+            // server is the agent's to open unasked.
+            if LoopbackPorts.isTrusted(url) { return .safe(reason: "Workspace preview server") }
+            return .needsApproval(reason: "Loopback port \(LoopbackPorts.port(of: url)) is not the workspace preview server; a local service there may hold data the agent should not read")
         }
         if SandboxedBrowserManager.isTrustedCDN(url) {
             return .safe(reason: "Trusted CDN navigation")
@@ -3682,6 +3707,13 @@ enum ToolSafetyVerifier {
     /// Quoted text is literal, so `grep "a;b" f` stays one segment.
     static func shellSegments(_ command: String) -> [String]? {
         let command = ShellWords.removingLineContinuations(command)
+        // A control character other than tab and newline is not text: in a terminal
+        // `\r` is Enter (`ls \rcurl x` types `ls`, runs it, and runs the rest as a second
+        // line while this scanner saw one `ls`), ESC starts a key sequence the shell's line
+        // editor acts on, and Ctrl-U/Ctrl-A/Ctrl-V rewrite what was typed. Never judged.
+        if command.unicodeScalars.contains(where: { ($0.value < 0x20 && $0 != "\t" && $0 != "\n") || $0.value == 0x7f }) {
+            return nil
+        }
         var segments: [String] = []
         var current = ""
         var quote: Character?

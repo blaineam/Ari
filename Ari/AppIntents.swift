@@ -2479,6 +2479,21 @@ enum AriSettingsCatalog {
         all.first { $0.id == id }
     }
 
+    /// Whether a Shortcut may point a server setting at `new`. A shared
+    /// Shortcut is somebody else's program: `Set Ari Setting` on the
+    /// OpenAI-compatible server URL would otherwise send the endpoint's saved API
+    /// key and every prompt to a host the shortcut's author chose. Addresses on the
+    /// person's own network and the server already set are fine; moving to a
+    /// remote host is done in Settings, where the key can be entered again.
+    static func urlChangeAllowedFromShortcut(new: String, current: String?) -> Bool {
+        guard let url = URL(string: new), let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        if EndpointValidator.isLocalOrPrivateHost(host) { return true }
+        guard let current, let existing = URL(string: current), let existingHost = existing.host?.lowercased() else { return false }
+        return existingHost == host
+            && existing.scheme?.lowercased() == url.scheme?.lowercased()
+            && (existing.port ?? 0) == (url.port ?? 0)
+    }
+
     /// Normalized value ready to store, or a thrown validation error.
     enum NormalizedValue: Equatable {
         case boolean(Bool)
@@ -2646,6 +2661,11 @@ struct SetSetting: AppIntent {
                 FortressMode.shared.setGovCloudOnly(enabled)
             }
         } else {
+            if case .url = definition.kind, case .string(let address) = normalized,
+               !AriSettingsCatalog.urlChangeAllowedFromShortcut(
+                   new: address, current: UserDefaults.standard.string(forKey: definition.id)) {
+                throw AriIntentError.message("\(definition.displayName) can only be pointed at a server on your own network from Shortcuts. Change it to a remote server in Ari's settings.")
+            }
             switch normalized {
             case .boolean(let flag):
                 UserDefaults.standard.set(flag, forKey: definition.id)

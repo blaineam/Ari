@@ -415,12 +415,13 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         let approveAction = UNNotificationAction(
             identifier: "REMOTE_APPROVE",
             title: "Approve",
-            options: []
+            // Approving runs a command on the Mac: not from a locked screen.
+            options: [.authenticationRequired]
         )
         let alwaysApproveAction = UNNotificationAction(
             identifier: "REMOTE_ALWAYS_APPROVE",
             title: "Always Approve",
-            options: []
+            options: [.authenticationRequired]
         )
         let rejectAction = UNNotificationAction(
             identifier: "REMOTE_REJECT",

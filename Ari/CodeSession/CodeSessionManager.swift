@@ -936,7 +936,10 @@ class CodeSessionManager: ObservableObject {
                        home + "/.kube", home + "/.docker", home + "/Library/Keychains", home + "/.config/gh",
                        home + "/.config/git", home + "/Library/Messages", home + "/Library/Mail", home + "/Library/Safari",
                        home + "/Library/Cookies", home + "/Library/Group Containers", home + "/Library/Containers",
-                       home + "/Library/Application Support/com.apple.TCC"]
+                       home + "/Library/Application Support/com.apple.TCC",
+                       // Persistence: a session pointed here can drop a plist that runs at login.
+                       home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons",
+                       home + "/Library/Preferences", "/Library/Keychains"]
         return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
@@ -2896,7 +2899,7 @@ class CodeSessionManager: ObservableObject {
                 } else if autoApproveWorkspaceEdits && ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool) {
                     if let path = call.parameters["path"],
                        isPathStrictlyConfinedToAnyWorkspace(path),
-                       !ToolSafetyVerifier.touchesGitInternals(path) {
+                       !ToolSafetyVerifier.holdsWriteForReview(path) {
                         queued.status = .approved
                         print("🛠️ [CodeSession] Auto-approved \(call.tool) — path '\(path)' is strictly confined")
                     } else if call.tool == "undo_edit" && call.parameters["path"] == nil {
@@ -2910,7 +2913,7 @@ class CodeSessionManager: ObservableObject {
                        let data = changesJSON.data(using: .utf8),
                        let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
                         let paths = changes.compactMap { $0["path"] as? String }
-                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) && !ToolSafetyVerifier.touchesGitInternals($0) }) {
+                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) && !ToolSafetyVerifier.holdsWriteForReview($0) }) {
                             queued.status = .approved
                             print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
                         } else {
@@ -4146,7 +4149,13 @@ class CodeSessionManager: ObservableObject {
                 for (k, v) in callDict where k != "tool" {
                     params[k] = "\(v)"
                 }
-                subCalls.append(ToolCall(tool: toolName, parameters: params))
+                let sub = ToolCall(tool: toolName, parameters: params)
+                // The whole batch was approved as read-only. A step that is not read-only
+                // (a tab opened with an address is a navigation) never rides in on it.
+                guard sub.isReadOnly else {
+                    throw ToolError.general("Batch call \(i+1) (\(toolName)) is not read-only here; call it on its own so it is reviewed.")
+                }
+                subCalls.append(sub)
             }
             guard !subCalls.isEmpty else { return "batch: no calls provided." }
             // Execute in parallel using structured concurrency

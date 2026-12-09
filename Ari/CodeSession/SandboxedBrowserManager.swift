@@ -21,6 +21,33 @@ import WebKit
 import UIKit
 #endif
 
+/// Which loopback ports the agent's browser may open without asking. Anything
+/// listening on this machine answers on loopback: Ollama, a database admin page,
+/// a router bridge, Ari's own servers, a dev server with a debug endpoint. Only the
+/// workspace preview server (`LocalHTTPServer`) is Ari's to show; any other port is
+/// the person's decision, taken when they approve opening it or type it in the bar.
+enum LoopbackPorts {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var served = 0
+    nonisolated(unsafe) private static var approved = Set<Int>()
+
+    static func setServed(_ port: Int) { lock.lock(); served = port; lock.unlock() }
+    static func approve(_ port: Int) { lock.lock(); approved.insert(port); lock.unlock() }
+    static func resetApproved() { lock.lock(); approved.removeAll(); lock.unlock() }
+
+    static func port(of url: URL) -> Int {
+        url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+    }
+
+    /// Whether this loopback URL is on the preview server's port or one the
+    /// person has opened on purpose.
+    static func isTrusted(_ url: URL) -> Bool {
+        let p = port(of: url)
+        lock.lock(); defer { lock.unlock() }
+        return (served != 0 && p == served) || approved.contains(p)
+    }
+}
+
 @MainActor
 final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// Primary instance used by agent browser_* tools and default UI.
@@ -636,6 +663,9 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             return false
         }
         lastBlockedURL = nil
+        // An address the person (or an approved tool call) asked for is the only way
+        // another loopback port becomes reachable; a page cannot navigate there itself.
+        if Self.isLoopback(url) { LoopbackPorts.approve(LoopbackPorts.port(of: url)) }
         // Flip the flag now, not when WebKit later reports didStartProvisionalNavigation:
         // browser_open calls waitForPageLoad() straight after load(), and a flag that is
         // still false makes it return before the navigation has even started.
@@ -1614,6 +1644,13 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = navigationAction.request.url {
+            // A page (the agent's own, or one it fetched) may not steer the browser to
+            // some other service on this machine: `location = "http://127.0.0.1:11434/"`
+            // would let the agent read it with browser_get_page_text.
+            if Self.isLoopback(url), !LoopbackPorts.isTrusted(url) {
+                if navigationAction.targetFrame?.isMainFrame != false { lastBlockedURL = url.absoluteString }
+                decisionHandler(.cancel); return
+            }
             if Self.isAllowed(url, openWebEnabled: openWebBrowsingEnabled) {
                 decisionHandler(.allow); return
             }

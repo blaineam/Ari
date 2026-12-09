@@ -450,5 +450,9 @@ final class RemoteApprovalNotificationTests: XCTestCase {
                        ["REMOTE_APPROVE", "REMOTE_ALWAYS_APPROVE", "REMOTE_REJECT"])
         XCTAssertEqual(category.actions.map(\.title), ["Approve", "Always Approve", "Reject"])
         XCTAssertEqual(category.actions.last?.options.contains(.destructive), true)
+        // Approving a Mac command from the lock screen must need Face ID / passcode.
+        for action in category.actions.prefix(2) {
+            XCTAssertTrue(action.options.contains(.authenticationRequired), action.identifier)
+        }
     }
 }

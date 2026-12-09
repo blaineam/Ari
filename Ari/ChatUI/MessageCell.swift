@@ -29,6 +29,13 @@ struct MessageCell: View {
                     }
                     .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
                     .markdownImageProvider(DataURLImageProvider())
+                    // A link in model text opens only if it is a web or mail link.
+                    // `file:` (a .command or .app the model just wrote), `ari:`,
+                    // `shortcuts:`, `x-apple.systempreferences:` and the rest
+                    // would otherwise be launched by one tap.
+                    .environment(\.openURL, OpenURLAction { url in
+                        MarkdownLinkPolicy.allows(url) ? .systemAction : .discarded
+                    })
                     .markdownTextStyle(\.text) {
                         FontFamilyVariant(.normal)
                         FontSize(.em(0.85))
@@ -276,6 +283,17 @@ struct SongProposalCard: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This uses your Suno credits.")
+        }
+    }
+}
+
+
+/// Which links in model-written markdown a tap may open.
+enum MarkdownLinkPolicy {
+    static func allows(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "https", "http", "mailto": return true
+        default: return false
         }
     }
 }

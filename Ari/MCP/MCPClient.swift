@@ -637,10 +637,10 @@ class MCPClient: ObservableObject {
 
     /// A redirect would take the token and the request wherever it pointed.
     private func transfer(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        if tokenProvider != nil || request.value(forHTTPHeaderField: "Authorization") != nil {
-            return try await session.data(for: request, delegate: MCPRedirectRefuser())
-        }
-        return try await session.data(for: request)
+        // Never followed, whatever the credential: a custom header such as
+        // `X-API-Key` is carried across a redirect to another host as readily as
+        // an `Authorization` token, and a JSON-RPC endpoint has no reason to redirect.
+        return try await session.data(for: request, delegate: MCPRedirectRefuser())
     }
 
     /// Streamable HTTP lets a server answer with an event stream. This reads

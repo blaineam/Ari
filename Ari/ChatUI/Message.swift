@@ -74,6 +74,14 @@ struct Message: Identifiable, Hashable, Codable {
         case attachedDocumentURLs
     }
     
+    /// A stored media file name, or nil when it is not a plain one (a path, `..`,
+    /// a hidden name). The screenshot-asset scheme is the one non-file form kept.
+    static func plainFilename(_ name: String?) -> String? {
+        guard let name else { return nil }
+        if name.hasPrefix("\(ariScreenshotAssetScheme)://") { return name }
+        return AttachmentReferences.isTransferable(name) ? name : nil
+    }
+
     // Custom initializer from decoder for backward compatibility
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -102,15 +110,17 @@ struct Message: Identifiable, Hashable, Codable {
         timestamp = try container.decodeIfPresent(Date.self, forKey: .timestamp) ?? Date()
         
         // Try to decode new filename properties first
-        imageFilename = try container.decodeIfPresent(String.self, forKey: .imageFilename)
+        // File names come from synced conversations and imports, and are appended to a
+        // folder path: `../../x` must not reach outside it (reads, exports and deletes).
+        imageFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .imageFilename))
         remoteImageURL = try container.decodeIfPresent(URL.self, forKey: .remoteImageURL)
-        userImageFilename = try container.decodeIfPresent(String.self, forKey: .userImageFilename)
-        userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)
-        attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)
+        userImageFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .userImageFilename))
+        userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)?.compactMap { Self.plainFilename($0) }
+        attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)?.compactMap { Self.plainFilename($0) }
 
         // Decode video generation fields
-        videoFilename = try container.decodeIfPresent(String.self, forKey: .videoFilename)
-        videoThumbnailFilename = try container.decodeIfPresent(String.self, forKey: .videoThumbnailFilename)
+        videoFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .videoFilename))
+        videoThumbnailFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .videoThumbnailFilename))
         videoGenerationJobId = try container.decodeIfPresent(String.self, forKey: .videoGenerationJobId)
         videoGenerationStatus = try container.decodeIfPresent(VideoGenerationStatus.self, forKey: .videoGenerationStatus)
         videoGenerationProgress = try container.decodeIfPresent(Int.self, forKey: .videoGenerationProgress)

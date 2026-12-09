@@ -101,13 +101,16 @@ final class LocalHTTPServer: ObservableObject {
                     self.isRunning = true
                     if let p = listener.port?.rawValue {
                         self.boundPort = p
+                        LoopbackPorts.setServed(Int(p))
                     }
                 case .failed(let error):
                     self.isRunning = false
+                    LoopbackPorts.setServed(0)
                     self.lastError = error.localizedDescription
                     listener.cancel()
                 case .cancelled:
                     self.isRunning = false
+                    LoopbackPorts.setServed(0)
                 default:
                     break
                 }
@@ -127,6 +130,7 @@ final class LocalHTTPServer: ObservableObject {
         listener = nil
         isRunning = false
         boundPort = 0
+        LoopbackPorts.setServed(0)
     }
 
     deinit {

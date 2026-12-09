@@ -103,20 +103,18 @@ struct TerminalEmulatorView: NSViewRepresentable {
         func scrolled(source: TerminalView, position: Double) {}
 
         func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-            if let url = URL(string: link) { NSWorkspace.shared.open(url) }
+            if let url = URL(string: link), TerminalLinkPolicy.allows(url) { NSWorkspace.shared.open(url) }
         }
 
         func bell(source: TerminalView) { NSSound.beep() }
 
-        func clipboardCopy(source: TerminalView, content: Data) {
-            guard let text = String(data: content, encoding: .utf8) else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        }
+        // OSC 52: whatever prints to the terminal (a file cat'ed, a build script,
+        // a command the model ran) could overwrite the clipboard with a command to
+        // be pasted later, or read back what is on it (a password just copied).
+        // Neither is wanted from terminal output.
+        func clipboardCopy(source: TerminalView, content: Data) {}
 
-        func clipboardRead(source: TerminalView) -> Data? {
-            NSPasteboard.general.string(forType: .string)?.data(using: .utf8)
-        }
+        func clipboardRead(source: TerminalView) -> Data? { nil }
 
         func kittyClipboardCapabilities(source: TerminalView) -> KittyClipboardCapabilities { [] }
 
@@ -209,13 +207,12 @@ struct TerminalEmulatorView: UIViewRepresentable {
         func send(source: TerminalView, data: ArraySlice<UInt8>) { stream.write(Data(data)) }
         func scrolled(source: TerminalView, position: Double) {}
         func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-            if let url = URL(string: link) { UIApplication.shared.open(url) }
+            if let url = URL(string: link), TerminalLinkPolicy.allows(url) { UIApplication.shared.open(url) }
         }
         func bell(source: TerminalView) {}
-        func clipboardCopy(source: TerminalView, content: Data) {
-            UIPasteboard.general.string = String(data: content, encoding: .utf8)
-        }
-        func clipboardRead(source: TerminalView) -> Data? { UIPasteboard.general.string?.data(using: .utf8) }
+        // OSC 52 from terminal output is refused both ways (see the macOS delegate).
+        func clipboardCopy(source: TerminalView, content: Data) {}
+        func clipboardRead(source: TerminalView) -> Data? { nil }
         func kittyClipboardCapabilities(source: TerminalView) -> KittyClipboardCapabilities { [] }
         func kittyClipboardAvailableMimeTypes(source: TerminalView, location: KittyClipboardLocation) -> [String]? { nil }
         func kittyClipboardRead(source: TerminalView, location: KittyClipboardLocation, mimeType: String) -> KittyClipboardReadResult? { .unavailable }
@@ -226,3 +223,15 @@ struct TerminalEmulatorView: UIViewRepresentable {
     }
 }
 #endif
+
+
+/// Which links a terminal's output may open. A hyperlink (OSC 8) is written by
+/// whatever printed it, so only web and mail targets are followed.
+enum TerminalLinkPolicy {
+    static func allows(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "https", "http", "mailto": return true
+        default: return false
+        }
+    }
+}

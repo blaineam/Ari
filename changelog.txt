@@ -3,6 +3,13 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Code Session now asks before writing build configuration (package.json, Makefile
+  and similar) that later test runs would execute, before opening a local web
+  service other than the preview server, and before keystrokes or tab addresses
+  that hid a second command. Links in replies and terminal output open only web
+  and mail addresses, and terminals can no longer touch the clipboard. Approving
+  a Mac command from a notification needs Face ID or your passcode, and a shared
+  Shortcut can no longer point your custom endpoint at another server.
 * Code Session approval checks no longer miss commands hidden behind shell comments
   or line continuations, hold writes to git repositories by any name and tool
   config written through document or image tools, keep credential files out of
