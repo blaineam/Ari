@@ -139,8 +139,40 @@ final class LocalHTTPServer: ObservableObject {
 
     // MARK: - Connection handling
 
+    /// A browser opens a handful of connections at a time; a peer that holds hundreds open
+    /// without finishing a request (or never sends one) must not starve the rest.
+    nonisolated static let maxConnections = 64
+    /// A request that has not arrived by then is dropped.
+    nonisolated static let requestDeadline: TimeInterval = 15
+    private let connectionLock = NSLock()
+    private nonisolated(unsafe) var openConnections = 0
+
+    private nonisolated func takeSlot() -> Bool {
+        connectionLock.lock(); defer { connectionLock.unlock() }
+        guard openConnections < Self.maxConnections else { return false }
+        openConnections += 1
+        return true
+    }
+
+    private nonisolated func releaseSlot() {
+        connectionLock.lock(); defer { connectionLock.unlock() }
+        openConnections = max(0, openConnections - 1)
+    }
+
     private nonisolated func handleConnection(_ conn: NWConnection) {
+        guard takeSlot() else { conn.cancel(); return }
+        conn.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .cancelled, .failed: self?.releaseSlot()
+            default: break
+            }
+        }
         conn.start(queue: queue)
+        // One request per connection (`Connection: close`): whatever has not been answered
+        // when the deadline passes is a stalled peer.
+        queue.asyncAfter(deadline: .now() + Self.requestDeadline) { [weak conn] in
+            conn?.cancel()
+        }
         receive(on: conn)
     }
 

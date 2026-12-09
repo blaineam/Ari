@@ -108,6 +108,57 @@ final class LocalInferenceServer: ObservableObject {
     /// 8 MB is generous while still bounding memory from a hostile local caller.
     nonisolated static let maxBodyBytes = 8 * 1024 * 1024
 
+    /// The request line and headers of a legitimate client are a few hundred bytes. Read
+    /// before anyone has proven they hold the token, so it is kept small.
+    nonisolated static let maxHeaderBytes = 32 * 1024
+    /// A peer that has not delivered a complete request by then is dropped: a connection that
+    /// trickles a byte at a time would otherwise be held open for ever (and 16 of them used up
+    /// every slot below).
+    nonisolated static let requestDeadline: TimeInterval = 20
+    /// Simultaneous connections. This is a developer endpoint with a handful of clients.
+    nonisolated static let maxConnections = 16
+    private let connectionLock = NSLock()
+    private nonisolated(unsafe) var openConnections = 0
+
+    /// Reserve a connection slot; false when the cap is reached.
+    private nonisolated func takeSlot() -> Bool {
+        connectionLock.lock(); defer { connectionLock.unlock() }
+        guard openConnections < Self.maxConnections else { return false }
+        openConnections += 1
+        return true
+    }
+
+    private nonisolated func releaseSlot() {
+        connectionLock.lock(); defer { connectionLock.unlock() }
+        openConnections = max(0, openConnections - 1)
+    }
+
+    /// Whether the request is complete: set once headers and body are in, so the deadline
+    /// only ever drops a connection that is still being read.
+    private final class RequestProgress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        var isDone: Bool { lock.withLock { done } }
+        func finish() { lock.withLock { done = true } }
+    }
+
+    /// The Host header names this machine (or a tailnet name): anything else is a page
+    /// that was rebound to 127.0.0.1 by DNS.
+    nonisolated static func isPermittedHost(_ hostHeader: String?) -> Bool {
+        guard var host = hostHeader?.trimmingCharacters(in: .whitespaces).lowercased(), !host.isEmpty else { return true }
+        if host.hasPrefix("[") {
+            guard let close = host.firstIndex(of: "]") else { return false }
+            host = String(host[host.index(after: host.startIndex)..<close])
+        } else if let colon = host.lastIndex(of: ":"), host.filter({ $0 == ":" }).count == 1 {
+            host = String(host[..<colon])
+        }
+        if host == "localhost" || host.hasSuffix(".ts.net") || host.hasSuffix(".local") { return true }
+        // An IP literal is not a name an attacker can point at us.
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 4, parts.allSatisfy({ UInt8($0) != nil }) { return true }
+        return host.contains(":") && host.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+    }
+
     // MARK: - Token management
 
     /// The current API token, generating and persisting one on first use.
@@ -142,7 +193,7 @@ final class LocalInferenceServer: ObservableObject {
 
     /// Constant-time comparison — avoids leaking the token prefix through
     /// response timing to a local process that can measure it.
-    private static func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+    nonisolated private static func constantTimeEquals(_ a: String, _ b: String) -> Bool {
         let ab = Array(a.utf8), bb = Array(b.utf8)
         guard ab.count == bb.count else { return false }
         var diff: UInt8 = 0
@@ -225,8 +276,19 @@ final class LocalInferenceServer: ObservableObject {
                 conn.cancel()
                 return
             }
+            guard self.takeSlot() else { conn.cancel(); return }
+            conn.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .cancelled, .failed: self?.releaseSlot()
+                default: break
+                }
+            }
+            let progress = RequestProgress()
             conn.start(queue: self.queue)
-            self.receive(on: conn, buffer: Data())
+            self.queue.asyncAfter(deadline: .now() + Self.requestDeadline) {
+                if !progress.isDone { conn.cancel() }
+            }
+            self.receive(on: conn, buffer: Data(), progress: progress)
         }
 
         listener.start(queue: queue)
@@ -245,7 +307,7 @@ final class LocalInferenceServer: ObservableObject {
     /// has arrived. LocalHTTPServer can get away with a single 16 KB read
     /// because it never accepts bodies; this endpoint routinely receives
     /// multi-hundred-KB tool results.
-    private nonisolated func receive(on conn: NWConnection, buffer: Data) {
+    private nonisolated func receive(on conn: NWConnection, buffer: Data, progress: RequestProgress) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 262_144) { [weak self] data, _, isComplete, error in
             guard let self else { conn.cancel(); return }
             if error != nil { conn.cancel(); return }
@@ -254,10 +316,12 @@ final class LocalInferenceServer: ObservableObject {
             if let data { acc.append(data) }
 
             guard let headerEnd = Self.findHeaderEnd(acc) else {
-                if isComplete || acc.count > Self.maxBodyBytes { conn.cancel(); return }
-                self.receive(on: conn, buffer: acc)
+                // No end of headers yet: bounded by the header cap, not the body cap.
+                if isComplete || acc.count > Self.maxHeaderBytes { conn.cancel(); return }
+                self.receive(on: conn, buffer: acc, progress: progress)
                 return
             }
+            if headerEnd.lowerBound > Self.maxHeaderBytes { conn.cancel(); return }
 
             let headerData = acc.subdata(in: 0..<headerEnd.lowerBound)
             let headerText = String(decoding: headerData, as: UTF8.self)
@@ -265,11 +329,25 @@ final class LocalInferenceServer: ObservableObject {
             // `Content-Length: -1` makes the body range below invalid, which traps:
             // any local (or tailnet) peer could crash the app before authenticating.
             if contentLength < 0 {
+                progress.finish()
                 self.send(status: 400, json: ["error": ["message": "invalid Content-Length"]], on: conn)
                 return
             }
 
+            // Prove the token before reading a body: an unauthenticated peer does not get
+            // to make this process buffer megabytes (or hold the connection while it does).
+            if !Self.headersAreAuthorised(headerText, expectedToken: LocalAPITokenStore.read()) {
+                progress.finish()
+                self.send(status: 401,
+                          json: ["error": ["message": "missing or invalid bearer token",
+                                           "type": "authentication_error"]],
+                          on: conn,
+                          extraHeaders: ["WWW-Authenticate": "Bearer"])
+                return
+            }
+
             if contentLength > Self.maxBodyBytes {
+                progress.finish()
                 self.send(status: 413, json: ["error": ["message": "request body too large"]], on: conn)
                 return
             }
@@ -278,15 +356,24 @@ final class LocalInferenceServer: ObservableObject {
             let have = acc.count - bodyStart
             if have < contentLength {
                 if isComplete { conn.cancel(); return }
-                self.receive(on: conn, buffer: acc)
+                self.receive(on: conn, buffer: acc, progress: progress)
                 return
             }
 
             let body = acc.subdata(in: bodyStart..<(bodyStart + contentLength))
+            progress.finish()
             Task { @MainActor in
                 self.route(headerText: headerText, body: body, conn: conn)
             }
         }
+    }
+
+    /// The Origin, Host and bearer-token checks, on the headers alone.
+    nonisolated static func headersAreAuthorised(_ headerText: String, expectedToken: String?) -> Bool {
+        if header("Origin", in: headerText) != nil { return false }
+        guard isPermittedHost(header("Host", in: headerText)) else { return false }
+        guard let provided = bearerToken(in: headerText), let expected = expectedToken, !expected.isEmpty else { return false }
+        return constantTimeEquals(provided, expected)
     }
 
     private nonisolated static func findHeaderEnd(_ data: Data) -> Range<Int>? {
@@ -335,6 +422,12 @@ final class LocalInferenceServer: ObservableObject {
         if Self.header("Origin", in: headerText) != nil {
             rejectedRequestCount += 1
             send(status: 403, json: ["error": ["message": "cross-origin requests are not permitted"]], on: conn)
+            return
+        }
+
+        if !Self.isPermittedHost(Self.header("Host", in: headerText)) {
+            rejectedRequestCount += 1
+            send(status: 403, json: ["error": ["message": "unexpected Host header"]], on: conn)
             return
         }
 
@@ -508,7 +601,7 @@ final class LocalInferenceServer: ObservableObject {
             // (Gemini) tokens, which is right for conversation but silently
             // truncates a long single response — an audit report, say. API
             // callers get a much larger default and may raise it further.
-            let requestedMaxTokens = (root["max_tokens"] as? Int) ?? 16384
+            let requestedMaxTokens = min(max((root["max_tokens"] as? Int) ?? 16384, 1), 200_000)
 
             let text = try await IntentModelRouter.respond(
                 to: folded.prompt,
