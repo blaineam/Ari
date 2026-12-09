@@ -159,6 +159,18 @@ struct MCPServerConfig: Codable, Identifiable, Hashable {
     /// Arguments for stdio transport (e.g. `["mcpbridge"]`).
     var arguments: [String]?
 
+    /// A copy with only the fields the edit sheet controls replaced. Everything else (custom headers, last-connected time) is carried over:
+    /// rebuilding the config from the sheet's fields dropped the headers, and saving then deleted their Keychain item (round 17).
+    func edited(name: String, endpoint: URL, authToken: String?, isEnabled: Bool, command: String? = nil, arguments: [String]? = nil) -> MCPServerConfig {
+        var copy = self
+        copy.name = name
+        copy.endpoint = endpoint
+        copy.authToken = authToken
+        copy.isEnabled = isEnabled
+        if transport == .stdio { copy.command = command; copy.arguments = arguments }
+        return copy
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, name, endpoint, authToken, customHeaders, isEnabled, lastConnected
         case transport, command, arguments
@@ -839,7 +851,7 @@ class MCPClient: ObservableObject {
         stdioLock.lock()
         stdioBuffer = Data()
         stdioLock.unlock()
-        for (_, cont) in pending {
+        for cont in pending {
             cont.resume(throwing: MCPError.stdioDisconnected)
         }
     }

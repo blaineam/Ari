@@ -157,7 +157,9 @@ class MCPManager: ObservableObject {
             let serverName = client.config.name
             for tool in client.tools {
                 // Round 15: a tool name is written into prompts and parsed back out of tool blocks: only a plain identifier is offered.
-                guard Self.isPlainToolName(tool.name), seen.insert(tool.name).inserted else { continue }
+                // Round 17: the same holds for every argument name (and `required` entry): a tool whose argument names the prompt sanitiser would
+                // rewrite is not offered at all, in the prompt text and in the native definitions alike (previously only the native ones checked).
+                guard Self.isPlainToolName(tool.name), Self.hasPlainPropertyKeys(tool), seen.insert(tool.name).inserted else { continue }
                 discovered.append(MCPDiscoveredTool(
                     serverID: serverID,
                     serverName: serverName,
@@ -199,6 +201,16 @@ class MCPManager: ObservableObject {
     /// `[A-Za-z0-9_.-]{1,64}`: what an MCP tool name may be for Ari to offer the tool at all (round 15).
     nonisolated static func isPlainToolName(_ name: String) -> Bool {
         !name.isEmpty && name.utf8.count <= 64 && name.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || $0 == "_" || $0 == "." || $0 == "-" }
+    }
+
+    /// True when every argument name of the tool (and every `required` entry) survives the prompt sanitiser unchanged and holds no quote or backslash,
+    /// so the key the model is shown is the key the server expects.
+    nonisolated static func hasPlainPropertyKeys(_ tool: MCPTool) -> Bool {
+        func plain(_ k: String) -> Bool { !k.isEmpty && sanitizedForPrompt(k, limit: 64) == k && !k.contains("\"") && !k.contains("\\") }
+        guard let schema = tool.inputSchema else { return true }
+        if let props = schema.properties, !props.keys.allSatisfy(plain) { return false }
+        if let req = schema.required, !req.allSatisfy(plain) { return false }
+        return true
     }
 
     /// The text of the coding agent's "MCP Tools" system prompt section. Round 15: every server-supplied field goes through `sanitizedForPrompt` with a

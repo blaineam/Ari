@@ -369,11 +369,11 @@ struct MCPEditServerSheet: View {
     @State private var transport: MCPTransport
     @State private var command: String
     @State private var arguments: String
-    let serverID: UUID
+    let original: MCPServerConfig
     let onSave: (MCPServerConfig) -> Void
 
     init(server: MCPServerConfig, onSave: @escaping (MCPServerConfig) -> Void) {
-        self.serverID = server.id
+        self.original = server
         self.onSave = onSave
         _name = State(initialValue: server.name)
         _endpoint = State(initialValue: server.endpoint.absoluteString)
@@ -426,31 +426,18 @@ struct MCPEditServerSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        // Round 17: start from the stored config so fields this sheet has no control for (customHeaders, lastConnected) survive a Save.
                         let config: MCPServerConfig
                         switch transport {
                         case .streamableHTTP:
                             guard let url = URL(string: endpoint) else { return }
-                            config = MCPServerConfig(
-                                id: serverID,
-                                name: name,
-                                endpoint: url,
-                                authToken: authToken.isEmpty ? nil : authToken,
-                                isEnabled: isEnabled,
-                                transport: .streamableHTTP
-                            )
+                            config = original.edited(name: name, endpoint: url, authToken: authToken.isEmpty ? nil : authToken, isEnabled: isEnabled)
                         case .stdio:
                             let args = arguments
                                 .split(whereSeparator: { $0.isWhitespace })
                                 .map(String.init)
-                            config = MCPServerConfig(
-                                id: serverID,
-                                name: name,
-                                endpoint: URL(string: endpoint) ?? URL(string: "mcp://stdio/\(name.lowercased())")!,
-                                isEnabled: isEnabled,
-                                transport: .stdio,
-                                command: command,
-                                arguments: args
-                            )
+                            config = original.edited(name: name, endpoint: URL(string: endpoint) ?? URL(string: "mcp://stdio/\(name.lowercased())")!,
+                                                     authToken: nil, isEnabled: isEnabled, command: command, arguments: args)
                         }
                         onSave(config)
                         dismiss()

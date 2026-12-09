@@ -622,6 +622,28 @@ do {
         check("CONTROL [sha256 index]: a bad checksum fails closed", WorkspaceTrust.indexHasGitlink(base + "/bad-index"))
     }
 }
+do {
+    // 7e. Round 17: `index.skipHash=true` (feature.manyFiles) leaves an all-zero trailer that git reads; it must not lock the repository out of trust.
+    for (fmt, label) in [("sha1", "SHA-1"), ("sha256", "SHA-256")] {
+        let r = base + "/skip-\(fmt)"
+        try! fm.createDirectory(atPath: r, withIntermediateDirectories: true)
+        sh("/usr/bin/git init -q --object-format=\(fmt) . && echo a > a.txt && echo b > b.txt && /usr/bin/git -c index.skipHash=true add . && /usr/bin/git -c index.skipHash=true commit -q -m c && echo c > c.txt && /usr/bin/git -c index.skipHash=true add c.txt", in: r)
+        let idx = (try? Data(contentsOf: URL(fileURLWithPath: r + "/.git/index"))) ?? Data()
+        check("CONTROL [skipHash \(label)]: git really wrote an all-zero trailer", idx.count > 32 && idx.suffix(20).allSatisfy { $0 == 0 })
+        check("EXPLOIT [skipHash \(label)]: an ordinary skipped-checksum index is not treated as holding a gitlink (no lockout)", !WorkspaceTrust.indexHasGitlink(r + "/.git/index"), exploit: true)
+        check("CONTROL [skipHash \(label)]: git itself reads it", sh("/usr/bin/git status --porcelain > /dev/null", in: r).0 == 0)
+        // truncated entry data under a zero trailer: still fails closed
+        var cut = Data(idx.prefix(40)); cut.append(Data(count: fmt == "sha1" ? 20 : 32))
+        try? cut.write(to: URL(fileURLWithPath: base + "/skip-cut-\(fmt)"))
+        try? fm.createDirectory(atPath: base + "/skip-cutd-\(fmt)", withIntermediateDirectories: true)
+        try? cut.write(to: URL(fileURLWithPath: base + "/skip-cutd-\(fmt)/index"))
+        check("CONTROL [skipHash \(label)]: a truncated skipped-checksum index fails closed", WorkspaceTrust.indexHasGitlink(base + "/skip-cutd-\(fmt)/index"))
+    }
+    let e = base + "/skip-emb"
+    try! fm.createDirectory(atPath: e + "/pre", withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q . && echo a > pre/a.txt && /usr/bin/git add . && /usr/bin/git commit -q -m c && mkdir -p z/emb && cd z/emb && /usr/bin/git init -q . && echo q > q && /usr/bin/git add q && /usr/bin/git commit -q -m q && cd ../.. && /usr/bin/git -c index.skipHash=true add z/emb", in: e)
+    check("CONTROL [skipHash]: a gitlink in a skipped-checksum index is found", WorkspaceTrust.indexHasGitlink(e + "/.git/index"))
+}
 #endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases (\(exploitFailures) exploit cases)")

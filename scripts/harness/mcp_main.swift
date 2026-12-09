@@ -36,6 +36,30 @@ MainActor.assumeIsolated {
     var cleared = m3.servers[0]; cleared.authToken = nil
     m3.updateServer(cleared)
     check("CONTROL an explicit clear after a good read still deletes it", kc.getString(forKey: KeychainManager.mcpAuthTokenPrefix + id.uuidString) == nil)
+    func tool(_ keys: [String], required: [String]? = nil) -> MCPTool {
+        var props: [String: MCPPropertySchema] = [:]
+        for k in keys { props[k] = MCPPropertySchema(type: "string", description: nil, enumValues: nil) }
+        return MCPTool(name: "t", description: nil, inputSchema: MCPToolInputSchema(type: "object", properties: props, required: required))
+    }
+    for bad in ["a`b", "a\nb", String(repeating: "k", count: 65), "q\"x", "b\\s", ""] { check("EXPLOIT argument name \(bad.debugDescription) makes the tool not offered", !MCPManager.hasPlainPropertyKeys(tool([bad]))) }
+    check("EXPLOIT a bad name in `required` makes the tool not offered", !MCPManager.hasPlainPropertyKeys(tool(["ok"], required: ["x`y"])))
+    check("CONTROL ordinary argument names are offered", MCPManager.hasPlainPropertyKeys(tool(["path", "max results", "a-b.c"], required: ["path"])))
+    // Round 17: Save in the edit sheet rebuilt the config without customHeaders, and updateServer then deleted the Keychain item.
+    let hid = UUID()
+    let hkey = "mcp-harness-headers-\(UUID().uuidString)"
+    let hm = MCPManager(storageKey: hkey)
+    hm.addServer(MCPServerConfig(id: hid, name: "h", endpoint: URL(string: "https://example.com/mcp")!, authToken: "t", customHeaders: ["X-API-Key": "k-1"]))
+    let hdrKey = KeychainManager.mcpHeadersPrefix + hid.uuidString
+    check("CONTROL headers stored in the Keychain", kc.getString(forKey: hdrKey) != nil)
+    let stored = hm.servers[0]
+    let edited2 = stored.edited(name: "h2", endpoint: stored.endpoint, authToken: "t", isEnabled: false)
+    check("EXPLOIT an edit-sheet Save keeps customHeaders (old rebuild dropped them)", edited2.customHeaders == ["X-API-Key": "k-1"] && edited2.id == hid && edited2.name == "h2" && !edited2.isEnabled)
+    hm.updateServer(edited2)
+    check("EXPLOIT saving an edited HTTP server does not delete its stored headers", kc.getString(forKey: hdrKey) != nil)
+    let rebuilt = MCPManager(storageKey: hkey)
+    check("CONTROL headers load back after the save", rebuilt.servers.first?.customHeaders == ["X-API-Key": "k-1"])
+    hm.removeServer(edited2)
+    UserDefaults.standard.removeObject(forKey: hkey)
     UserDefaults.standard.removeObject(forKey: key)
 }
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")

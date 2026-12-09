@@ -1495,6 +1495,16 @@ enum WorkspaceTrust {
     /// Largest index read; a bigger index counts as having gitlinks.
     static let maxIndexBytes = 32 * 1024 * 1024
 
+    /// True when the repository's own config names the SHA-256 object format (`extensions.objectformat`). Bounded read; anything unreadable is SHA-1.
+    static func repositoryUsesSHA256(config path: String) -> Bool {
+        guard let d = GitIntegrity.readBounded(path, limit: 1_048_576), let text = String(data: d, encoding: .utf8)?.lowercased() else { return false }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let compact = line.filter { !$0.isWhitespace }
+            if compact.hasPrefix("objectformat=") { return compact == "objectformat=sha256" }
+        }
+        return false
+    }
+
     /// Whether a git index file holds a gitlink entry (mode 160000). True when it is unreadable, over the cap, malformed, or carries a `link`/`sdir` extension.
     /// A missing index (a fresh repository) has none.
     static func indexHasGitlink(_ path: String) -> Bool {
@@ -1508,8 +1518,17 @@ enum WorkspaceTrust {
             let body = data.prefix(data.count - h), tail = Data(data.suffix(h))
             return h == 20 ? Data(Insecure.SHA1.hash(data: body)) == tail : Data(SHA256.hash(data: body)) == tail
         }
-        let hashSize = trailerMatches(20) ? 20 : (trailerMatches(32) ? 32 : 0)
-        guard hashSize != 0 else { return true }
+        var hashSize = trailerMatches(20) ? 20 : (trailerMatches(32) ? 32 : 0)
+        if hashSize == 0 {
+            // Round 17: `index.skipHash=true` (which `feature.manyFiles` turns on) leaves an all-zero trailer, and git reads such an index. That is the ONE
+            // trailer that is neither a valid checksum nor corruption. Git picks the layout from the repository's object format, so read it from the
+            // repository's own config (the same file git reads) rather than guessing from the bytes; a trailer that is neither a checksum nor all zeros stays
+            // fail-closed, and a skipped-hash index is still walked entry by entry (a malformed one still counts as having gitlinks).
+            let sha256 = repositoryUsesSHA256(config: (path as NSString).deletingLastPathComponent + "/config")
+            let h = sha256 ? 32 : 20
+            guard data.count >= 12 + h, data.suffix(h).allSatisfy({ $0 == 0 }) else { return true }
+            hashSize = h
+        }
         let head = 42 + hashSize
         return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
             let b = raw.bindMemory(to: UInt8.self)
