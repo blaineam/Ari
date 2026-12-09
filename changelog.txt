@@ -3,12 +3,25 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 11. Ari no longer renames or repairs anything it finds in your
+  folders: round 10's git "quarantine" could rename the .git of real repositories
+  after a command that deleted a large folder (make clean, git clean -fdx), so it
+  now only reports. When a command changed git hooks, config or created a
+  repository-like folder, git actions in that workspace ask for approval until you
+  approve one. SwiftPM's cached clones in .build/repositories are read-only to
+  agent commands (swift build with resolved packages still works; rm -rf .build
+  still works). Addresses like [2606:4700:4700::10.0.0.1] are public, not local.
+  git push -fu/-uf, writes through $9-style expansions into LaunchAgents or .ssh,
+  git show HEAD:.env, app_open with an absolute path, and view_image on ~ paths are
+  held or refused. The phone approval card shows MCP commands and every line, and an
+  approval is tied to what the Mac posted. Page lookups, MCP stdio calls and
+  Keychain updates fail safe instead of hanging or losing a key.
 * Security round 10. A confined command can no longer plant a git repository
   (config, hooks, fsmonitor) inside node_modules, Pods or SwiftPM checkouts and move
   it out; nothing named like git internals can be created or removed there or
   anywhere, and the sandbox's .git entry can no longer be deleted. After each
   confined command Ari also checks the folder for new or changed git hooks and
-  config and sets them aside with a note. Consequence: new git clones (SwiftPM
+  config and reports them (since round 11 it only reports). Consequence: new git clones (SwiftPM
   resolving a package you have not fetched, npm git dependencies) need the git
   tools or Extended mode; existing checkouts build as before.
 * Commands the agent runs ignore a project's own git fsmonitor, hooks and pager
