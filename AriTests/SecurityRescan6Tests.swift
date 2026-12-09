@@ -155,8 +155,10 @@ final class SecurityRescan6PureTests: XCTestCase {
             toolCalls: [.init(tool: "run_command", description: "", path: nil, command: "make", content: nil, search: nil, replace: nil)],
             response: .approvedAlways)
         func applies(_ r: RemoteApprovalRequest, posted: UUID? = nil, conv: UUID? = convo, pending: [ToolCall]? = nil, now: Date = Date()) -> Bool {
+            // Round 11: bound to the digests the Mac recorded when it posted `call`.
             RemoteApprovalManager.responseApplies(r, postedID: posted ?? r.id, conversationID: conv,
-                                                  executorDeviceID: "mac", pending: pending ?? [call], now: now)
+                                                  executorDeviceID: "mac", pending: pending ?? [call],
+                                                  postedDigests: [RemoteApprovalManager.digest(of: call)], now: now)
         }
         XCTAssertTrue(applies(request))
         XCTAssertFalse(applies(request, posted: UUID()), "another request's file")

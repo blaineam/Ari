@@ -186,24 +186,31 @@ enum EndpointValidator {
         // and it is exactly what people type for a machine on their own desk.
         if !host.contains(".") && !host.contains(":") { return true }
 
-        // IPv6 — URL.host typically returns the address without brackets,
-        // but tolerate either form just in case.
+        // The private IPv4 ranges, on bytes.
+        func privateV4(_ a: Int, _ b: Int) -> Bool {
+            if a == 127 { return true }                       // 127.0.0.0/8 loopback
+            // 100.64.0.0/10 — CGNAT, which is the range Tailscale assigns. Deliberately a /10 and NOT 100.0.0.0/8: the rest is
+            // ordinary public space, and allowing plaintext there would punch a hole straight through this guard.
+            if a == 100 && (64...127).contains(b) { return true }
+            if a == 10 { return true }                        // 10.0.0.0/8 private
+            if a == 172 && (16...31).contains(b) { return true } // 172.16.0.0/12 private
+            if a == 192 && b == 168 { return true }           // 192.168.0.0/16 private
+            if a == 169 && b == 254 { return true }           // 169.254.0.0/16 link-local
+            return false
+        }
+
+        // IPv6 (round 11): parsed with inet_pton and judged on its 16 bytes. The round-10 test read ANY address whose last segment
+        // contained a dot as that IPv4 tail alone, so the public `2606:4700:4700::10.0.0.1` counted as 10.0.0.1 and a shared Shortcut
+        // could send the saved API key over plain http to it. Only `::ffff:a.b.c.d` (IPv4-mapped) is judged by its IPv4 part.
         if host.contains(":") {
-            let h = host
-            if h == "::1" { return true }
-            // IPv4-mapped ("::ffff:192.168.1.42") — judge the embedded address.
-            if let lastColon = h.lastIndex(of: ":"), h.contains(".") {
-                let tail = String(h[h.index(after: lastColon)...])
-                if tail.contains(".") { return isLocalOrPrivateHost(tail) }
-            }
-            // fe80::/10 — first 10 bits are 1111 1110 10, i.e. fe80–febf
-            if h.hasPrefix("fe8") || h.hasPrefix("fe9")
-                || h.hasPrefix("fea") || h.hasPrefix("feb") {
-                return true
-            }
-            // fc00::/7 — fc** or fd**
-            if h.hasPrefix("fc") || h.hasPrefix("fd") {
-                return true
+            var addr = in6_addr()
+            guard inet_pton(AF_INET6, host, &addr) == 1 else { return false }
+            let b = withUnsafeBytes(of: &addr) { Array($0) }
+            if b[0..<15].allSatisfy({ $0 == 0 }) && b[15] == 1 { return true }            // ::1
+            if b[0] & 0xfe == 0xfc { return true }                                        // fc00::/7 unique-local
+            if b[0] == 0xfe && b[1] & 0xc0 == 0x80 { return true }                        // fe80::/10 link-local
+            if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff {       // ::ffff:a.b.c.d
+                return privateV4(Int(b[12]), Int(b[13]))
             }
             return false
         }
@@ -216,17 +223,7 @@ enum EndpointValidator {
               Int(parts[3]) != nil else {
             return false
         }
-        if a == 127 { return true }                       // 127.0.0.0/8 loopback
-        // 100.64.0.0/10 — CGNAT, which is the range Tailscale assigns. Deliberately
-        // a /10 and NOT 100.0.0.0/8: 100.0.0.0-100.63.255.255 and
-        // 100.128.0.0-100.255.255.255 are ordinary public space, and allowing
-        // plaintext there would punch a hole straight through this guard.
-        if a == 100 && (64...127).contains(b) { return true }
-        if a == 10 { return true }                        // 10.0.0.0/8 private
-        if a == 172 && (16...31).contains(b) { return true } // 172.16.0.0/12 private
-        if a == 192 && b == 168 { return true }           // 192.168.0.0/16 private
-        if a == 169 && b == 254 { return true }           // 169.254.0.0/16 link-local
-        return false
+        return privateV4(a, b)
     }
 }
 

@@ -104,6 +104,10 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     /// not written to disk: a forged CloudKit payload used to be saved as `ApprovalRequest_<id>.json` for any id,
     /// unbounded in size and number, and then synced to every device.
     private var postedRequests: [UUID: Date] = [:]
+    /// Round 11: the digests of the calls THIS Mac posted, kept here. A response is bound to this record, never to digests read back from the
+    /// shared file (deleting the field from an attacker-writable file used to fall back to the weaker fingerprint).
+    private var postedDigestRecord: [UUID: [String]] = [:]
+    func postedDigests(for id: UUID) -> [String]? { postedDigestRecord[id] }
     static let maxResponsePayloadBytes = 64 * 1024
     static let maxPendingRequests = 20
 
@@ -154,6 +158,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
         postedRequests = postedRequests.filter { Date().timeIntervalSince($0.value) < 300 }
         postedRequests[request.id] = Date()
+        postedDigestRecord[request.id] = toolCalls.map { Self.digest(of: $0) }.sorted()
+        postedDigestRecord = postedDigestRecord.filter { postedRequests[$0.key] != nil }
         let url = approvalFileURL(for: request.id)
         do {
             let encoder = JSONEncoder()
@@ -199,7 +205,9 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         }
         var lines: [String] = []
         var used = 0
-        for key in call.parameters.keys.sorted() where !["path", "command", "content", "search", "replace"].contains(key) {
+        // `command` is carried whole by the card only for run_command; for any other tool (an MCP `exec`, a script runner) it is a parameter like the rest.
+        let carried: Set<String> = call.tool == "run_command" ? ["path", "command", "content", "search", "replace"] : ["path", "content", "search", "replace"]
+        for key in call.parameters.keys.sorted() where !carried.contains(key) {
             let value = call.parameters[key] ?? ""
             var shown = value
             if shown.count > valueLimit { omitted += shown.count - valueLimit; shown = String(shown.prefix(valueLimit)) }
@@ -233,7 +241,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     /// calls. A stale file, or one another device on the account dropped, never approves
     /// a different command that happens to be waiting later.
     static func responseApplies(_ request: RemoteApprovalRequest, postedID: UUID, conversationID: UUID?,
-                                executorDeviceID: String, pending: [ToolCall], now: Date = Date()) -> Bool {
+                                executorDeviceID: String, pending: [ToolCall], postedDigests: [String], now: Date = Date()) -> Bool {
         guard request.id == postedID,
               request.executorDeviceID == executorDeviceID,
               request.conversationID == conversationID,
@@ -242,13 +250,12 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         let pendingPrint = pending.map { "\($0.tool)\u{1F}\($0.parameters["command"] ?? "")\u{1F}\($0.parameters["path"] ?? "")" }.sorted()
         guard fingerprint(request.toolCalls) == pendingPrint else { return false }
         // Round 10: the approval is bound to every parameter of the call (the headline and the first 600 characters are not
-        // the call). A file that carries digests must match them; one without (an older build's) is judged as before.
+        // the call). Round 11: bound to the digests THIS Mac recorded when it posted the request, with one for every call; a response
+        // file is attacker-writable, so its own digests (or the lack of them) decide nothing.
+        let pendingDigests = pending.map { digest(of: $0) }.sorted()
+        guard !postedDigests.isEmpty, postedDigests == pendingDigests else { return false }
         let requestDigests = request.toolCalls.compactMap(\.digest).sorted()
-        if !requestDigests.isEmpty || request.toolCalls.contains(where: { $0.digest != nil }) {
-            guard requestDigests.count == request.toolCalls.count else { return false }
-            return requestDigests == pending.map { digest(of: $0) }.sorted()
-        }
-        return true
+        return requestDigests.isEmpty || requestDigests == pendingDigests
     }
 
     /// Called on Mac to poll for a response to a previously posted request.

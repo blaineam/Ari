@@ -6246,7 +6246,6 @@ struct ChatView: View {
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
-                    .lineLimit(40)
             }
             if let omitted = toolCall.omittedCharacters, omitted > 0 {
                 Text("\(omitted) more characters are not shown here. Review this call on the Mac.")
@@ -6259,7 +6258,6 @@ struct ChatView: View {
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
-                    .lineLimit(15)
             }
 
             remoteApprovalDiffView(search: toolCall.search, replace: toolCall.replace)
@@ -9426,16 +9424,14 @@ struct ChatView: View {
                     // Only the request THIS wait posted, still fresh, naming exactly the calls
                     // pending now. Anything else (an old file, one another device dropped
                     // into the container) must not approve whatever is waiting.
-                    let applies = await MainActor.run {
-                        RemoteApprovalManager.responseApplies(
+                    // Round 11: checked and applied in ONE main-actor hop (a second batch of calls could otherwise be appended between the
+                    // check and `approveAllPendingCalls`, which approves everything pending), against the digests this Mac recorded.
+                    let applied = await MainActor.run { () -> Bool in
+                        guard RemoteApprovalManager.responseApplies(
                             request, postedID: postedID, conversationID: codeSession.activeConversationID,
                             executorDeviceID: DeviceIdentification.deviceID,
-                            pending: codeSession.pendingToolCalls.filter { $0.status == .pending })
-                    }
-                    guard applies else { continue }
-
-                    // Got a response — act on it
-                    await MainActor.run {
+                            pending: codeSession.pendingToolCalls.filter { $0.status == .pending },
+                            postedDigests: RemoteApprovalManager.shared.postedDigests(for: postedID) ?? []) else { return false }
                         switch response {
                         case .approved:
                             codeSession.approveAllPendingCalls(alwaysAllow: false)
@@ -9448,7 +9444,9 @@ struct ChatView: View {
                             codeSession.rejectAllPendingCalls()
                         }
                         print("🔔 [RemoteApproval] Applied remote response: \(response.rawValue)")
+                        return true
                     }
+                    guard applied else { continue }
 
                     // Clean up the file
                     try? fm.removeItem(at: fileURL)
