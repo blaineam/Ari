@@ -1071,3 +1071,15 @@ enum MCPError: LocalizedError {
         }
     }
 }
+
+extension MCPServerConfig {
+    /// The placeholder endpoint a stdio server carries (`mcp://stdio/<name>`). Round 18: built with URLComponents, so a name with a space, a `%` or
+    /// non-ASCII text is percent-encoded instead of making `URL(string:)` return nil and a force-unwrap crash the Settings sheet.
+    static func stdioPlaceholderURL(name: String) -> URL {
+        var components = URLComponents()
+        components.scheme = "mcp"
+        components.host = "stdio"
+        components.path = "/" + name.lowercased()
+        return components.url ?? URL(string: "mcp://stdio/server")!
+    }
+}

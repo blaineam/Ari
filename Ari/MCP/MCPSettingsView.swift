@@ -339,7 +339,7 @@ struct MCPAddServerSheet: View {
                                 .map(String.init)
                             config = MCPServerConfig(
                                 name: name,
-                                endpoint: URL(string: "mcp://stdio/\(name.lowercased())")!,
+                                endpoint: MCPServerConfig.stdioPlaceholderURL(name: name),
                                 transport: .stdio,
                                 command: command,
                                 arguments: args
@@ -436,7 +436,7 @@ struct MCPEditServerSheet: View {
                             let args = arguments
                                 .split(whereSeparator: { $0.isWhitespace })
                                 .map(String.init)
-                            config = original.edited(name: name, endpoint: URL(string: endpoint) ?? URL(string: "mcp://stdio/\(name.lowercased())")!,
+                            config = original.edited(name: name, endpoint: URL(string: endpoint) ?? MCPServerConfig.stdioPlaceholderURL(name: name),
                                                      authToken: nil, isEnabled: isEnabled, command: command, arguments: args)
                         }
                         onSave(config)

@@ -1150,6 +1150,8 @@ struct ChatView: View {
 
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
+    /// Round 18: which view instance owns the NotificationCenter observers it registered (a second macOS window must not remove the first one's).
+    @State private var observerOwner = UUID()
     /// True when the bottom anchor of the messages scroll view is visible.
     /// Drives the floating "jump to bottom" button — hidden when at bottom,
     /// shown when scrolled up so the user can snap back to the latest
@@ -1516,10 +1518,10 @@ struct ChatView: View {
 
             // Round 17: onAppear fires again (after a cover dismisses, after the view is rebuilt) and these observers were never removed, so each
             // appearance added another set and every CloudKit signal ran the merge k times. One set, always the latest copy of this view.
-            ChatViewObservers.shared.removeAll()
+            ChatViewObservers.shared.removeAll(owner: observerOwner)
             // Observe CloudKit code session signals for near-instant sync
             // Fast path: extract embedded payload from notification userInfo
-            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(owner: observerOwner, NotificationCenter.default.addObserver(
                 forName: .cloudKitCodeSessionSignal,
                 object: nil,
                 queue: .main
@@ -1536,7 +1538,7 @@ struct ChatView: View {
             // A remote device rewrote a conversation's sync file. Merge it now
             // rather than waiting up to 3s for the dispatch poll — and, more to
             // the point, so it happens at all when the poll timer is suspended.
-            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(owner: observerOwner, NotificationCenter.default.addObserver(
                 forName: .cloudKitConversationSyncSignal,
                 object: nil,
                 queue: .main
@@ -1560,7 +1562,7 @@ struct ChatView: View {
             // looking at. NotificationCenter (vs an inline .onReceive
             // modifier) keeps the body's modifier chain inside the
             // SwiftUI type-checker's complexity budget.
-            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(owner: observerOwner, NotificationCenter.default.addObserver(
                 forName: .ariAgentOpenedBrowser,
                 object: nil,
                 queue: .main
@@ -1570,7 +1572,7 @@ struct ChatView: View {
                 }
             })
             // Shell streaming started → reveal Terminal panel (agent primary session).
-            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(owner: observerOwner, NotificationCenter.default.addObserver(
                 forName: TerminalConsole.activityNotification,
                 object: nil,
                 queue: .main
@@ -2000,6 +2002,8 @@ struct ChatView: View {
     private var bodyCore: some View {
         bodyBase
         .onDisappear {
+            // Round 18: this view's own observers go with it (they capture a copy of this view); other windows keep theirs.
+            ChatViewObservers.shared.removeAll(owner: observerOwner)
             // Clean up timer
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
@@ -18035,16 +18039,19 @@ enum ChatSendPolicy {
 
 }
 
-/// The NotificationCenter observers ChatView registers in onAppear: held here so a second appearance replaces them instead of adding a duplicate set.
+/// The NotificationCenter observers ChatView registers in onAppear: held here, per owning view instance, so a second appearance of the same view replaces
+/// its own set instead of adding a duplicate (round 17) and a second window leaves the first window's set alone (round 18).
 final class ChatViewObservers: @unchecked Sendable {
     static let shared = ChatViewObservers()
     private let lock = NSLock()
-    private var tokens: [NSObjectProtocol] = []
-    func add(_ token: NSObjectProtocol) { lock.lock(); tokens.append(token); lock.unlock() }
-    func removeAll() {
-        lock.lock(); let old = tokens; tokens = []; lock.unlock()
+    private var tokens: [UUID: [NSObjectProtocol]] = [:]
+    func add(owner: UUID, _ token: NSObjectProtocol) { lock.lock(); tokens[owner, default: []].append(token); lock.unlock() }
+    func removeAll(owner: UUID) {
+        lock.lock(); let old = tokens.removeValue(forKey: owner) ?? []; lock.unlock()
         for t in old { NotificationCenter.default.removeObserver(t) }
     }
+    /// How many observers `owner` holds (tests).
+    func count(owner: UUID) -> Int { lock.lock(); defer { lock.unlock() }; return tokens[owner]?.count ?? 0 }
 }
 
 // MARK: - Remote dispatch settings overrides

@@ -189,6 +189,16 @@ enum LocalAIMedia {
         return nil
     }
 
+    /// Whether `url` has the same scheme, host and effective port as `origin` (case-insensitive scheme and host; 80 / 443 are the defaults).
+    static func sameOrigin(_ url: URL, _ origin: URL) -> Bool {
+        func parts(_ u: URL) -> (String, String, Int)? {
+            guard let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = u.host?.lowercased(), !host.isEmpty else { return nil }
+            return (scheme, host, u.port ?? (scheme == "https" ? 443 : 80))
+        }
+        guard let a = parts(url), let b = parts(origin) else { return false }
+        return a == b
+    }
+
     /// `{ "error": { "message": … } }` or `{ "message": … }`.
     static func errorMessage(from data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -287,7 +297,9 @@ struct LocalAIClient {
         case .remote(let url):
             // Only follow a link back to the same server: the response is
             // untrusted, and the bearer token must not go anywhere else.
-            guard url.host?.lowercased() == root.host?.lowercased() else { throw LocalAIError.emptyResponse }
+            // Round 18: the ORIGIN must match (scheme, host and port), not just the host: another port on the same machine is another service, and
+            // http after https sends the token in clear. (A redirect is held to the same rule for a private host by `LocalServiceRedirectGuard`.)
+            guard LocalAIMedia.sameOrigin(url, root) else { throw LocalAIError.emptyResponse }
             var download = URLRequest(url: url)
             download.timeoutInterval = 300
             if let apiKey { download.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }

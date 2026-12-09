@@ -740,7 +740,7 @@ final class LANPeerTransport {
                 self.drop(id)
                 return
             }
-            let length = header.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+            let length = header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).bigEndian }
             // Sanity bound — a peer that can complete the TLS handshake is
             // trusted, but a corrupt length would still try to allocate wildly.
             guard length > 0, length <= 4_000_000 else {

@@ -11,6 +11,7 @@
 //  ETA instead of a spinner that sits there for a minute.
 //
 
+import Compression
 import Foundation
 import CoreGraphics
 import SwiftProtobuf
@@ -530,6 +531,11 @@ enum DrawThingsFraming {
         case trailers([String: String])
     }
 
+    /// Round 18: largest single frame, and largest inflated message, accepted from the server (a generated image or a model-list reply is far smaller).
+    /// A frame that announces more, or compressed data that inflates past it, ends the call: a hostile or broken server on the LAN could otherwise make
+    /// the app buffer without limit.
+    static let maxFrameBytes = 256 * 1024 * 1024
+
     private static let compressedFlag: UInt8 = 0x01
     private static let trailersFlag: UInt8 = 0x80
 
@@ -550,7 +556,8 @@ enum DrawThingsFraming {
             let length = buffer.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
                 Int(raw.loadUnaligned(fromByteOffset: 1, as: UInt32.self).bigEndian)
             }
-            guard length >= 0, buffer.count >= 5 + length else { break }
+            guard length >= 0, length <= maxFrameBytes else { throw DrawThingsError.networkError("the server sent a frame larger than \(maxFrameBytes / 1_048_576) MB") }
+            guard buffer.count >= 5 + length else { break }
 
             let start = buffer.index(buffer.startIndex, offsetBy: 5)
             let end = buffer.index(start, offsetBy: length)
@@ -613,8 +620,38 @@ enum DrawThingsFraming {
         if flags & 0x02 != 0 { index += 2 }
 
         guard index < data.endIndex - 8 else { return nil }
-        let deflated = data[index..<(data.endIndex - 8)]
-        return try? (Data(deflated) as NSData).decompressed(using: .zlib) as Data
+        return inflateBounded(Data(data[index..<(data.endIndex - 8)]), limit: maxFrameBytes)
+    }
+
+    /// Inflates raw deflate data, giving up (nil) when the output would pass `limit` bytes or the data is corrupt.
+    static func inflateBounded(_ input: Data, limit: Int) -> Data? {
+        let chunk = 64 * 1024
+        var stream = compression_stream(dst_ptr: UnsafeMutablePointer(bitPattern: 1)!, dst_size: 0, src_ptr: UnsafePointer(bitPattern: 1)!, src_size: 0, state: nil)
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else { return nil }
+        defer { compression_stream_destroy(&stream) }
+        var out = Data()
+        var dst = [UInt8](repeating: 0, count: chunk)
+        return input.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Data? in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            stream.src_ptr = base
+            stream.src_size = raw.count
+            while true {
+                let status: compression_status = dst.withUnsafeMutableBufferPointer { p in
+                    stream.dst_ptr = p.baseAddress!
+                    stream.dst_size = chunk
+                    return compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                }
+                let produced = chunk - stream.dst_size
+                guard out.count + produced <= limit else { return nil }
+                out.append(contentsOf: dst[0..<produced])
+                switch status {
+                case COMPRESSION_STATUS_END: return out
+                case COMPRESSION_STATUS_OK:
+                    if produced == 0 && stream.src_size == 0 { return nil }
+                default: return nil
+                }
+            }
+        }
     }
 }
 
@@ -652,6 +689,18 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
             }
         }
         completionHandler(.allow)
+    }
+
+    /// Round 18: the Draw Things server answers the call itself; a redirect (to another host, port or scheme) is not followed. The 3xx response
+    /// is delivered instead and surfaces as an HTTP error.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
