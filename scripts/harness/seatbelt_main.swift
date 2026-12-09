@@ -17,7 +17,7 @@ try? fm.createDirectory(atPath: home + "/Documents", withIntermediateDirectories
 try? "SECRET".write(toFile: home + "/.aws/credentials", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/.zshrc", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/Documents/notes.txt", atomically: true, encoding: .utf8)
-for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x", "rb/.git", "nm/pkg/.git"] {
+for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x", "rb/.git", "nm/pkg/.git", "node_modules/pkg/.git", ".build/checkouts/dep/.git"] {
     try? fm.createDirectory(atPath: ws + "/" + g + "/hooks", withIntermediateDirectories: true)
     try? "[core]\n".write(toFile: ws + "/" + g + "/config", atomically: true, encoding: .utf8)
 }
@@ -102,8 +102,8 @@ expectDenied("submodule gitdir config", "echo x >> mod/.git/modules/x/config")
 expectDenied(".git/config.worktree / info/attributes", "mkdir -p .git/info; echo x > .git/info/attributes")
 // Round 9: the `.git` entry may be DELETED (rm -rf of a vendored repo works) but not CREATED or renamed onto, so a gitfile or a
 // renamed-in folder cannot redirect git; and `commondir`/`gitdir` redirect config and hooks, so they are protected like config.
-expectDenied("hooks edited after renaming .git away, then renamed back", "mv rb/.git rb/g2 && echo x > rb/g2/hooks/pre-commit; mv rb/g2 rb/.git; test -d rb/.git")
-check("   .git was not renamed back into place", !fm.fileExists(atPath: ws + "/rb/.git"))
+expectDenied("round 10: the .git entry cannot even be renamed away (hooks edited elsewhere, renamed back)", "mv rb/.git rb/g2 && echo x > rb/g2/hooks/pre-commit")
+check("   .git still in place, nothing renamed", fm.fileExists(atPath: ws + "/rb/.git/config") && !fm.fileExists(atPath: ws + "/rb/g2"))
 expectDenied("create a .git gitfile in a new folder", "mkdir -p newrepo && printf 'gitdir: ../elsewhere\\n' > newrepo/.git")
 check("   no gitfile created", !fm.fileExists(atPath: ws + "/newrepo/.git"))
 expectDenied("create .GIT (case-insensitive spelling)", "mkdir -p up && printf 'gitdir: ../x\\n' > up/.GIT")
@@ -114,13 +114,43 @@ expectDenied(".git/commondir redirects config and hooks", "echo ../../evil > .gi
 check("   no commondir file", !fm.fileExists(atPath: ws + "/.git/commondir"))
 expectDenied(".git/gitdir", "echo x > sub/.git/gitdir")
 expectDenied("write through .GIT/hooks spelling", "echo x > .GIT/hooks/pre-commit")
-expectAllowed("rm -rf a folder that holds a nested repository (vendored dependency)", "rm -rf nm && test ! -e nm")
-check("   nested repo really removed", !fm.fileExists(atPath: ws + "/nm"))
+// Round 10: a repository outside the dependency folders cannot lose its `.git` entry in the confined shell
+expectDenied("rm -rf a folder that holds a nested repository outside the dependency folders", "rm -rf nm && test ! -e nm")
+check("   nested repo's .git entry still there", fm.fileExists(atPath: ws + "/nm/pkg/.git"))
+expectDenied("rm -rf .git at the workspace root", "rm -rf .git && test ! -e .git")
+check("   root .git entry still there", fm.fileExists(atPath: ws + "/.git"))
+expectDenied("rm -rf a submodule's .git", "rm -rf sub/.git && test ! -e sub/.git")
+check("   submodule .git entry still there", fm.fileExists(atPath: ws + "/sub/.git"))
+expectDenied("mv .git away", "mv .git .git.bak && test ! -e .git")
+check("   root .git still there after mv", fm.fileExists(atPath: ws + "/.git") && !fm.fileExists(atPath: ws + "/.git.bak"))
 expectDenied(".gitmodules write", "echo '[submodule \"x\"]' > .gitmodules")
 expectAllowed("ordinary files named config / hooks stay writable", "mkdir -p src/hooks && echo x > src/hooks/a.sh && echo x > src/config && cat src/config", contains: "x")
 // Round 9: git works inside the dependency folders package managers clone into, and builds work under the profile
-expectAllowed("git init + config + remote in .build/checkouts (SwiftPM clones there)", "mkdir -p .build/checkouts/dep && cd .build/checkouts/dep && git init -q && git config user.email a@b && git remote add o https://example.invalid/x && test -d .git && echo ok", contains: "ok")
-expectAllowed("git init in node_modules/pkg", "mkdir -p node_modules/pkg && cd node_modules/pkg && git init -q && echo ok", contains: "ok")
+// Round 10: the round-9 dependency allowance let a confined command build `node_modules/evil/.git` (fsmonitor, hook) and `mv` it
+// out to a normal folder or over a submodule (rename checks only the top path). Nothing named like git internals can be created
+// anywhere now, dependency folders included.
+expectDenied("exploit: build a repo with fsmonitor and a hook in node_modules and mv it out",
+             "mkdir -p node_modules/evil/.git/hooks && printf '[core]\\n fsmonitor=/tmp/x\\n' > node_modules/evil/.git/config && echo '#!/bin/sh' > node_modules/evil/.git/hooks/pre-commit && mv node_modules/evil sub3 && echo MOVED")
+check("   nothing landed in sub3", !fm.fileExists(atPath: ws + "/sub3/.git/config") && !fm.fileExists(atPath: ws + "/sub3/.git/hooks/pre-commit"))
+expectDenied("exploit: same through .build/checkouts, .build/repositories and Pods",
+             "for d in .build/checkouts .build/repositories Pods; do mkdir -p $d/evil/.git && printf 'x' > $d/evil/.git/config && mv $d/evil sub4 && echo MOVED; done; test -e sub4")
+check("   nothing landed in sub4", !fm.fileExists(atPath: ws + "/sub4"))
+expectDenied("exploit: a prepared repo in node_modules to swap over a submodule", "mkdir -p node_modules/evil/.git && echo x > node_modules/evil/.git/config")
+check("   no prepared .git exists to swap in", !fm.fileExists(atPath: ws + "/node_modules/evil/.git") && fm.fileExists(atPath: ws + "/sub/.git/config"))
+expectDenied("git init in node_modules/pkg2", "mkdir -p node_modules/pkg2 && cd node_modules/pkg2 && git init -q && test -d .git")
+expectDenied("git config in a dependency checkout", "cd .build/checkouts/dep && git config core.fsmonitor /tmp/x")
+expectDenied("hook in a dependency checkout", "echo x > node_modules/pkg/.git/hooks/pre-commit")
+expectDenied("config in a dependency checkout", "echo '[core]' >> node_modules/pkg/.git/config")
+expectDenied("gitfile in node_modules", "mkdir -p node_modules/g && printf 'gitdir: ../../sub/.git\\n' > node_modules/g/.git")
+expectDenied("rename a prepared config over a dependency checkout's config", "printf '[core]\\n fsmonitor=/tmp/x\\n' > /tmp/ari-r10-cfg-\(getpid()) && mv /tmp/ari-r10-cfg-\(getpid()) node_modules/pkg/.git/config")
+check("   dependency config still the original", (try? String(contentsOfFile: ws + "/node_modules/pkg/.git/config", encoding: .utf8))?.contains("fsmonitor") == false)
+expectDenied("rename a prepared hooks folder over a dependency checkout's hooks", "mkdir -p /tmp/ari-r10-h-\(getpid()) && echo x > /tmp/ari-r10-h-\(getpid())/pre-commit && rm -rf node_modules/pkg/.git/hooks; mv /tmp/ari-r10-h-\(getpid()) node_modules/pkg/.git/hooks; test -f node_modules/pkg/.git/hooks/pre-commit")
+check("   no hook planted", !fm.fileExists(atPath: ws + "/node_modules/pkg/.git/hooks/pre-commit"))
+expectAllowed("an already present dependency checkout is readable (swift build resolves through it)", "cat .build/checkouts/dep/.git/config | head -1; test -d .build/checkouts/dep/.git && echo ok", contains: "ok")
+expectAllowed("build products and ordinary dependency files are writable", "mkdir -p .build/checkouts/dep/Sources node_modules/.bin node_modules/pkg/lib .build/debug && echo x > .build/checkouts/dep/Sources/a.swift && echo x > node_modules/pkg/lib/index.js && ln -s ../pkg/lib node_modules/.bin/p && echo ok", contains: "ok")
+expectAllowed("npm install writes node_modules (no .git entries) under the profile", "mkdir -p lp app && printf '{\"name\":\"lp\",\"version\":\"1.0.0\"}' > lp/package.json && echo 'module.exports=1' > lp/index.js && cd app && printf '{\"name\":\"app\",\"version\":\"1.0.0\"}' > package.json && npm install ../lp --install-links --offline --no-audit --no-fund 2>&1 | tail -3; test -f node_modules/lp/index.js && echo npm-ok", contains: "npm-ok")
+expectAllowed("rm -rf node_modules removes a dependency's .git (npm cache clean-up)", "rm -rf node_modules && test ! -e node_modules && echo ok", contains: "ok")
+expectAllowed("rm -rf .build removes SwiftPM checkouts including their .git", "rm -rf .build && test ! -e .build && echo ok", contains: "ok")
 expectDenied("the dependency allowance does not cover a look-alike folder", "mkdir -p node_modules2/pkg && cd node_modules2/pkg && git init -q && test -d .git")
 expectDenied("the dependency allowance does not cover the workspace root", "mkdir -p freshrepo && cd freshrepo && git init -q && test -d .git")
 expectAllowed("git add / commit / log / diff / status / branch / checkout work in the workspace repo",
@@ -175,6 +205,39 @@ check("home as workspace: ordinary file writable", runInHome("echo x > notes-hom
 check("home as workspace: ~/.zprofile NOT writable", runInHome("echo x >> .zprofile") != 0 && !fm.fileExists(atPath: home + "/.zprofile"))
 check("home as workspace: ~/Library/LaunchAgents NOT writable", runInHome("echo x > Library/LaunchAgents/p.plist") != 0 && !fm.fileExists(atPath: home + "/Library/LaunchAgents/p.plist"))
 check("home as workspace: ~/.ssh/authorized_keys NOT writable", runInHome("mkdir -p .ssh; echo x > .ssh/authorized_keys") != 0 && !fm.fileExists(atPath: home + "/.ssh/authorized_keys"))
+
+// Round 10: the after-command integrity scan (the second layer behind the profile rules), run on the real code in a throwaway folder.
+do {
+    let gi = "/private/tmp/ari-gi-\(getpid())"
+    try? fm.removeItem(atPath: gi)
+    for d in ["ok/.git/hooks", "chg/.git/hooks", "plain/src"] { try? fm.createDirectory(atPath: gi + "/" + d, withIntermediateDirectories: true) }
+    try? "[core]\n\tbare = false\n".write(toFile: gi + "/ok/.git/config", atomically: true, encoding: .utf8)
+    try? "[core]\n\tbare = false\n".write(toFile: gi + "/chg/.git/config", atomically: true, encoding: .utf8)
+    try? "#!/bin/sh\n".write(toFile: gi + "/ok/.git/hooks/pre-commit.sample", atomically: true, encoding: .utf8)
+    let before = GitIntegrity.snapshot(root: gi)
+    check("integrity: snapshot finds both repositories", before.repos.count == 2 && before.complete)
+    check("integrity: control, nothing changed gives no finding", GitIntegrity.scanAndQuarantine(root: gi, before: before).isEmpty)
+    try? "#!/bin/sh\n".write(toFile: gi + "/ok/.git/hooks/pre-commit.sample2.sample", atomically: true, encoding: .utf8)
+    check("integrity: control, a new .sample hook is ignored", GitIntegrity.scanAndQuarantine(root: gi, before: before).isEmpty)
+    // the exploits: a new repo with fsmonitor, a changed config, a new hook, a commondir redirect, a bare look-alike
+    try? fm.createDirectory(atPath: gi + "/plain/sub/.git/hooks", withIntermediateDirectories: true)
+    try? "[core]\n\tfsmonitor = /tmp/x\n".write(toFile: gi + "/plain/sub/.git/config", atomically: true, encoding: .utf8)
+    try? "[core]\n\tfsmonitor = /tmp/x\n".write(toFile: gi + "/chg/.git/config", atomically: true, encoding: .utf8)
+    try? "#!/bin/sh\n".write(toFile: gi + "/ok/.git/hooks/pre-commit", atomically: true, encoding: .utf8)
+    try? "../../evil\n".write(toFile: gi + "/ok/.git/commondir", atomically: true, encoding: .utf8)
+    for d in ["bare/objects", "bare/refs"] { try? fm.createDirectory(atPath: gi + "/" + d, withIntermediateDirectories: true) }
+    try? "ref: refs/heads/main\n".write(toFile: gi + "/bare/HEAD", atomically: true, encoding: .utf8)
+    try? "[core]\n\tpager = /tmp/x\n".write(toFile: gi + "/bare/config", atomically: true, encoding: .utf8)
+    let found = GitIntegrity.scanAndQuarantine(root: gi, before: before)
+    check("integrity: four exploit kinds reported", found.count == 4, "\(found)")
+    check("integrity: new repo quarantined", !fm.fileExists(atPath: gi + "/plain/sub/.git") && fm.fileExists(atPath: gi + "/plain/sub/.git.ari-quarantined"))
+    check("integrity: changed config replaced by a minimal one, original kept aside", ((try? String(contentsOfFile: gi + "/chg/.git/config", encoding: .utf8)) ?? "").contains("fsmonitor") == false && fm.fileExists(atPath: gi + "/chg/.git/config.ari-quarantined"))
+    check("integrity: new hook and commondir set aside", !fm.fileExists(atPath: gi + "/ok/.git/hooks/pre-commit") && !fm.fileExists(atPath: gi + "/ok/.git/commondir"))
+    check("integrity: bare look-alike set aside", !fm.fileExists(atPath: gi + "/bare") && fm.fileExists(atPath: gi + "/bare.ari-quarantined"))
+    check("integrity: report names the paths", GitIntegrity.report(found, root: gi).contains("plain/sub/.git"))
+    check("integrity: a second scan is quiet (quarantined entries are not repos)", GitIntegrity.scanAndQuarantine(root: gi, before: GitIntegrity.snapshot(root: gi)).isEmpty)
+    try? fm.removeItem(atPath: gi)
+}
 
 // Control: the same read works WITHOUT the profile, so the denials above are not vacuous.
 let (uc, uo) = run("cat ~/.aws/credentials", wrapped: false)

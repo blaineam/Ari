@@ -742,7 +742,11 @@ class ShellExecutor {
         let seatbelt = confined && mode == .localStrict
         let root = Self.rootForProfile(workingDirectory)
 
-        let result: CommandResult
+        // Round 10: snapshot the git internals of the workspace so anything a confined command planted for a later UNCONFINED git
+        // run (fsmonitor, hooks, redirects) is detected and set aside afterwards, whatever the seatbelt rules missed.
+        let gitBefore: GitIntegrity.Snapshot? = seatbelt ? await Task.detached(priority: .userInitiated) { GitIntegrity.snapshot(root: root) }.value : nil
+
+        var result: CommandResult
         // Prefer helper whenever present — App Sandbox makes Process shells fragile.
         if Self.isHelperInstalled {
             do {
@@ -773,6 +777,16 @@ class ShellExecutor {
         } else {
             onOutput?("[shell: process (install Shell Helper for reliable CLI)]\n", false)
             result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, onOutput: onOutput)
+        }
+
+        if let before = gitBefore {
+            let findings = await Task.detached(priority: .userInitiated) { GitIntegrity.scanAndQuarantine(root: root, before: before) }.value
+            let note = GitIntegrity.report(findings, root: root)
+            if !note.isEmpty {
+                onOutput?(note, true)
+                result = CommandResult(command: result.command, exitCode: result.exitCode == 0 ? 1 : result.exitCode, stdout: result.stdout,
+                                       stderr: result.stderr + (result.stderr.isEmpty ? "" : "\n") + note, duration: result.duration)
+            }
         }
 
         // Track working directory changes after successful cd/pushd/popd commands
