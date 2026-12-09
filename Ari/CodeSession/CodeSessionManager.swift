@@ -4704,31 +4704,31 @@ class CodeSessionManager: ObservableObject {
                 return try await lsp.diagnostics(path: absolutePath)
 
             case "hover":
-                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                guard let lineStr = call.parameters["line"], let line = Self.lspPosition(lineStr) else {
                     throw ToolError.missingParameter("line (0-based)")
                 }
-                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                let ch = Self.lspPosition(call.parameters["character"] ?? "0") ?? 0
                 return try await lsp.hover(path: absolutePath, line: line, character: ch)
 
             case "definition":
-                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                guard let lineStr = call.parameters["line"], let line = Self.lspPosition(lineStr) else {
                     throw ToolError.missingParameter("line")
                 }
-                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                let ch = Self.lspPosition(call.parameters["character"] ?? "0") ?? 0
                 return try await lsp.definition(path: absolutePath, line: line, character: ch)
 
             case "references":
-                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                guard let lineStr = call.parameters["line"], let line = Self.lspPosition(lineStr) else {
                     throw ToolError.missingParameter("line")
                 }
-                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                let ch = Self.lspPosition(call.parameters["character"] ?? "0") ?? 0
                 return try await lsp.references(path: absolutePath, line: line, character: ch)
 
             case "implementations":
-                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                guard let lineStr = call.parameters["line"], let line = Self.lspPosition(lineStr) else {
                     throw ToolError.missingParameter("line")
                 }
-                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                let ch = Self.lspPosition(call.parameters["character"] ?? "0") ?? 0
                 return try await lsp.implementations(path: absolutePath, line: line, character: ch)
 
             case "symbols":
@@ -4744,6 +4744,13 @@ class CodeSessionManager: ObservableObject {
                 return "lsp: unknown operation '\(operation)'. Valid: diagnostics, hover, definition, references, implementations, symbols, workspace_symbols"
             }
         }
+    }
+
+    /// A line or character number from a model's tool call (round 17): 0...10,000,000, else nil. The LSP layer adds 1 to it for display, so
+    /// `9223372036854775807` trapped (arithmetic overflow) and killed the app after the person approved what looked like a plain hover.
+    nonisolated static func lspPosition(_ raw: String) -> Int? {
+        guard let v = Int(raw.trimmingCharacters(in: .whitespaces)), (0...10_000_000).contains(v) else { return nil }
+        return v
     }
 
     /// Run an async closure with a hard timeout. Cancels the operation if it exceeds `seconds`.

@@ -118,6 +118,8 @@ struct ChatViewVideoMediaItem: MediaItem {
 
     func getVideoDuration() async -> TimeInterval? {
         guard let url = await loadVideoURL() else { return nil }
+        // Round 17: a private video is decrypted to a temp file for each call; this probe is done with it when it returns.
+        defer { if isPrivate { try? FileManager.default.removeItem(at: url) } }
         let asset = AVURLAsset(url: url)
         if let duration = try? await asset.load(.duration) {
             return CMTimeGetSeconds(duration)
@@ -141,6 +143,7 @@ struct ChatViewVideoMediaItem: MediaItem {
 
     func hasAudioTrack() async -> Bool {
         guard let url = await loadVideoURL() else { return false }
+        defer { if isPrivate { try? FileManager.default.removeItem(at: url) } }
         let asset = AVURLAsset(url: url)
         if let tracks = try? await asset.loadTracks(withMediaType: .audio) {
             return !tracks.isEmpty

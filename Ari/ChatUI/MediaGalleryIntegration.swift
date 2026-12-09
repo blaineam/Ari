@@ -139,6 +139,8 @@ struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
 
     func getVideoDuration() async -> TimeInterval? {
         guard let url = await loadVideoURL() else { return nil }
+        // Round 17: the decrypted copy of a private video is removed once the duration is read.
+        defer { if isPrivate { try? FileManager.default.removeItem(at: url) } }
         let asset = AVURLAsset(url: url)
         do {
             let duration = try await asset.load(.duration)
@@ -174,6 +176,7 @@ struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
 
     func hasAudioTrack() async -> Bool {
         guard let url = await loadVideoURL() else { return false }
+        defer { if isPrivate { try? FileManager.default.removeItem(at: url) } }
         let asset = AVURLAsset(url: url)
         do {
             let audioTracks = try await asset.loadTracks(withMediaType: .audio)

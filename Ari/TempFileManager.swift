@@ -21,6 +21,7 @@ public final class TempFileManager {
         "share_",
         "thumb_",
         "video_",
+        "gallery_img_",
         "gallery_video_",
         "temp_video_",
         "preview_",

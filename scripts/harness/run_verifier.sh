@@ -31,7 +31,7 @@ def grab(src, marker, tail="\n    }\n"):
 for marker in ["    nonisolated static func hasRepeatedOverlappingAlternation", "    nonisolated static func isCatastrophicRegex",
                "    nonisolated static func firstMatchWithin", "    nonisolated static func diffHeaderNamesCredentialFile",
                "    nonisolated static func filterGitOutput", "    nonisolated static func commandMentionsGit",
-               "    nonisolated static func derivedCallProvider", "    nonisolated static func deterministicCompactionSummary"]:
+               "    nonisolated static func derivedCallProvider", "    nonisolated static func lspPosition", "    nonisolated static func deterministicCompactionSummary"]:
     try:
         body += "\n" + grab(s, marker)
     except ValueError:

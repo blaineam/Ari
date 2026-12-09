@@ -213,6 +213,8 @@ final class LSPInstance {
     let workspaceURL: URL
 
     private var server: InitializingServer?
+    /// True once the server process has exited (round 17): the manager drops such an instance and starts a fresh one on the next call.
+    private(set) var hasExited = false
 
     /// Push-diagnostics cache: uri → diagnostics
     private var diagnosticsCache: [String: [Diagnostic]] = [:]
@@ -249,6 +251,7 @@ final class LSPInstance {
             _Concurrency.Task { @MainActor in
                 guard let captured else { return }
                 print("LSP[\(lang)] server terminated")
+                captured.hasExited = true
                 captured.server = nil
                 captured.eventStreamTask?.cancel()
                 captured.eventStreamTask = nil
@@ -656,11 +659,20 @@ final class LSPManager {
         }
         let lang = ext.lowercased()
         if let existing = instances[lang] {
-            return existing
+            if !existing.hasExited { return existing }
+            instances[lang] = nil   // the server died: start a new one
+            await existing.shutdown()
         }
         let inst = LSPInstance(language: lang, workspaceURL: workspaceURL)
         instances[lang] = inst
-        try await inst.start(config: config)
+        do {
+            try await inst.start(config: config)
+        } catch {
+            // Round 17: a failed start (server not installed) used to stay cached, so the same "not found" came back for every later call even after
+            // the person installed the server.
+            if instances[lang] === inst { instances[lang] = nil }
+            throw error
+        }
         return inst
     }
 
@@ -721,7 +733,7 @@ final class LSPManager {
     /// True if an LSP server is already running for this file extension (don't auto-start)
     func hasRunningServer(for path: String) -> Bool {
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-        return instances[ext] != nil
+        return instances[ext].map { !$0.hasExited } ?? false
     }
 
     // MARK: - Helper

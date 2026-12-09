@@ -1091,6 +1091,8 @@ do {
     check9("R17 EXPLOIT an oversized ApprovalRequest file is not read into memory", RemoteApprovalManager.boundedApprovalFileData(at: bigURL) == nil)
     check9("R17 CONTROL an ordinary request file is read", RemoteApprovalManager.boundedApprovalFileData(at: smallURL) == Data("{}".utf8))
     check9("R17 CONTROL a missing file is nil", RemoteApprovalManager.boundedApprovalFileData(at: URL(fileURLWithPath: tmpA + "/none")) == nil)
+    for bad in ["9223372036854775807", "-1", "99999999999", "abc", "", "1.5"] { check9("R17 EXPLOIT LSP position \(bad.debugDescription) is refused (old code trapped on line + 1)", CodeSessionManager.lspPosition(bad) == nil) }
+    for (good, v) in [("0", 0), ("42", 42), (" 7 ", 7), ("10000000", 10_000_000)] { check9("R17 CONTROL LSP position \(good.debugDescription) is accepted", CodeSessionManager.lspPosition(good) == v) }
     // The first-seen table always records a new id, even when full of young entries.
     var table: [UUID: Date] = [:]
     let now = Date()
