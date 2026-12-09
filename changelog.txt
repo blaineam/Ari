@@ -3,6 +3,44 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Code Session Local Sandbox is now real. Until now the macOS sandbox profile was
+  never applied once the Shell Helper was installed, so agent commands ran with all
+  of your file and network rights. In Local Sandbox mode every agent command now
+  runs inside a macOS seatbelt: it can write only in the workspace and temp folders
+  (not shell startup files, LaunchAgents, Library or .git/hooks and .git/config),
+  cannot read credentials or anything else in your home folder, cannot open apps
+  or submit launchd jobs, and reaches the network only over TCP/UDP and local
+  servers. Extended mode is labelled as
+  unconfined, and in it only read-only commands inside the workspace run without
+  asking (builds, tests and anything that writes ask first). The Terminal tab is
+  your own shell and is not confined; the agent can type into it unasked only for
+  read-only commands.
+* Shell approval checks now read paths instead of names. A path with an expansion
+  the checker cannot resolve (cat ~/.aw$9s/credentials, cp x ~/.zsh$9rc) always
+  asks, and is blocked when it could write a startup or LaunchAgent file.
+  Read-only commands must stay inside the workspace (grep -r . ~, ls -R ~,
+  cat ~/Documents/*, cd ~ && grep ... now ask). Build and test commands run
+  unasked only when the shell is confined and never with a project, makefile or
+  config option (make -f, --manifest-path, --config, *.csproj); more build-config
+  names (Makefiles, .mk, CMake, Xcode projects, jest/vite/webpack configs, hooks)
+  ask before they are written. Full Auto no longer promotes a command that starts
+  with VAR=value or writes outside the workspace.
+* Markdown images in the middle of a line of text no longer load from the web
+  (they leaked data the moment a reply showed). Approval cards show the whole text
+  a write, patch or multiedit will put in a file. Mac approval banners offer
+  Approve only for one short command, shown in full and still bound to what was
+  posted; Always Approve is gone from banners and remote approvals. The local
+  preview server refuses credential files by full path and hidden folders and
+  answers at most 8 MB per request. The in-app browser only reaches loopback on
+  the preview port, also with Open Web on. Smaller fixes: prompt and reply text is
+  no longer logged to ari_respond_debug.log (an existing file is deleted),
+  MCP tool descriptions are sanitised before they reach the prompt, the local API
+  no longer shares its port, agent worktrees always use a private ari/agent
+  branch and refuse symlinked .ari folders, oversized files and fuzzy edits are
+  refused instead of exhausting memory, command output is bounded, a repo symlink
+  to .env is treated as .env, remote devices cannot whitelist bash/python/curl,
+  template runs are capped at 500 rows, and synced attachments that macOS would
+  run (.terminal, .command, .fileloc) are not installed or opened.
 * Code Session now blocks commands and file writes that would run code later:
   shell startup files, LaunchAgents, login items, git config, ssh keys and /etc,
   in every mode (Full Auto included), and asks before writing those names inside

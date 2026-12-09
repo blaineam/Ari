@@ -15,7 +15,7 @@ final class MCPManager {
     struct D { var tool: T; var serverName: String }
     var allTools: [D] { [] }
 }
-enum LoopbackPorts { static func isTrusted(_ u: URL) -> Bool { false }; static func port(of u: URL) -> Int { u.port ?? 0 } }
+enum LoopbackPorts { static func setServed(_ p: Int) {}; static func isTrusted(_ u: URL) -> Bool { false }; static func port(of u: URL) -> Int { u.port ?? 0 } }
 enum SandboxedBrowserManager {
     static func isLoopback(_ u: URL) -> Bool { ["127.0.0.1", "localhost", "::1"].contains(u.host ?? "") }
     static func isPrivateOrLocalNetworkHost(_ h: String) -> Bool { false }

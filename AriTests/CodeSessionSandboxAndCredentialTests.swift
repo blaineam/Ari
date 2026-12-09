@@ -62,7 +62,7 @@ final class CodeSessionSandboxTests: XCTestCase {
         XCTAssertTrue(profile.contains("(subpath \"/private/tmp/my project\")") || profile.contains("(subpath \"/tmp/my project\")"),
                       "workspace root (symlink-resolved) is writable")
         XCTAssertTrue(profile.contains("(literal \"/dev/null\")"), "2>/dev/null must keep working")
-        XCTAssertTrue(profile.contains("(allow network*)"))
+        XCTAssertTrue(profile.contains("(allow network-outbound (remote ip)"), "TCP/UDP out; unix sockets such as ssh-agent are not reachable (round 7)")
         // The only broad write rule is the one carrying the subpath list.
         XCTAssertEqual(profile.components(separatedBy: "(allow file-write*").count - 1, 2)
         XCTAssertFalse(profile.contains("(allow file-write*)\n"), "never an unscoped write allow")
@@ -83,7 +83,7 @@ final class CodeSessionSandboxTests: XCTestCase {
         XCTAssertTrue(WorkspaceSeatbelt.isAvailable)
         XCTAssertEqual(wrapped.arguments[0], "-p")
         XCTAssertEqual(wrapped.arguments[1], WorkspaceSeatbelt.profile(workspaceRoot: "/tmp/it's here"))
-        XCTAssertEqual(Array(wrapped.arguments[2...3]), ["/bin/zsh", "-lc"])
+        XCTAssertEqual(Array(wrapped.arguments[2...3]), ["/bin/zsh", "-c"], "no login shell inside the profile: it would read the user's rc files")
         XCTAssertEqual(wrapped.arguments[4], "cd '/tmp/it'\\''s here' || exit 1; echo hi", "single quotes in the path are escaped")
     }
 }

@@ -354,7 +354,7 @@ final class SecurityRescan6PureTests: XCTestCase {
 
     func testSeatbeltProfileDeniesCredentialReadsLaunchServicesAndAppSupportWrites() {
         let profile = WorkspaceSeatbelt.profile(workspaceRoot: "/tmp/my project")
-        XCTAssertTrue(profile.contains("(deny file-read*"))
+        XCTAssertTrue(profile.contains("(deny file-read-data file-read-xattr"))
         XCTAssertTrue(profile.contains("/.ssh\")"))
         XCTAssertTrue(profile.contains("/.aws\")"))
         XCTAssertTrue(profile.contains("Library/Keychains"))

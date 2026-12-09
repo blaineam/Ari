@@ -22,7 +22,7 @@ open(out+"/generated_real.swift","w").write("import Foundation\nenum CodeSession
 PY
 cp scripts/harness/verifier_stubs.swift "$OUT/stubs.swift"
 cp "$MAIN" "$OUT/main.swift"
-swiftc -o "$OUT/h" -swift-version 5 $SWIFTC_FLAGS Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
+swiftc -o "$OUT/h" -swift-version 5 $SWIFTC_FLAGS Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift Ari/CodeSession/WorkspaceManager.swift Ari/CodeSession/LocalHTTPServer.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
 [ -x "$OUT/h" ] || { echo "compile failed"; exit 3; }
 "$OUT/h"; rc=$?
 rm -rf "$OUT"; exit $rc

@@ -29,7 +29,7 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
     /// Digest of everything the pending calls will do (tool and every parameter in full). An Approve
     /// tap applies only while the pending set still has the digest the banner was posted for.
-    static func fingerprint(_ calls: [ToolCall]) -> String {
+    nonisolated static func fingerprint(_ calls: [ToolCall]) -> String {
         var h = SHA256()
         for line in calls.map({ c in c.tool + "\u{1F}" + c.parameters.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\u{1E}") }).sorted() {
             h.update(data: Data(line.utf8)); h.update(data: Data([0]))
@@ -38,7 +38,7 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// One-tap approval is offered only for a single call whose whole command fits the banner.
-    static func offersOneTapApprove(_ calls: [ToolCall]) -> Bool {
+    nonisolated static func offersOneTapApprove(_ calls: [ToolCall]) -> Bool {
         guard calls.count == 1, let call = calls.first, call.tool == "run_command",
               let cmd = call.parameters["command"], cmd.count <= 200, call.parameters.count <= 2,
               !cmd.contains("\n") else { return false }

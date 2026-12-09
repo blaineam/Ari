@@ -100,5 +100,29 @@ control("Full: cp in workspace", "run_command", cmd("cp a.txt b.txt"), modes: [.
 control("Full: mkdir", "run_command", cmd("mkdir -p out/x"), modes: [.full])
 control("write_file src", "write_file", ["path": "src/a.swift", "content": "x"])
 
+#if ROUND7
+// --- other real-source checks (WorkspaceManager, LocalHTTPServer) ---
+func check(_ name: String, _ ok: Bool) { total += 1; print((ok ? "PASS " : "FAIL ") + name); if !ok { failures += 1 } }
+for rel in ["/service-account-prod.json", "/.htpasswd", "/.pgpass", "/rclone.conf", "/id_dsa", "/authorized_keys", "/a.kdbx", "/x.keychain-db",
+            "/.cargo/credentials", "/.config/gh/hosts.yml", "/.config/gcloud/a", "/.claude.json", "/.cache/x/y.js"] {
+    check("server refuses \(rel)", LocalHTTPServer.isProtectedPath(rel))
+}
+for rel in ["/index.html", "/assets/app.js", "/.well-known/security.txt", "/img/a.png"] { check("server serves \(rel)", !LocalHTTPServer.isProtectedPath(rel)) }
+let tmp = URL(fileURLWithPath: "/private/tmp/ari-r7-ws-\(getpid())")
+try? FileManager.default.createDirectory(at: tmp.appendingPathComponent("docs"), withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: tmp) }
+let wm = WorkspaceManager(url: tmp)
+check("levenshtein 30k x 30k is bounded", wm.levenshteinSimilarity(String(repeating: "a", count: 30_000), String(repeating: "b", count: 30_000)) == 0.0)
+check("levenshtein small unchanged", abs(wm.levenshteinSimilarity("kitten", "sitting") - (1.0 - 3.0 / 7.0)) < 1e-9)
+FileManager.default.createFile(atPath: tmp.appendingPathComponent("big.log").path, contents: nil)
+if let h = try? FileHandle(forWritingTo: tmp.appendingPathComponent("big.log")) { try? h.truncate(atOffset: UInt64(WorkspaceManager.maxReadBytes + 1)); try? h.close() }
+var refused = false
+do { _ = try wm.readFile(relativePath: "big.log") } catch let e as WorkspaceError { if case .fileTooLarge = e { refused = true } } catch {}
+check("file over the read cap is refused", refused)
+try? "SECRET=1".write(to: tmp.appendingPathComponent(".env"), atomically: true, encoding: .utf8)
+try? FileManager.default.createSymbolicLink(at: tmp.appendingPathComponent("docs/example.txt"), withDestinationURL: tmp.appendingPathComponent(".env"))
+check("symlink to .env resolves to the secret name", wm.realRelativePath("docs/example.txt") == ".env")
+#endif
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

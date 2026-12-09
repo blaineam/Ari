@@ -1754,7 +1754,7 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     /// Most template rows one queue file may run.
-    static let maxTemplateRows = 500
+    nonisolated static let maxTemplateRows = 500
 
     private func processTemplate(_ prompt: inout QueuedPrompt) async {
         guard let variables = prompt.templateVariables,
