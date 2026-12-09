@@ -1012,5 +1012,57 @@ do {
 }
 #endif
 
+#if ROUND17_API
+// ---- Round 17
+do {
+    // Dispatched runs with overrides never overlap another run (FIFO reader/writer gate).
+    let gate = RemoteRunGate()
+    final class Log: @unchecked Sendable { let l = NSLock(); var events: [String] = []; var active = 0; var maxActive = 0; var overlapWithExclusive = false
+        func enter(_ n: String, exclusive: Bool) { l.lock(); active += 1; maxActive = max(maxActive, active); if exclusive && active > 1 { overlapWithExclusive = true }; events.append("in " + n); l.unlock() }
+        func leave(_ n: String) { l.lock(); active -= 1; events.append("out " + n); l.unlock() } }
+    let log = Log()
+    let sem = DispatchSemaphore(value: 0)
+    Task {
+        await withTaskGroup(of: Void.self) { g in
+            for i in 0..<6 {
+                let exclusive = i % 2 == 0
+                g.addTask {
+                    await gate.acquire(exclusive: exclusive)
+                    log.enter("r\(i)", exclusive: exclusive)
+                    try? await Task.sleep(nanoseconds: 20_000_000)
+                    log.leave("r\(i)")
+                    gate.release(exclusive: exclusive)
+                }
+            }
+        }
+        sem.signal()
+    }
+    sem.wait()
+    check9("R17 EXPLOIT overlapping runs with overrides never run at the same time (old code had no mutual exclusion)", !log.overlapWithExclusive)
+    check9("R17 CONTROL all six runs completed", log.events.count == 12)
+    let shared = RemoteRunGate(); let log2 = Log(); let sem2 = DispatchSemaphore(value: 0)
+    Task {
+        await withTaskGroup(of: Void.self) { g in
+            for i in 0..<3 { g.addTask { await shared.acquire(exclusive: false); log2.enter("p\(i)", exclusive: false); try? await Task.sleep(nanoseconds: 50_000_000); log2.leave("p\(i)"); shared.release(exclusive: false) } }
+        }
+        sem2.signal()
+    }
+    sem2.wait()
+    check9("R17 CONTROL plain runs still share the gate (3 at once)", log2.maxActive == 3)
+    check9("R17 EXPLOIT any override or a code session needs the gate exclusively", RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: true, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: false)
+        && RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: false, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: true))
+    check9("R17 CONTROL a plain prompt shares it", !RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: false, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: false))
+    // The first-seen table always records a new id, even when full of young entries.
+    var table: [UUID: Date] = [:]
+    let now = Date()
+    for i in 0..<512 { table[UUID()] = now.addingTimeInterval(Double(-i)) }
+    let victim = UUID()
+    let t1 = DispatchQueueProcessor.recordFirstSeen(&table, id: victim, now: now, timeout: 3600, capacity: 512)
+    check9("R17 EXPLOIT a full table of young entries still records a new prompt (old code returned now without recording)", table[victim] == t1 && table.count == 512)
+    let t2 = DispatchQueueProcessor.recordFirstSeen(&table, id: victim, now: now.addingTimeInterval(7200), timeout: 3600, capacity: 512)
+    check9("R17 EXPLOIT and its first-seen time is kept, so it ages out (judged stale after the timeout)", t2 == t1 && now.addingTimeInterval(7200).timeIntervalSince(t2) > 3600)
+}
+#endif
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

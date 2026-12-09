@@ -78,13 +78,20 @@ try:
     merge += "enum LANPeerTransport {\n    static let maxPendingInbound = 8\n    static let maxPendingPerHost = 2\n" + ls[la:lb] + "}\n"
 except ValueError:
     pass
+# Round 17: the dispatched-run gate and the bounded first-seen table (DispatchQueueProcessor.swift itself needs the app).
+try:
+    dq = open("Ari/RemoteDispatch/DispatchQueueProcessor.swift").read()
+    merge += grab(dq, "final class RemoteRunGate", "\n}\n")
+    merge += "enum DispatchQueueProcessor {\n" + grab(dq, "    nonisolated static func recordFirstSeen") + "}\n"
+except ValueError:
+    pass
 sub=open("Ari/CodeSession/SubAgentRunner.swift").read()
 m=re.search(r"enum SubAgentMode: String, Sendable \{.*?\n\}\n",sub,re.S)
 open(out+"/generated_real.swift","w").write("import Foundation\nimport CryptoKit\nenum CodeSessionManager {\n"+body+"\n}\n"+merge+remote_struct+m.group(0))
 PY
 cp scripts/harness/verifier_stubs.swift "$OUT/stubs.swift"
 cp "$MAIN" "$OUT/main.swift"
-swiftc -o "$OUT/h" -swift-version 5 ${=SWIFTC_FLAGS:--DROUND7 -DROUND8 -DROUND8_API -DROUND9_API -DROUND10_API -DROUND11_API -DROUND12_API -DROUND13_API -DROUND14_API -DROUND15_API -DARI_TEST_HOOKS} Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift Ari/CodeSession/WorkspaceManager.swift Ari/CodeSession/LocalHTTPServer.swift Ari/CodeSession/MediaDocumentTools.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" ${=EXTRA_SWIFT} "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
+swiftc -o "$OUT/h" -swift-version 5 ${=SWIFTC_FLAGS:--DROUND7 -DROUND8 -DROUND8_API -DROUND9_API -DROUND10_API -DROUND11_API -DROUND12_API -DROUND13_API -DROUND14_API -DROUND15_API -DROUND17_API -DARI_TEST_HOOKS} Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift Ari/CodeSession/WorkspaceManager.swift Ari/CodeSession/LocalHTTPServer.swift Ari/CodeSession/MediaDocumentTools.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" ${=EXTRA_SWIFT} "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
 [ -x "$OUT/h" ] || { echo "compile failed"; exit 3; }
 "$OUT/h"; rc=$?
 exit $rc

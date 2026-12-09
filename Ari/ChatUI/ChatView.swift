@@ -10002,6 +10002,19 @@ struct ChatView: View {
 
     /// Execute a remote prompt from the dispatch queue — runs in BACKGROUND without switching foreground conversation
     private func executeRemotePrompt(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
+        // Round 17: runs that apply sender overrides to shared settings or the shared code session never overlap another dispatched run (RemoteRunGate).
+        let exclusive = RemoteRunGate.needsExclusive(
+            hasVideoSettings: queuedPrompt.videoSettings != nil, hasPictureModel: queuedPrompt.pictureModelID != nil,
+            hasDrawThingsSettings: queuedPrompt.drawThingsSettings != nil, hasImageSettings: queuedPrompt.imageSettings != nil,
+            overridesDrawThingsModel: queuedPrompt.selectedProvider == ModelProvider.drawThings.rawValue && queuedPrompt.selectedModel != nil,
+            codeSessionActive: queuedPrompt.codeSessionIsActive)
+        await RemoteRunGate.shared.acquire(exclusive: exclusive)
+        let result = await executeRemotePromptSerialized(queuedPrompt, conversationID: conversationID)
+        RemoteRunGate.shared.release(exclusive: exclusive)
+        return result
+    }
+
+    private func executeRemotePromptSerialized(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
         // Wait for the conversation to sync via iCloud Drive (up to 30 seconds)
         var conversation: Conversation? = nil
         let isPrivate = queuedPrompt.isPrivateConversation

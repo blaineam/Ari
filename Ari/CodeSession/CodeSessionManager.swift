@@ -621,6 +621,20 @@ class CodeSessionManager: ObservableObject {
             manager.stopAccessing()
         }
 
+        // Round 17: everything the dispatched run set up goes with it. The sender's device id (left behind it made every later conversation switch
+        // return early, so tool calls ran in the old project's folder, and posted every later local approval to that device), its pending approval,
+        // the security-scoped browsable roots it opened, and any language server started in its workspace.
+        remoteDispatchSourceDeviceID = nil
+        pendingRemoteApprovalID = nil
+        for root in activeBrowsableRoots { root.stopAccessingSecurityScopedResource() }
+        activeBrowsableRoots.removeAll()
+        #if os(macOS)
+        if let lsp = lspManager {
+            Task { await lsp.shutdownAll() }
+            lspManager = nil
+        }
+        #endif
+
         isActive = state.isActive
         workspaceURLs = state.workspaceURLs
         activeConversationID = state.activeConversationID

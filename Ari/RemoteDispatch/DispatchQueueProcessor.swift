@@ -974,9 +974,17 @@ class DispatchQueueProcessor: ObservableObject {
     /// When this device first judged `id` in flight with no usable date (bounded table).
     private static func firstSeenInFlight(_ id: UUID, now: Date) -> Date {
         firstSeenLock.lock(); defer { firstSeenLock.unlock() }
-        if let d = firstSeen[id] { return min(d, now) }
-        if firstSeen.count >= 512 { firstSeen = firstSeen.filter { now.timeIntervalSince($0.value) < 2 * inFlightPromptTimeout } }
-        if firstSeen.count < 512 { firstSeen[id] = now }
+        return recordFirstSeen(&firstSeen, id: id, now: now, timeout: inFlightPromptTimeout, capacity: 512)
+    }
+
+    /// The first-seen time of `id`, recording it. Round 17: a full table used to return `now` WITHOUT recording the id (512 future-dated prompts from
+    /// a hostile peer made every later one "first seen now" on every call, so it was never judged stale). Entries past twice the timeout go first;
+    /// if the table is still full the OLDEST entry is dropped so the new id always gets a recorded time.
+    nonisolated static func recordFirstSeen(_ table: inout [UUID: Date], id: UUID, now: Date, timeout: TimeInterval, capacity: Int) -> Date {
+        if let d = table[id] { return min(d, now) }
+        if table.count >= capacity { table = table.filter { now.timeIntervalSince($0.value) < 2 * timeout } }
+        while table.count >= capacity, let oldest = table.min(by: { $0.value < $1.value })?.key { table.removeValue(forKey: oldest) }
+        table[id] = now
         return now
     }
 
@@ -2079,5 +2087,51 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.codeSessionControl = control
         prompt.targetDeviceID = targetDeviceID
         DispatchQueueProcessor.shared.enqueue(prompt)
+    }
+}
+
+
+/// Round 17: dispatched prompts run up to three at a time, and a prompt that carries overrides (Draw Things / image / video settings, a picture model,
+/// a code session) applies them by writing the device's own shared settings and the shared code session, then putting them back. Two such runs
+/// interleaved saved each other's values as "the original", so the device's own settings were permanently overwritten by a sender's and one run
+/// read the other's workspace. A run with overrides now holds the gate exclusively from apply to restore; a run without overrides shares it
+/// (so plain prompts still run side by side but never read half-applied settings). First come, first served: nothing overtakes a waiting
+/// exclusive run, so it cannot be starved.
+final class RemoteRunGate: @unchecked Sendable {
+    static let shared = RemoteRunGate()
+    private let lock = NSLock()
+    private var readers = 0
+    private var writer = false
+    private var waiters: [(exclusive: Bool, cont: CheckedContinuation<Void, Never>)] = []
+
+    private func canGrant(_ exclusive: Bool) -> Bool { exclusive ? (!writer && readers == 0) : !writer }
+    private func take(_ exclusive: Bool) { if exclusive { writer = true } else { readers += 1 } }
+
+    func acquire(exclusive: Bool) async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if waiters.isEmpty && canGrant(exclusive) {
+                take(exclusive); lock.unlock(); cont.resume()
+            } else {
+                waiters.append((exclusive, cont)); lock.unlock()
+            }
+        }
+    }
+
+    func release(exclusive: Bool) {
+        lock.lock()
+        if exclusive { writer = false } else { readers = max(0, readers - 1) }
+        var granted: [CheckedContinuation<Void, Never>] = []
+        while let first = waiters.first, canGrant(first.exclusive) {
+            take(first.exclusive); granted.append(first.cont); waiters.removeFirst()
+        }
+        lock.unlock()
+        for c in granted { c.resume() }
+    }
+
+    /// Whether the run holds shared settings (see the type comment): any override or a code session.
+    nonisolated static func needsExclusive(hasVideoSettings: Bool, hasPictureModel: Bool, hasDrawThingsSettings: Bool, hasImageSettings: Bool,
+                                           overridesDrawThingsModel: Bool, codeSessionActive: Bool) -> Bool {
+        hasVideoSettings || hasPictureModel || hasDrawThingsSettings || hasImageSettings || overridesDrawThingsModel || codeSessionActive
     }
 }
