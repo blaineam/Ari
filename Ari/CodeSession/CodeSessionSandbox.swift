@@ -653,7 +653,7 @@ enum GitIntegrity {
         "stash", "status", "submodule", "tag", "tar", "trace2", "trailer", "transfer", "uploadarchive", "uploadpack", "uploadpackfilter", "url", "user",
         "versionsort", "web", "worktree",
         // data-only sections of common tools (git-lfs minus its custom transfer agents, git-flow, hosting CLIs, git-svn bookkeeping)
-        "lfs", "gitflow", "github", "gh", "hub", "ghq", "svn", "svn-remote", "sourcetree", "vscode-merge-base"
+        "lfs", "bash", "oh-my-zsh", "annex", "gitbutler", "scalar", "codespaces", "gitflow", "github", "gh", "hub", "ghq", "svn", "svn-remote", "sourcetree", "vscode-merge-base"
     ]
     /// `credential.helper` first words that name the stock helpers.
     static let stockCredentialHelpers: Set<String> = ["osxkeychain", "store", "cache", "manager", "manager-core", "libsecret", "wincred", "gcm"]
@@ -677,12 +677,13 @@ enum GitIntegrity {
             if sec == "hook" { return true }                        // round 15: git 2.53+ runs `hook.<name>.command` for the event it names
             if !knownDataSections.contains(sec) { return true }     // round 15: a section nothing here knows can name a program
             if value.hasPrefix("!") { return true }                 // a shell command (`alias.x`, `submodule.x.update`, `credential.helper`)
+            if sec == "lfs", sub.hasPrefix("extension") { return true }   // round 16: `lfs.extension.<name>.clean/smudge/priority` run commands
             if sec == "lfs", sub.hasPrefix("customtransfer") || key == "standalonetransferagent" { return true }
-            if sec == "protocol", sub == "ext" || (sub.isEmpty && key == "allow" && value == "always") { return true }
+            if sec == "protocol", (sub == "ext" && !(key == "allow" && value == "never")) || (sub.isEmpty && key == "allow" && value == "always") { return true }
             if sec == "url", sub.range(of: "^[a-z0-9+.-]+::", options: .regularExpression) != nil { return true }
             if ["url", "pushurl", "insteadof", "pushinsteadof"].contains(key), value.range(of: "^[a-z0-9+.-]+::", options: .regularExpression) != nil { return true }
             if sec == "pager" {   // `pager.<command> = <pager>` (or a bool)
-                if !["", "true", "false", "yes", "no", "on", "off", "1", "0"].contains(value) { return true }
+                if !["", "true", "false", "yes", "no", "on", "off", "1", "0"].contains(value), !isStockPager(e.value) { return true }
                 continue
             }
             if sec != "alias", key.hasSuffix("command") || key.hasSuffix("cmd") || key.hasSuffix("hook") {
@@ -696,13 +697,18 @@ enum GitIntegrity {
             case "hookspath", "sshcommand", "askpass", "external", "textconv", "gitproxy", "proxycommand":
                 if !value.isEmpty { return true }
             case "pager", "program":
-                // A pager runs on a terminal (the Terminal tab); `gpg.program` runs for `log.showSignature`. The ordinary spellings are
-                // common in benign configs and are not program launches the repository chose.
-                let first = value.split(separator: " ").first.map { ($0 as NSString).lastPathComponent } ?? ""
-                if !value.isEmpty, !["less", "more", "cat", "most", "bat", "delta", "diff-so-fancy", "gpg", "gpg2", "ssh-keygen"].contains(first) { return true }
+                // Round 16: exact stock spellings only. Round 15 compared lastPathComponent of the first word, so `gpg.program = ./gpg` (run by
+                // `git log` with `log.showSignature`) and `core.pager = less $(touch x)` passed. A program is gpg/gpg2/ssh-keygen verbatim; a pager is
+                // a stock pager plus plain `-flags`. No `/`, no other words, no metacharacters. What cannot be judged exactly counts as running programs.
+                if !e.value.isEmpty {
+                    let ok = key == "pager" ? isStockPager(e.value) : ["gpg", "gpg2", "ssh-keygen"].contains(e.value)
+                    if !ok { return true }
+                }
             case "clean", "smudge", "process":
                 // Round 14: exact match. `hasPrefix("git-lfs")` passed `git-lfs clean -- %f; evil`; only the fixed spellings `git lfs install` writes are exempt.
-                if sec == "filter", !(e.subsection == "lfs" && lfsFilterCommands.contains(e.value)) { return true }
+                // Round 16: the same keys in any other section (`lfs.extension.<name>.clean`, a stray `[x] smudge`) are commands git-lfs or git runs.
+                if sec == "filter" { if !(e.subsection == "lfs" && lfsFilterCommands.contains(e.value)) { return true } }
+                else if !e.value.isEmpty { return true }
             case "uploadpack", "receivepack", "upload-pack", "receive-pack", "vcs":
                 if sec == "remote" || sec == "uploadpack" || sec == "receive" { return true }
             case "helper":
@@ -716,6 +722,11 @@ enum GitIntegrity {
             }
         }
         return false
+    }
+
+    /// A pager git would run as a stock tool: a known name followed only by plain `-flags` (round 16).
+    static func isStockPager(_ v: String) -> Bool {
+        v.range(of: "^(less|more|cat|most|bat|delta|diff-so-fancy)( -[A-Za-z-]+)*$", options: .regularExpression) != nil
     }
 
     /// Text form of `entriesRunPrograms(parseConfig(...))`; unparseable text counts as running programs.

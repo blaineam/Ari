@@ -314,6 +314,15 @@ struct AnyCodable: Codable {
 
 // MARK: - MCP Client
 
+/// Requests waiting for a stdio reply. Every access holds `lock`, so it is safe to hand to a timer closure (no `self` capture).
+final class StdioWaiters: @unchecked Sendable {
+    private let lock = NSLock()
+    private var table: [Int: CheckedContinuation<Any, Error>] = [:]
+    func add(_ id: Int, _ c: CheckedContinuation<Any, Error>) { lock.lock(); table[id] = c; lock.unlock() }
+    func take(_ id: Int) -> CheckedContinuation<Any, Error>? { lock.lock(); defer { lock.unlock() }; return table.removeValue(forKey: id) }
+    func takeAll() -> [CheckedContinuation<Any, Error>] { lock.lock(); defer { lock.unlock() }; let v = Array(table.values); table.removeAll(); return v }
+}
+
 /// MCP client supporting Streamable HTTP (all platforms) and stdio (macOS).
 /// HTTP path is App Store–safe (URLSession only). stdio spawns a local process
 /// (e.g. Xcode's mcpbridge) so the agent can control that app via MCP tools.
@@ -340,7 +349,8 @@ class MCPClient: ObservableObject {
     private var stdioStdout: FileHandle?
     private let stdioLock = NSLock()
     private var stdioBuffer = Data()
-    private var pendingStdio: [Int: CheckedContinuation<Any, Error>] = [:]
+    /// Round 16: the waiting requests live in their own lock-guarded table, so the timeout closure captures the table (Sendable) and not `self`.
+    private let pendingStdio = StdioWaiters()
     #endif
 
     /// - Parameter urlSessionConfiguration: test seam (a stub URLProtocol);
@@ -825,9 +835,8 @@ class MCPClient: ObservableObject {
         stdioProcess = nil
         stdioStdin = nil
         stdioStdout = nil
+        let pending = pendingStdio.takeAll()
         stdioLock.lock()
-        let pending = pendingStdio
-        pendingStdio.removeAll()
         stdioBuffer = Data()
         stdioLock.unlock()
         for (_, cont) in pending {
@@ -840,18 +849,14 @@ class MCPClient: ObservableObject {
         // Round 11: register the waiting request BEFORE the write (a fast server's reply used to arrive with nobody to give it to, and the
         // caller hung for good) and give it a time limit (a server that never answers used to hold the tool loop forever).
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Any, Error>) in
-            stdioLock.lock()
-            pendingStdio[id] = cont
-            stdioLock.unlock()
+            pendingStdio.add(id, cont)
             do { try writeStdioMessage(body) } catch {
-                stdioLock.lock(); let c = pendingStdio.removeValue(forKey: id); stdioLock.unlock()
-                c?.resume(throwing: error)
+                pendingStdio.take(id)?.resume(throwing: error)
                 return
             }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.stdioTimeout(forBody: body)) { [weak self] in
-                guard let self else { return }
-                self.stdioLock.lock(); let c = self.pendingStdio.removeValue(forKey: id); self.stdioLock.unlock()
-                c?.resume(throwing: MCPError.timedOut)
+            let waiters = pendingStdio
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.stdioTimeout(forBody: body)) {
+                waiters.take(id)?.resume(throwing: MCPError.timedOut)
             }
         }
     }
@@ -945,11 +950,7 @@ class MCPClient: ObservableObject {
         }
         guard let id = rpc.id else { return }
 
-        stdioLock.lock()
-        let cont = pendingStdio.removeValue(forKey: id)
-        stdioLock.unlock()
-
-        guard let cont else { return }
+        guard let cont = pendingStdio.take(id) else { return }
         if let error = rpc.error {
             cont.resume(throwing: MCPError.rpcError(code: error.code, message: error.message))
         } else {
