@@ -3,6 +3,30 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 10. A confined command can no longer plant a git repository
+  (config, hooks, fsmonitor) inside node_modules, Pods or SwiftPM checkouts and move
+  it out; nothing named like git internals can be created or removed there or
+  anywhere, and the sandbox's .git entry can no longer be deleted. After each
+  confined command Ari also checks the folder for new or changed git hooks and
+  config and sets them aside with a note. Consequence: new git clones (SwiftPM
+  resolving a package you have not fetched, npm git dependencies) need the git
+  tools or Extended mode; existing checkouts build as before.
+* Commands the agent runs ignore a project's own git fsmonitor, hooks and pager
+  settings (hooks of the repository, such as husky, do not run for agent commits),
+  and git status/diff/log ask first in a folder whose .git config runs programs.
+  Committed .env and key files are hidden in git log/show/diff output.
+* Addresses like http://134744072/ or http://0x08080808/ are public addresses, not
+  local network names; a Shortcut can no longer send your API key there, and cannot
+  switch to a remote OpenAI-compatible or Ollama server either. Writes through
+  ~/.$name style expansions are refused again. app_open asks for a symlink, an
+  executable or a bundle. Memory notes always ask in the default mode. Large
+  Shortcut files are rejected before they are read. Unterminated tool tags no
+  longer freeze the app. Synced answers from other devices are quoted and capped,
+  never added as your own messages. The phone approval card shows the whole call
+  (patch paths, MCP arguments, whole scripts); Approve on a lock-screen
+  notification is only for short shell commands, and the "Always" button is gone.
+  LAN pairing and slow page lookups can no longer starve real devices or the app.
+
 * Security round 9. Fixes round 8's side effects: commands like `echo $(date)` or
   `$HOME` are no longer refused outright, builds (swift, xcodebuild, npm, cargo, go)
   work again in Local Sandbox, and git status/log/diff/commit/branch work in the
