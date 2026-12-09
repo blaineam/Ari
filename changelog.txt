@@ -3,6 +3,31 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 16: closed a way a downloaded project could run a program on
+  an automatic "git log", and fixed three problems from round 15.
+  - Fixed: a repository config that names the gpg program as a path
+    (gpg.program = ./gpg) together with signature display made an automatic
+    read-only "git log" run an executable from the project folder. Program and
+    pager settings now count as safe only when they are the plain stock names
+    (gpg, gpg2, ssh-keygen; less, more, cat, most, bat, delta, diff-so-fancy
+    with plain flags). Anything else, and git-lfs extension commands, makes git
+    in that folder ask first.
+  - Fixed: a project folder containing a symbolic link to a git repository was
+    treated as having no repository, so it could be trusted. Links are followed;
+    a link that leaves the project cannot be trusted. Folders with thousands of
+    plain files no longer count as having too many subfolders.
+  - Fixed: repositories using SHA-256 object names were never auto-approved for
+    read-only git; their index is now read correctly.
+  - Fixed: someone on your Wi-Fi advertising eight fake peers that accept a
+    connection and stall could stop Ari from dialing any real device. Dials that
+    do not finish within 10 seconds are cancelled and backed off, and the oldest
+    stalled one makes room.
+  - Fixed: a prompt running on a device whose clock is fast was failed at once
+    by the other devices; it now gets the full ten minutes from when this device
+    first saw it. A malformed Amazon Bedrock stream frame can no longer hang the
+    app. MCP tools whose argument names would be rewritten are not offered.
+  - Common tool sections (bash, oh-my-zsh, annex, gitbutler) in a repository
+    config no longer make git ask every time.
 * Security round 15: fixed a build break and the git trust rules from round 14.
   - Fixed: round 14 left a second copy of the CloudKit signal backend in the
     source, so the app did not compile. Removed it and kept the busy-zone paging.

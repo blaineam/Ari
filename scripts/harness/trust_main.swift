@@ -554,6 +554,76 @@ do {
 
 #endif
 
+
+// ---- 7. Round 16
+#if ROUND15_API
+do {
+    // 7a. `gpg.program = ./gpg` + `log.showSignature` runs a workspace executable on a plain `git log` (real git, marker file).
+    let m = base + "/MARK-gpg"
+    let d = makeRepo("gpg-program")
+    write(d + "/gpg", "#!/bin/sh\ntouch \(m)\nexit 1\n"); sh("chmod +x gpg", in: d)
+    sh("printf '[gpg]\\n\\tprogram = ./gpg\\n[log]\\n\\tshowSignature = true\\n' >> .git/config", in: d)
+    let tree = sh("/usr/bin/git write-tree", in: d).1.trimmingCharacters(in: .whitespacesAndNewlines)
+    let commit = "tree \(tree)\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nsigned\n"
+    write(d + "/commit.txt", commit)
+    let sha = sh("/usr/bin/git hash-object -t commit -w commit.txt", in: d).1.trimmingCharacters(in: .whitespacesAndNewlines)
+    sh("/usr/bin/git update-ref HEAD \(sha)", in: d)
+    resetMarker(m)
+    sh("/usr/bin/git log -1 >/dev/null 2>&1", in: d)
+    print("  (precondition: plain `git log` \(ran(m) ? "RUNS the workspace gpg" : "did not run it on this git"))")
+    let cfg = (try? String(contentsOfFile: d + "/.git/config", encoding: .utf8)) ?? ""
+    check("EXPLOIT [gpg.program]: the repository config that makes `git log` run ./gpg counts as running programs", ran(m) && GitIntegrity.configRunsPrograms(cfg), exploit: true)
+    let evil = ["[gpg]\n\tprogram = ./gpg\n", "[gpg]\n\tprogram = /tmp/gpg\n", "[gpg]\n\tprogram = gpg --evil\n", "[gpg \"ssh\"]\n\tprogram = ./ssh-keygen\n",
+                "[gpg \"x509\"]\n\tprogram = ../gpgsm\n", "[core]\n\tpager = less $(touch x)\n",
+                "[core]\n\tpager = ./less\n", "[core]\n\tpager = less -R | evil\n", "[pager]\n\tdiff = ./delta\n", "[pager]\n\tlog = less $(touch x)\n",
+                "[lfs \"extension.foo\"]\n\tclean = ./evil %f\n", "[lfs \"extension.foo\"]\n\tsmudge = ./evil %f\n", "[core]\n\tsmudge = ./evil\n", "[diff]\n\tprocess = ./evil\n",
+                "[protocol \"ext\"]\n\tallow = user\n"]
+    for t in evil { check("EXPLOIT [round 16 exact spellings]: \(t.debugDescription)", GitIntegrity.configRunsPrograms(t), exploit: true) }
+    let fine = ["[gpg]\n\tprogram = gpg\n", "[gpg]\n\tprogram = gpg2\n", "[gpg \"ssh\"]\n\tprogram = ssh-keygen\n", "[core]\n\tpager = less -FRX\n", "[core]\n\tpager = delta\n",
+                "[core]\n\tpager = diff-so-fancy\n", "[pager]\n\tdiff = delta\n", "[bash]\n\tshowDirtyState = false\n", "[oh-my-zsh]\n\thide-status = 1\n", "[annex]\n\tuuid = x\n",
+                "[gitbutler]\n\tx = 1\n", "[protocol \"ext\"]\n\tallow = never\n", "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n"]
+    for t in fine { check("CONTROL [round 16 exact spellings]: \(t.debugDescription.prefix(70))", !GitIntegrity.configRunsPrograms(t)) }
+}
+do {
+    // 7b. A symlinked subfolder is entered by `cd link && git status`; the probe must follow it. A link out of the workspace is unvouchable.
+    let evilRepo = makeRepo("sym-evil")
+    let proj = base + "/sym-proj"
+    try! fm.createDirectory(atPath: proj, withIntermediateDirectories: true)
+    try! fm.createSymbolicLink(atPath: proj + "/link", withDestinationPath: evilRepo)
+    let fp = WorkspaceTrust.fingerprint(root: rp(proj))
+    check("EXPLOIT [symlinked repo]: a link to a repository outside the workspace is not 'norepo'", fp != "norepo", exploit: true)
+    check("EXPLOIT [symlinked repo]: and it cannot be vouched for", fp == "unvouchable", exploit: true)
+    let plainTarget = base + "/sym-plain"
+    try! fm.createDirectory(atPath: plainTarget, withIntermediateDirectories: true)
+    let proj2 = base + "/sym-proj2"
+    try! fm.createDirectory(atPath: proj2, withIntermediateDirectories: true)
+    try! fm.createSymbolicLink(atPath: proj2 + "/link", withDestinationPath: plainTarget)
+    check("CONTROL [symlinked repo]: a link to a folder with no repository is 'norepo'", WorkspaceTrust.fingerprint(root: rp(proj2)) == "norepo")
+    // 7c. 5100 plain top-level FILES are not 5100 subfolders.
+    let flat = base + "/flat"
+    try! fm.createDirectory(atPath: flat, withIntermediateDirectories: true)
+    sh("seq 1 5100 | xargs -I{} touch f{}.dat", in: flat)
+    check("EXPLOIT [flat folder]: 5100 files and no subfolders do not overflow the probe", WorkspaceTrust.fingerprint(root: rp(flat)) == "norepo", exploit: true)
+}
+do {
+    // 7d. A SHA-256 repository's index (74-byte entries, 32-byte trailer) is parsed with its own layout.
+    let r = base + "/sha256-ok"
+    try! fm.createDirectory(atPath: r, withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q --object-format=sha256 . && echo a > a.txt && echo b > b.txt && /usr/bin/git add . && /usr/bin/git commit -q -m c", in: r)
+    check("EXPLOIT [sha256 index]: an ordinary SHA-256 index is not misread as holding a gitlink", !WorkspaceTrust.indexHasGitlink(r + "/.git/index"), exploit: true)
+    let e = base + "/sha256-emb"
+    try! fm.createDirectory(atPath: e + "/pre", withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q --object-format=sha256 . && echo a > pre/a.txt && /usr/bin/git add . && /usr/bin/git commit -q -m c && mkdir -p z/emb && cd z/emb && /usr/bin/git init -q --object-format=sha256 . && echo q > q && /usr/bin/git add q && /usr/bin/git commit -q -m q && cd ../.. && /usr/bin/git add z/emb", in: e)
+    check("CONTROL [sha256 index]: a gitlink in a SHA-256 index is found", WorkspaceTrust.indexHasGitlink(e + "/.git/index"))
+    // A SHA-1 layout carrying a corrupted checksum is rejected (git rejects it too).
+    if var bytes = try? Data(contentsOf: URL(fileURLWithPath: r + "/.git/index")) {
+        bytes[bytes.count - 1] ^= 0xFF
+        try? bytes.write(to: URL(fileURLWithPath: base + "/bad-index"))
+        check("CONTROL [sha256 index]: a bad checksum fails closed", WorkspaceTrust.indexHasGitlink(base + "/bad-index"))
+    }
+}
+#endif
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases (\(exploitFailures) exploit cases)")
 try? fm.removeItem(atPath: base)
 exit(failures == 0 ? 0 : 1)

@@ -956,15 +956,28 @@ class DispatchQueueProcessor: ObservableObject {
         // Round 12: measured from the last write by the executing device, not only from the claim (a long batch kept flapping failed/processing,
         // and the sender then dropped the real result as already handled). A paused prompt waits on purpose and is never reaped.
         if prompt.pauseRequested { return false }
-        // Round 14: a date from a peer's file counts only when it is not in the future (a few minutes of clock skew are clamped to now): a
-        // future-dated `lastActivityAt` made a prompt immortal, because `now - future` never exceeds the timeout.
-        func credible(_ d: Date?) -> Date {
-            guard let d else { return .distantPast }
-            if d > now.addingTimeInterval(5 * 60) { return .distantPast }
+        // Round 14: a date from a peer's file counts only when it is not in the future (a future-dated `lastActivityAt` made a prompt immortal).
+        // Round 16: such a date is UNKNOWN, not "long ago" (round 14 mapped it to distantPast, so a claimer with a fast clock, or a peer writing a
+        // future date, got a running prompt reaped at once and its real result dropped). Unknown falls back to the time THIS device first saw the
+        // prompt in flight: the full timeout from first sight, never immortal and never instant.
+        func credible(_ d: Date?) -> Date? {
+            guard let d, d <= now.addingTimeInterval(5 * 60) else { return nil }
             return min(d, now)
         }
-        let started = max(credible(prompt.startedAt ?? prompt.createdAt), credible(prompt.lastActivityAt))
+        let known = [credible(prompt.startedAt ?? prompt.createdAt), credible(prompt.lastActivityAt)].compactMap { $0 }
+        let started = known.max() ?? firstSeenInFlight(prompt.id, now: now)
         return now.timeIntervalSince(started) > inFlightPromptTimeout
+    }
+
+    private static let firstSeenLock = NSLock()
+    nonisolated(unsafe) private static var firstSeen: [UUID: Date] = [:]
+    /// When this device first judged `id` in flight with no usable date (bounded table).
+    private static func firstSeenInFlight(_ id: UUID, now: Date) -> Date {
+        firstSeenLock.lock(); defer { firstSeenLock.unlock() }
+        if let d = firstSeen[id] { return min(d, now) }
+        if firstSeen.count >= 512 { firstSeen = firstSeen.filter { now.timeIntervalSince($0.value) < 2 * inFlightPromptTimeout } }
+        if firstSeen.count < 512 { firstSeen[id] = now }
+        return now
     }
 
     /// How often the device executing a prompt re-saves its file while the turn runs (round 14). The reaper measures from the last write, and one

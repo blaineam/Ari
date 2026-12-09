@@ -10,6 +10,7 @@
 //
 
 import XCTest
+import CryptoKit
 @testable import Ari
 
 final class SecurityRescan15Tests: XCTestCase {
@@ -87,7 +88,7 @@ final class SecurityRescan15Tests: XCTestCase {
             entry += [UInt8](repeating: 0, count: 8 - (entry.count % 8))        // 1-8 NULs to a multiple of 8
             d.append(contentsOf: entry)
         }
-        d.append(Data(repeating: 0, count: 20))
+        d.append(Data(Insecure.SHA1.hash(data: d)))   // round 16: the reader takes the hash size from the trailing checksum, as git does
         return d
     }
 

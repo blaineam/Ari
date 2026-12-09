@@ -2638,6 +2638,8 @@ enum CodeSessionNativeTools {
                 let name = "mcp:\(clean(discovered.tool.name, 64))"
                 var properties: [String: Any] = [:]
                 var required: [String] = []
+                // Round 16: a tool whose argument names the sanitiser would rewrite is left out (the model would send a key the server does not know).
+                if let keys = discovered.tool.inputSchema?.properties?.keys, keys.contains(where: { clean($0, 64) != $0 }) { continue }
                 if let schema = discovered.tool.inputSchema {
                     if let props = schema.properties {
                         for key in props.keys.sorted().prefix(MCPManager.maxPropertiesInPrompt) {

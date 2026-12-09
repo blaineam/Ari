@@ -118,6 +118,17 @@ final class LANPeerTransport {
     /// Round 15: outbound dials are bounded. A device on the same Wi-Fi can advertise hundreds of `_ari-dispatch._tcp` services under made-up names; each
     /// was dialed, failed its TLS-PSK handshake, was forgotten and dialed again on the next browse update (a standing handshake loop).
     static let maxOutboundDials = 8
+    /// Round 16: outbound dials that have not reached `.ready`, by peer name. ONLY these count against `maxOutboundDials` (round 15 counted every entry of
+    /// `dialedEndpoints`, so eight advertised services that accept TCP and stall pinned every slot for good) and every one has a deadline
+    /// (`handshakeDeadline`); when the table is full the oldest stalled dial older than `minDialAgeToEvict` makes room for a newcomer.
+    private var dialing: [String: (id: UUID, since: Date, connection: NWConnection)] = [:]
+    static let minDialAgeToEvict: TimeInterval = 2
+    /// Pure: whether a new dial is admitted and which stalled dial (oldest first, at least `minAge` old) is cancelled to make room.
+    static func admitDial(dialing: [(name: String, age: TimeInterval)], max: Int = maxOutboundDials, minAge: TimeInterval = minDialAgeToEvict) -> (admit: Bool, evict: String?) {
+        if dialing.count < max { return (true, nil) }
+        if let victim = dialing.filter({ $0.age >= minAge }).max(by: { $0.age < $1.age }) { return (true, victim.name) }
+        return (false, nil)
+    }
     /// Failed handshakes per peer name and the earliest time that name may be dialed again.
     private var dialFailures: [String: Int] = [:]
     private var dialNotBefore: [String: Date] = [:]
@@ -355,6 +366,8 @@ final class LANPeerTransport {
             for connection in connections.values { connection.cancel() }
             connections.removeAll()
             dialedEndpoints.removeAll()
+            for d in dialing.values { d.connection.cancel() }
+            dialing.removeAll()
             isStarted = false
             log.notice("STOPPED")
         }
@@ -525,12 +538,28 @@ final class LANPeerTransport {
         guard Self.shouldDial(localID: deviceID, peerName: name) else { return }
 
         // Round 15: at most `maxOutboundDials` in flight, and a name whose handshake failed waits out its backoff.
-        guard dialedEndpoints.count < Self.maxOutboundDials else { return }
         if let notBefore = dialNotBefore[name], notBefore > Date() { return }
+        let now = Date()
+        let verdict = Self.admitDial(dialing: dialing.map { (name: $0.key, age: now.timeIntervalSince($0.value.since)) })
+        guard verdict.admit else { return }
+        if let victim = verdict.evict { abandonDial(victim) }
 
         dialedEndpoints.insert(name)
         let connection = NWConnection(to: endpoint, using: makeParameters())
         adopt(connection, outbound: true, peerName: name)
+    }
+
+    /// Cancels a dial that never reached `.ready` and makes its name wait out a backoff (a stalled or silent service is not retried at once).
+    private func abandonDial(_ name: String) {
+        guard let d = dialing.removeValue(forKey: name) else { return }
+        dialedEndpoints.remove(name)
+        if dialFailures.count < 256 || dialFailures[name] != nil {
+            let n = (dialFailures[name] ?? 0) + 1
+            dialFailures[name] = n
+            dialNotBefore[name] = Date().addingTimeInterval(Self.dialBackoff(failures: n))
+        }
+        DispatchDiagnosticLog.log("LAN peer dial abandoned (no handshake in time) \(name)")
+        d.connection.cancel()
     }
 
     // MARK: Connections
@@ -628,8 +657,21 @@ final class LANPeerTransport {
                 if self.connections[id] == nil { connection.cancel() }
             }
         }
+        if outbound, let peerName {
+            dialing[peerName] = (id: id, since: Date(), connection: connection)
+            queue.asyncAfter(deadline: .now() + Self.handshakeDeadline) { [weak self] in
+                guard let self, let d = self.dialing[peerName], d.id == id else { return }
+                self.abandonDial(peerName)
+            }
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
+            if outbound, let peerName, let d = self.dialing[peerName], d.id == id {
+                switch state {
+                case .ready, .failed, .cancelled: self.dialing.removeValue(forKey: peerName)
+                default: break
+                }
+            }
             switch state {
             case .ready:
                 self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }
@@ -819,6 +861,8 @@ final class LANPeerTransport {
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
         dialedEndpoints.removeAll()
+        for d in dialing.values { d.connection.cancel() }
+        dialing.removeAll()
         isStarted = false
     }
 }

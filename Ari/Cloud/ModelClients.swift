@@ -1037,6 +1037,10 @@ extension CloudModelClient {
 
 // MARK: - OpenAI model gates
 extension CloudModelClient {
+    /// Round 16: a Bedrock event-stream frame is the 12-byte prelude, the headers, the payload and a 4-byte CRC, at most 16 MB.
+    nonisolated static func bedrockFrameLengthsValid(totalLength: Int, headersLength: Int) -> Bool {
+        totalLength >= 16 && totalLength <= 16 * 1024 * 1024 && headersLength >= 0 && headersLength <= totalLength - 16
+    }
     /// Pro reasoning tiers (gpt-5.2-pro, gpt-5.4-pro, gpt-5.5-pro, …) are
     /// served only by the Responses API; Chat Completions rejects them.
     static func openAIModelUsesResponsesAPI(_ model: String) -> Bool {
@@ -2626,6 +2630,12 @@ extension CloudModelClient {
             while byteBuffer.count >= 12 {
                 let totalLength = Int(UInt32(bigEndian: byteBuffer[0..<4].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
                 let headersLength = Int(UInt32(bigEndian: byteBuffer[4..<8].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
+
+                // Round 16: a frame is at least the 12-byte prelude plus the 4-byte message CRC, and at most 16 MB. A declared length of 0 used to
+                // consume nothing and spin this loop for good; a huge one made the buffer grow without bound while waiting for it.
+                guard Self.bedrockFrameLengthsValid(totalLength: totalLength, headersLength: headersLength) else {
+                    throw ModelError.apiError("Bedrock API Error: malformed event stream frame")
+                }
 
                 // Wait for full message
                 guard byteBuffer.count >= totalLength else { break }

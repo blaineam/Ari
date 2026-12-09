@@ -18,6 +18,7 @@
 //
 
 import Foundation
+import CryptoKit
 
 // MARK: - Mode
 
@@ -1203,17 +1204,28 @@ enum WorkspaceTrust {
         }
         if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
             let candidates = kids.filter { !GitIntegrity.skippedFolders.contains($0) && $0.lowercased() != ".git" }
-            if candidates.count > maxSubfolders { return nil }
-            // Round 15: the probe has its OWN deadline and counts folders only (cap `maxSubfolders`). Round 14 charged every entry, files included, to the
-            // shared 96-file fingerprint budget, so any folder with 97+ entries was "overflow", untrusted and could never be trusted (monorepos).
+            // Round 15: the probe has its OWN deadline (round 14 charged every entry to the shared 96-file fingerprint budget, so monorepos could never be
+            // trusted). Round 16: the cap counts FOLDERS only (a flat directory of 6000 files is not an overflow), and a symlink to a folder is followed
+            // (`cd link && git status` enters the target; round 15's lstat skipped it). A link whose target lies outside the workspace is unvouchable.
             let probeDeadline = ProcessInfo.processInfo.systemUptime + maxProbeSeconds
+            let realRoot = WorkspaceSeatbelt.realPath(root)
+            var folders = 0
             for k in candidates.sorted() {
                 let sub = root + "/" + k
                 var st = stat()
-                guard lstat(sub, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }   // a plain file or a symlink holds no `.git` git would enter
-                if ProcessInfo.processInfo.systemUptime > probeDeadline { return nil }
-                if lstat(sub + "/.git", &st) == 0 { found.append(.dotGit(sub + "/.git")) }
-                else if GitIntegrity.isBareLookalike(sub) { found.append(.lookalike(sub)) }
+                guard stat(sub, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }   // a plain file (or a link to one) holds no `.git` git would enter
+                folders += 1
+                if folders > maxSubfolders || ProcessInfo.processInfo.systemUptime > probeDeadline { return nil }
+                var hit = false
+                if lstat(sub + "/.git", &st) == 0 { found.append(.dotGit(sub + "/.git")); hit = true }
+                else if GitIntegrity.isBareLookalike(sub) { found.append(.lookalike(sub)); hit = true }
+                if hit {
+                    var l = stat()
+                    if lstat(sub, &l) == 0, (l.st_mode & S_IFMT) == S_IFLNK {
+                        let target = WorkspaceSeatbelt.realPath(sub)
+                        if !(target == realRoot || target.hasPrefix(realRoot.hasSuffix("/") ? realRoot : realRoot + "/")) { ctx.unvouchable = true }
+                    }
+                }
             }
         }
         return found
@@ -1489,20 +1501,30 @@ enum WorkspaceTrust {
         var st = stat()
         guard lstat(path, &st) == 0 else { return false }
         guard let data = GitIntegrity.readBounded(path, limit: maxIndexBytes), data.count >= 32 else { return true }
+        // Round 16: the hash size decides the entry layout (SHA-1: 62-byte head and 20-byte trailer; SHA-256: 74 and 32). It is read from the file's own
+        // trailing checksum, which git verifies before it uses the index: a file whose checksum fits neither is one git rejects, and counts as a gitlink.
+        func trailerMatches(_ h: Int) -> Bool {
+            guard data.count >= 12 + h else { return false }
+            let body = data.prefix(data.count - h), tail = Data(data.suffix(h))
+            return h == 20 ? Data(Insecure.SHA1.hash(data: body)) == tail : Data(SHA256.hash(data: body)) == tail
+        }
+        let hashSize = trailerMatches(20) ? 20 : (trailerMatches(32) ? 32 : 0)
+        guard hashSize != 0 else { return true }
+        let head = 42 + hashSize
         return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
             let b = raw.bindMemory(to: UInt8.self)
             func u32(_ o: Int) -> Int { Int(b[o]) << 24 | Int(b[o + 1]) << 16 | Int(b[o + 2]) << 8 | Int(b[o + 3]) }
             guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return true }   // "DIRC"
             let version = u32(4), count = u32(8)
             guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return true }
-            let end = b.count - 20   // trailing checksum
+            let end = b.count - hashSize   // trailing checksum
             var o = 12
             for _ in 0..<count {
                 let start = o
-                guard o + 62 <= end else { return true }
+                guard o + head <= end else { return true }
                 if u32(o + 24) & 0xF000 == 0xE000 { return true }
-                let flags = Int(b[o + 60]) << 8 | Int(b[o + 61])
-                var fixed = 62
+                let flags = Int(b[o + head - 2]) << 8 | Int(b[o + head - 1])
+                var fixed = head
                 if version >= 3, flags & 0x4000 != 0 { fixed += 2 }
                 o = start + fixed
                 guard o <= end else { return true }
