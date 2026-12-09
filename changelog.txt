@@ -3,6 +3,21 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Code Session now blocks commands and file writes that would run code later:
+  shell startup files, LaunchAgents, login items, git config, ssh keys and /etc,
+  in every mode (Full Auto included), and asks before writing those names inside
+  the project folder. The credential-folder list also covers Messages, Mail,
+  Safari and browser profiles, cargo, rclone, Claude and Codex logins, gcloud and
+  Azure. Folder links and remote devices can no longer open those folders as a
+  workspace, including the real home folder when Ari is sandboxed.
+* The local API and preview servers now time out stalled connections, limit how
+  many can be open, check the Host and password before reading a request body,
+  and cap header size. Redirects no longer carry API-key headers to another
+  site, and Gemini video downloads send the key only to Google's API host.
+  MCP server headers are stored in the Keychain, the web inspector is available
+  only in development builds, model archives that claim an absurd size are
+  rejected, and approval notifications for long or multi-line commands open Ari
+  instead of offering Approve.
 * Code Session now asks before writing build configuration (package.json, Makefile
   and similar) that later test runs would execute, before opening a local web
   service other than the preview server, and before keystrokes or tab addresses
