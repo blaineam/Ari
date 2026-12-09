@@ -1052,6 +1052,23 @@ do {
     check9("R17 EXPLOIT any override or a code session needs the gate exclusively", RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: true, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: false)
         && RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: false, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: true))
     check9("R17 CONTROL a plain prompt shares it", !RemoteRunGate.needsExclusive(hasVideoSettings: false, hasPictureModel: false, hasDrawThingsSettings: false, hasImageSettings: false, overridesDrawThingsModel: false, codeSessionActive: false))
+    // Template flattening is bounded.
+    let nested = "templated: {" + (0..<23).map { _ in "{a,b}" }.joined() + "}"
+    let t0 = Date()
+    let st = TemplateStructure.parse(nested)
+    var optCount = 0
+    for case .options(let o) in st.parts { optCount = max(optCount, o.count) }
+    check9("R17 EXPLOIT a group of 23 nested two-way choices flattens to at most 10,000 options, quickly (old: 8 million strings)", optCount <= TemplateStructure.maxFlatOptions && optCount > 0 && Date().timeIntervalSince(t0) < 5)
+    let sixtyThree = "{" + String(repeating: "{a,b}", count: 63) + "}"
+    let st63 = TemplateStructure.parse(sixtyThree)
+    check9("R17 EXPLOIT 63 nested choices (saturating Int) are bounded too", st63.totalPermutations <= TemplateStructure.maxFlatOptions)
+    check9("R17 CONTROL an ordinary template expands exactly", TemplateStructure.parse("x {a,b} {1,2,3}").totalPermutations == 6 && TemplateStructure.parse("x {a,b} {1,2,3}").generatePermutation(at: 4) == "x b 2")
+    check9("R17 CONTROL a nested group still flattens in full", TemplateStructure.parse("{{a,b}{c,d},e}").totalPermutations == 5)
+    check9("R17 EXPLOIT no local copy: a plaintext snapshot claiming isPrivate cannot create a (trusted) private conversation from a signal", !ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: nil, assumePrivate: false))
+    check9("R17 CONTROL no local copy: a normal snapshot is accepted", ConversationMerge.privacyMatches(syncedIsPrivate: false, localIsPrivate: nil, assumePrivate: false))
+    check9("R17 CONTROL no local copy, caller says private: the private snapshot is accepted", ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: nil, assumePrivate: true))
+    check9("R17 CONTROL no local copy, caller says private: a non-private snapshot is refused", !ConversationMerge.privacyMatches(syncedIsPrivate: false, localIsPrivate: nil, assumePrivate: true))
+    check9("R17 CONTROL a local copy decides (match accepted, mismatch refused)", ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: true, assumePrivate: false) && !ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: false, assumePrivate: true))
     // The first-seen table always records a new id, even when full of young entries.
     var table: [UUID: Date] = [:]
     let now = Date()

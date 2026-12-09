@@ -10596,7 +10596,7 @@ struct ChatView: View {
             || chatModel.privateConversations.contains(where: { $0.id == conversationID })
         guard let synced = readConversationSyncFile(conversationID: conversationID, requireEncrypted: localIsPrivate) else { return false }
         // The snapshot must be the conversation it is named for, with the privacy of the local copy.
-        guard synced.id == conversationID, local == nil || synced.isPrivate == local?.isPrivate else {
+        guard synced.id == conversationID, ConversationMerge.privacyMatches(syncedIsPrivate: synced.isPrivate, localIsPrivate: local?.isPrivate, assumePrivate: assumePrivate) else {
             DispatchDiagnosticLog.log("sync file for \(conversationID.uuidString.prefix(8)) refused: id or privacy does not match the local conversation")
             return false
         }
@@ -18998,6 +18998,9 @@ private struct TemplateStructure {
         case options([String])
     }
 
+    /// Most options one `{...}` group may flatten to (the eager path refuses a template past 10,000 permutations anyway).
+    static let maxFlatOptions = 10_000
+
     static func parse(_ template: String) -> TemplateStructure {
         var parts: [Part] = []
         var currentIndex = template.startIndex
@@ -19038,9 +19041,12 @@ private struct TemplateStructure {
 
                     // Flatten nested structures into a single options list
                     var flatOptions: [String] = []
+                    // Round 17: bounded. A nested group of 23 two-way choices has 2^23 combinations and 63 saturate Int, so flattening them all
+                    // materialised gigabytes (or looped until the app was killed). Beyond `maxFlatOptions` per group the rest is not generated.
                     for optionStructure in options {
-                        // Generate all permutations for this option
-                        for i in 0..<optionStructure.totalPermutations {
+                        let room = maxFlatOptions - flatOptions.count
+                        guard room > 0 else { break }
+                        for i in 0..<min(optionStructure.totalPermutations, room) {
                             flatOptions.append(optionStructure.generatePermutation(at: i))
                         }
                     }
