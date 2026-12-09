@@ -274,4 +274,5 @@ do {
 #endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases (\(exploitFailures) exploit cases)")
+try? fm.removeItem(atPath: base)
 exit(failures == 0 ? 0 : 1)
