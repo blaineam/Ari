@@ -2914,29 +2914,7 @@ class CodeSessionManager: ObservableObject {
 
     /// Generate MCP tools section for system prompt
     func mcpToolsPromptSection() -> String {
-        let mcpManager = MCPManager.shared
-        guard !mcpManager.allTools.isEmpty else { return "" }
-
-        var section = "\n\n### MCP Tools (External)\n"
-        section += "These tools are provided by connected MCP servers. Prefix the tool name with \"mcp:\" to use them.\n"
-
-        for discovered in mcpManager.allTools {
-            let tool = discovered.tool
-            section += "\n#### mcp:\(tool.name) (\(discovered.serverName))\n"
-            if let desc = tool.description {
-                section += "\(desc)\n"
-            }
-            section += "{\"tool\": \"mcp:\(tool.name)\""
-            if let schema = tool.inputSchema, let props = schema.properties {
-                for (key, prop) in props {
-                    let example = prop.type == "number" ? "0" : "\"\""
-                    section += ", \"\(key)\": \(example)"
-                }
-            }
-            section += "}\n"
-        }
-
-        return section
+        MCPManager.codeAgentPromptSection(MCPManager.shared.allTools)
     }
 
     // MARK: - Tool Call Processing

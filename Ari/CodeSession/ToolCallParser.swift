@@ -2632,24 +2632,27 @@ enum CodeSessionNativeTools {
         #endif
 
         if includeMCP {
-            for discovered in MCPManager.shared.allTools {
-                let name = "mcp:\(discovered.tool.name)"
+            // Round 15: server-supplied text is sanitised and bounded here too (these definitions reach native function-calling models).
+            let clean = MCPManager.sanitizedForPrompt
+            for discovered in MCPManager.shared.allTools.prefix(MCPManager.maxToolsInPrompt) {
+                let name = "mcp:\(clean(discovered.tool.name, 64))"
                 var properties: [String: Any] = [:]
                 var required: [String] = []
                 if let schema = discovered.tool.inputSchema {
                     if let props = schema.properties {
-                        for (key, propSchema) in props {
-                            properties[key] = [
-                                "type": propSchema.type ?? "string",
-                                "description": propSchema.description ?? ""
+                        for key in props.keys.sorted().prefix(MCPManager.maxPropertiesInPrompt) {
+                            let propSchema = props[key]
+                            properties[clean(key, 64)] = [
+                                "type": clean(propSchema?.type ?? "string", 24),
+                                "description": clean(propSchema?.description ?? "", 200)
                             ]
                         }
                     }
-                    required = schema.required ?? []
+                    required = (schema.required ?? []).map { clean($0, 64) }
                 }
-                let desc = discovered.tool.description
-                    ?? "MCP tool from \(discovered.serverName)"
-                tools.append(tool(name, "\(desc) (MCP: \(discovered.serverName))",
+                let server = clean(discovered.serverName, 64)
+                let desc = discovered.tool.description.map { clean($0, 500) } ?? "MCP tool from \(server)"
+                tools.append(tool(name, "\(desc) (MCP: \(server))",
                                   props: properties, required: required))
             }
         }
