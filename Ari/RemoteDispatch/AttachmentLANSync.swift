@@ -941,10 +941,15 @@ final class AttachmentLANSync: @unchecked Sendable {
             return
         }
 
-        guard let entries = try? decoder.decode([AttachmentManifestEntry].self, from: body) else {
+        guard let decoded = try? decoder.decode([AttachmentManifestEntry].self, from: body) else {
             log.error("MANIFEST-BODY-DECODE-FAILED")
             return
         }
+        // The sender's caps are not the receiver's: a peer can list any number of entries
+        // and claim any size (`Int.max` makes every chunk "within the promise" and grows the
+        // buffer without bound on a phone). Enforce the ceilings here too.
+        let entries = Array(decoded.filter { $0.size > 0 && $0.size <= Self.maxFileBytes }
+            .prefix(Self.maxManifestEntries * 4))
 
         let base = baseDirectory()
         let missing = AttachmentManifestDiff.missing(from: entries) { entry in
@@ -965,6 +970,8 @@ final class AttachmentLANSync: @unchecked Sendable {
         // A transfer already running for this file is left strictly alone —
         // re-registering it would discard the parts already buffered.
         for entry in missing where transfers[entry.fileID] == nil {
+            // At most 256 files tracked at once; anything more waits for a later manifest.
+            guard incoming.count < 256 || incoming[entry.fileID] != nil else { break }
             incoming[entry.fileID] = (entry, manifest.sourceDeviceID, manifest.conversationID)
             if !pending.contains(entry.fileID), inFlight[entry.fileID] == nil {
                 pending.append(entry.fileID)
@@ -1146,6 +1153,9 @@ final class AttachmentLANSync: @unchecked Sendable {
         guard let chunk = try? JSONDecoder().decode(AttachmentChunk.self, from: data) else { return }
         guard chunk.targetDeviceID == localDeviceID() else { return }
         guard let record = incoming[chunk.fileID] else { return }  // never asked for it
+        // Only files actually requested (queued or in flight), and never more than the LAN ceiling.
+        guard inFlight[chunk.fileID] != nil || transfers[chunk.fileID] != nil,
+              record.entry.size <= Self.maxFileBytes else { return }
         guard chunk.count > 0, chunk.count <= 100_000,
               chunk.index >= 0, chunk.index < chunk.count,
               !chunk.data.isEmpty else { return }

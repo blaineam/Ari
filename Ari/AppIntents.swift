@@ -1995,6 +1995,9 @@ struct AnalyzeDocuments: AppIntent {
 /// this process: a File Provider or iCloud placeholder that is not downloaded
 /// is refused with the reason, never silently.
 struct OpenFolderInCodeSession: AppIntent {
+    /// Starts an agent in a project folder: never from a locked device.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Open Folder in Code Session"
     static var description = IntentDescription(
         "Starts a new Ari Code Session with the given folder as its workspace."
@@ -2032,6 +2035,9 @@ struct OpenFolderInCodeSession: AppIntent {
 /// agentic loop), so tool calls, approvals, and workspace rules all apply.
 /// Opens the app because the agentic loop runs in the chat UI.
 struct RunCodeSession: AppIntent {
+    /// Starts an agent in a project folder: never from a locked device.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Run Code Session Task"
     static var description = IntentDescription(
         "Runs a coding task in Ari's code session using the active workspace (macOS)."
@@ -2140,6 +2146,10 @@ struct MacDeviceEntityQuery: EntityQuery, EntityStringQuery {
 /// EXISTING iCloud dispatch queue + CloudKit signal transport (the same one
 /// the in-app "send to device" flow uses). No new transport is invented.
 struct DispatchToMac: AppIntent {
+    /// Reads or changes state a stranger at a locked device must not reach (Siri runs
+    /// intents on a locked phone by default): chat content, settings, the dispatch queue.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Dispatch Task to Mac"
     static var description = IntentDescription(
         "Sends a prompt or coding task to one of your Macs running Ari via the remote dispatch queue."
@@ -2279,6 +2289,10 @@ final class IntentSpeechController {
 }
 
 struct SpeakResponse: AppIntent {
+    /// Reads or changes state a stranger at a locked device must not reach (Siri runs
+    /// intents on a locked phone by default): chat content, settings, the dispatch queue.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Speak Response"
     static var description = IntentDescription(
         "Speaks text aloud with Ari's text-to-speech. With no text, speaks Ari's latest response in the current conversation."
@@ -2487,7 +2501,13 @@ enum AriSettingsCatalog {
     /// remote host is done in Settings, where the key can be entered again.
     static func urlChangeAllowedFromShortcut(new: String, current: String?) -> Bool {
         guard let url = URL(string: new), let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if EndpointValidator.isLocalOrPrivateHost(host) { return true }
+        // `*.ts.net` is not "private" here: MagicDNS names are public DNS and anyone can
+        // own a node in their own tailnet (or expose it with Funnel), so a shared Shortcut
+        // could aim the endpoint (and its key) at the author's machine. Tailnet addresses
+        // (100.64/10) are still fine; a tailnet hostname is entered in Settings.
+        var bare = host
+        while bare.hasSuffix(".") { bare.removeLast() }
+        if !bare.hasSuffix(".ts.net"), EndpointValidator.isLocalOrPrivateHost(host) { return true }
         guard let current, let existing = URL(string: current), let existingHost = existing.host?.lowercased() else { return false }
         return existingHost == host
             && existing.scheme?.lowercased() == url.scheme?.lowercased()
@@ -2573,6 +2593,10 @@ struct AriSettingEntityQuery: EntityQuery, EntityStringQuery {
 }
 
 struct GetSetting: AppIntent {
+    /// Reads or changes state a stranger at a locked device must not reach (Siri runs
+    /// intents on a locked phone by default): chat content, settings, the dispatch queue.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Get Ari Setting"
     static var description = IntentDescription(
         "Reads one of Ari's settings. Secrets (API keys, tokens) are never readable."
@@ -2622,6 +2646,10 @@ struct GetSetting: AppIntent {
 }
 
 struct SetSetting: AppIntent {
+    /// Reads or changes state a stranger at a locked device must not reach (Siri runs
+    /// intents on a locked phone by default): chat content, settings, the dispatch queue.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
     static var title: LocalizedStringResource = "Set Ari Setting"
     static var description = IntentDescription(
         "Changes one of Ari's settings. Values are validated; admin-locked Fortress Mode settings can't be changed."
@@ -2654,6 +2682,11 @@ struct SetSetting: AppIntent {
             }
             guard case .boolean(let enabled) = normalized else {
                 throw AriIntentError.message("\(definition.displayName) needs a true/false value.")
+            }
+            // A shared Shortcut is someone else's program: it may tighten Fortress Mode but
+            // never loosen it (turning it off lifts the cloud-provider block).
+            guard enabled else {
+                throw AriIntentError.message("Fortress Mode can be turned on from Shortcuts, but turning it off is done in Ari's settings.")
             }
             if definition.id == "FortressMode_Enabled" {
                 FortressMode.shared.setEnabled(enabled)

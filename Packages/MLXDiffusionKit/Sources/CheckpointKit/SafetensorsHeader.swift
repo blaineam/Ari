@@ -20,7 +20,19 @@ public struct SafetensorsHeader: Sendable, Equatable {
         public var start: Int
         public var end: Int
 
-        public var elementCount: Int { shape.reduce(1, *) }
+        /// Saturating product: a hostile header can name a shape whose product overflows
+        /// Int (a trap, so a crafted file crashed the importer). Capped at 2^40 elements,
+        /// far above any real tensor, so sums and `* bytesPerElement` downstream cannot overflow.
+        public var elementCount: Int {
+            let cap = 1 << 40
+            var total = 1
+            for dim in shape {
+                let (product, overflow) = total.multipliedReportingOverflow(by: max(dim, 0))
+                if overflow || product > cap { return cap }
+                total = product
+            }
+            return total
+        }
     }
 
     public enum ReadError: Error, Equatable, Sendable {
@@ -86,13 +98,15 @@ public struct SafetensorsHeader: Sendable, Equatable {
                   let dtype = entry["dtype"] as? String,
                   let shape = entry["shape"] as? [Int],
                   let offsets = entry["data_offsets"] as? [Int], offsets.count == 2,
-                  offsets[0] >= 0, offsets[1] >= offsets[0]
+                  offsets[0] >= 0, offsets[1] >= offsets[0],
+                  !shape.contains(where: { $0 < 0 }), shape.count <= 32
             else { throw ReadError.malformedHeader }
             tensors[name] = Tensor(dtype: dtype, shape: shape, start: offsets[0], end: offsets[1])
             furthest = max(furthest, offsets[1])
         }
         let dataOffset = 8 + json.count
-        let expected = Int64(dataOffset) + Int64(furthest)
+        let (expected, overflow) = Int64(dataOffset).addingReportingOverflow(Int64(furthest))
+        guard !overflow else { throw ReadError.malformedHeader }
         guard expected <= fileSize else { throw ReadError.truncated(expected: expected, actual: fileSize) }
         return SafetensorsHeader(tensors: tensors, metadata: metadata, dataOffset: dataOffset, fileSize: fileSize)
     }

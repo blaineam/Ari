@@ -137,6 +137,25 @@ CURRENT_VER=$(xcodebuild -project "$XCODEPROJ" -scheme "$DIRECT_SCHEME" -configu
         END {gsub(/^[ \t]+|[ \t]+$/, "", mv); gsub(/^[ \t]+|[ \t]+$/, "", cv); print mv "/" cv}')
 [[ -n "$CURRENT_VER" && "$CURRENT_VER" != "/" ]] || die "could not read MARKETING_VERSION/CURRENT_PROJECT_VERSION from $DIRECT_SCHEME ($DIRECT_CONFIG)"
 
+# The version numbers alone are not a cache key: a security fix committed without a
+# version bump would find the old exported .app and stamp, then notarize and publish the
+# previous (vulnerable) binary. Key on the source commit and the Package.resolved hash too,
+# and never reuse a cache built from a tree with uncommitted changes.
+SRC_ROOT=$(git -C "${0:A:h}" rev-parse --show-toplevel 2>/dev/null || true)
+SRC_DIRTY=0
+if [[ -n "$SRC_ROOT" ]]; then
+    SRC_HEAD=$(git -C "$SRC_ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
+    RESOLVED_HASH=$(cat "$SRC_ROOT"/Package.resolved "$SRC_ROOT"/*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved 2>/dev/null | shasum -a 256 | cut -c1-12)
+    CURRENT_VER="$CURRENT_VER@$SRC_HEAD+$RESOLVED_HASH"
+    [[ -z "$(git -C "$SRC_ROOT" status --porcelain 2>/dev/null)" ]] || SRC_DIRTY=1
+else
+    SRC_DIRTY=1
+fi
+if [[ "$SRC_DIRTY" == "1" ]]; then
+    warn "working tree has uncommitted changes (or is not a git checkout) — not reusing a cached archive"
+    FORCE_REBUILD=1
+fi
+
 # EXISTING_APP probe — guarded for missing dir.
 # `find` on a non-existent dir exits non-zero, which combined with
 # `set -o pipefail` kills the parent shell. Skip the find entirely

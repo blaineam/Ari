@@ -3322,11 +3322,21 @@ struct LocalInferenceAPISettingsSection: View {
 
     private func copyToken() {
         guard let token = server.currentToken else { return }
+        // The token spends the user's cloud API credit, so it is marked concealed (clipboard
+        // managers skip it), kept off Universal Clipboard, and removed again after 30 s unless
+        // something else was copied meanwhile.
         #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(token, forType: .string)
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(token, forType: .string)
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let changeCount = pasteboard.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+            if NSPasteboard.general.changeCount == changeCount { NSPasteboard.general.clearContents() }
+        }
         #else
-        UIPasteboard.general.string = token
+        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: token]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(30)])
         #endif
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }

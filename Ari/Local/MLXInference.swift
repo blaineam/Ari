@@ -41,6 +41,35 @@ import AppKit
 /// Maps model directory names to MLX model configurations
 /// MLX models are stored as directories containing safetensors + config.json
 public struct MLXModelRegistry {
+    /// A model folder name: not empty, not absolute or `~`, no `.`/`..`/empty component,
+    /// no NUL or backslash. May contain a single `/` (org/name style).
+    public static func isSafeModelName(_ name: String) -> Bool {
+        if name.isEmpty || name.count > 200 || name.hasPrefix("/") || name.hasPrefix("~")
+            || name.contains("\0") || name.contains("\\") { return false }
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        return !parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
+    /// `owner/name` with only letters, digits, `.`, `_` and `-` (and neither part `.`/`..`).
+    public static func isSafeRepoID(_ id: String) -> Bool {
+        let parts = id.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return false }
+        return parts.allSatisfy { part in
+            !part.isEmpty && part != "." && part != ".."
+                && part.unicodeScalars.allSatisfy { ($0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains(Character($0)))) || $0 == "." || $0 == "_" || $0 == "-" }
+        }
+    }
+
+    /// A file name from a repo listing: relative, no `..`, and its destination stays inside `root`.
+    public static func isSafeRepoFilePath(_ filename: String, under root: URL) -> Bool {
+        guard !filename.isEmpty, !filename.hasPrefix("/"), !filename.contains("\0"), !filename.contains("\\"),
+              !filename.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." || $0.isEmpty })
+        else { return false }
+        let dest = root.appendingPathComponent(filename).standardizedFileURL.path
+        let base = root.standardizedFileURL.path
+        return dest.hasPrefix(base.hasSuffix("/") ? base : base + "/")
+    }
+
 
     /// Known MLX model configurations from mlx-community on HuggingFace
     /// These are pre-quantized models optimized for Apple Silicon
@@ -588,6 +617,10 @@ public class MLXModelDownloader: ObservableObject {
     /// shared instance's @Published `activeDownloads` / `activeDownloadSpeeds`,
     /// which any observer (chat header pill, etc.) can subscribe to.
     public static func startDownload(repoID: String, modelName: String) {
+        guard MLXModelRegistry.isSafeModelName(modelName), MLXModelRegistry.isSafeRepoID(repoID) else {
+            print("⚠️ [MLX] Refused download with an unsafe model name or repo id: \(modelName) / \(repoID)")
+            return
+        }
         Task.detached {
             do {
                 _ = try await MLXModelDownloader.shared.downloadModel(
@@ -908,6 +941,12 @@ public class MLXModelDownloader: ObservableObject {
     /// Hub cache path, AND falls back to scanning Hub cache org dirs by name so
     /// partial downloads (which resolveModelDirectory rejects) can still be cleaned up.
     public func deleteModel(_ modelName: String) throws {
+        // The name is free text for custom downloads: `..` or `../huggingface` would delete
+        // ~/Documents or the whole Hub cache (this runs on cancel, retry and clear too).
+        guard MLXModelRegistry.isSafeModelName(modelName) else {
+            throw NSError(domain: "MLXModelDownloader", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Unsafe model name."])
+        }
         let fm = FileManager.default
         var didDelete = false
         var pathsToPrune: Set<String> = []
@@ -1016,6 +1055,10 @@ public class MLXModelDownloader: ObservableObject {
     /// honors Task cancellation). On failure, the error is recorded in `failedDownloads` so the
     /// UI can offer a retry.
     public func downloadModel(repoID: String, modelName: String) async throws -> String {
+        guard MLXModelRegistry.isSafeModelName(modelName), MLXModelRegistry.isSafeRepoID(repoID) else {
+            throw NSError(domain: "MLXModelDownloader", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Unsafe model name or repository id."])
+        }
         let destDir = Self.modelsDirectory.appendingPathComponent(modelName)
 
         // Short-circuit if already fully downloaded
@@ -1070,7 +1113,9 @@ public class MLXModelDownloader: ObservableObject {
                 let sizes = await Self.remoteFileSizes(repoID: repoID, token: Self.huggingFaceToken)
                 let endpoint = URL(string: "https://huggingface.co")!
                 let plannedFiles: [HFRepoDownloader.File] = filenames.compactMap { filename in
-                    guard !filename.isEmpty else { return nil }
+                    // The listing comes from the network: a name that climbs out of the repo
+                    // folder (`../../mlx-models/x`) would be deleted and overwritten.
+                    guard MLXModelRegistry.isSafeRepoFilePath(filename, under: repoDest) else { return nil }
                     let remote = endpoint
                         .appendingPathComponent(repoID)
                         .appendingPathComponent("resolve")

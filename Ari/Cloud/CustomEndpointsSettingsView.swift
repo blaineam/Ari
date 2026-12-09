@@ -194,7 +194,8 @@ struct CustomEndpointsSettingsView: View {
     }
 
     private func persist(_ endpoint: CustomEndpoint) {
-        CustomEndpointRegistry.upsert(endpoint)
+        // A server change drops the saved key (it belongs to the old server); clear the field too.
+        if CustomEndpointRegistry.upsert(endpoint) { keyDrafts[endpoint.id] = "" }
     }
 
     private func keyBinding(for id: String) -> Binding<String> {

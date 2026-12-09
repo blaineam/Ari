@@ -1823,7 +1823,9 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processRetry(_ prompt: inout QueuedPrompt) async {
-        let maxRetries = prompt.repeatCount
+        // repeatCount comes from a queue file another device wrote: `1...0` traps (crash), and an
+        // enormous value loops for ever. Clamp to a sane range instead of trusting it.
+        let maxRetries = min(max(prompt.repeatCount, 1), 100)
         prompt.status = .processing
 
         for attempt in 1...maxRetries {
@@ -1872,7 +1874,7 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processRepeat(_ prompt: inout QueuedPrompt) async {
-        let repeatCount = prompt.repeatCount
+        let repeatCount = min(max(prompt.repeatCount, 1), 100)  // see processRetry: peer-written, must not trap
         prompt.status = .processing
 
         for iteration in 1...repeatCount {

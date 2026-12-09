@@ -927,11 +927,21 @@ class MCPClient: ObservableObject {
             request.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id")
         }
 
-        if let token = config.authToken, !token.isEmpty {
+        // Credentials (bearer token, custom headers such as X-API-Key or Cookie) go out only
+        // over https or to a loopback/LAN host: over plain http to a public host they would
+        // cross the network in the clear (ATS is off app-wide, so nothing else stops it).
+        let credentialsAllowed: Bool = {
+            guard let scheme = config.endpoint.scheme?.lowercased() else { return false }
+            if scheme == "https" { return true }
+            guard scheme == "http", let host = config.endpoint.host else { return false }
+            return EndpointValidator.isLocalOrPrivateHost(host)
+        }()
+
+        if credentialsAllowed, let token = config.authToken, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
-        if let custom = config.customHeaders {
+        if credentialsAllowed, let custom = config.customHeaders {
             // Block security-sensitive headers that could enable request smuggling
             let forbidden: Set<String> = ["host", "transfer-encoding", "content-length",
                                           "content-encoding", "connection", "upgrade",

@@ -113,7 +113,9 @@ class OpenCodeManager: ObservableObject {
         }
 
         if !authDict.isEmpty {
-            installCommands.append("mkdir -p ~/.local/share/opencode")
+            // Keys are written owner-only: the default umask leaves auth.json world-readable.
+            installCommands.append("umask 077")
+            installCommands.append("mkdir -p ~/.local/share/opencode && chmod 700 ~/.local/share/opencode")
 
             // Build JSON using proper serialization to prevent injection via special characters in keys
             var authJSON: [String: [String: String]] = [:]
@@ -126,6 +128,7 @@ class OpenCodeManager: ObservableObject {
                 installCommands.append("cat > ~/.local/share/opencode/auth.json << 'EOFAUTH'")
                 installCommands.append(jsonString)
                 installCommands.append("EOFAUTH")
+                installCommands.append("chmod 600 ~/.local/share/opencode/auth.json")
             }
             installCommands.append("echo 'API keys configured in ~/.local/share/opencode/auth.json'")
         }

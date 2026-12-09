@@ -349,11 +349,40 @@ enum PinnedSession {
     nonisolated(unsafe) static var testOverride: URLSession?
 }
 
+/// Redirect policy for `UnpinnedSession`: requests to a local or private host may only be
+/// redirected within the same scheme, host and port. Other hosts (xAI OAuth) keep the
+/// default behaviour.
+final class LocalServiceRedirectGuard: NSObject, URLSessionTaskDelegate {
+    static func allows(original: URL?, redirectTo target: URL?) -> Bool {
+        guard let original, let host = original.host else { return true }
+        guard EndpointValidator.isLocalOrPrivateHost(host) else { return true }
+        guard let target, let th = target.host?.lowercased() else { return false }
+        func port(_ u: URL) -> Int { u.port ?? ((u.scheme ?? "").lowercased() == "https" ? 443 : 80) }
+        return th == host.lowercased()
+            && (target.scheme ?? "").lowercased() == (original.scheme ?? "").lowercased()
+            && port(target) == port(original)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.allows(original: task.originalRequest?.url, redirectTo: request.url) ? request : nil)
+    }
+}
+
 /// The plain (unpinned) session for self-hosted services — Ollama, LM Studio
 /// and other OpenAI-compatible servers on the user's own network — and for
 /// xAI's OAuth endpoints. Always `URLSession.shared` in the app.
 enum UnpinnedSession {
-    static var shared: URLSession { testOverride ?? URLSession.shared }
+    static var shared: URLSession { testOverride ?? guarded }
+
+    /// A default-configuration session whose delegate refuses to follow a redirect that
+    /// leaves the origin of a private-network request. `URLSession.shared` has no redirect
+    /// policy, so a LAN server (or an on-path attacker against plain http) answering the chat
+    /// POST with `307 Location: https://attacker.example` made URLSession re-send the whole
+    /// conversation there, while Fortress Mode still counted the endpoint as private.
+    private static let guarded = URLSession(configuration: .default, delegate: LocalServiceRedirectGuard(), delegateQueue: nil)
 
     /// Test seam, like `PinnedSession.testOverride`: lets AriTests answer
     /// local-service requests from a stub URLProtocol instead of registering
@@ -2402,6 +2431,11 @@ extension CloudModelClient {
         useFIPS: Bool = false,
         bearerToken: String? = nil
     ) async throws -> String {
+        // Fortress Mode (GovCloud-only) is enforced here, in the client, so no caller (the
+        // image overloads in Bot, Shortcuts, helpers) can reach a commercial region without it.
+        guard FortressMode.shared.isRegionAllowed(region) else {
+            throw ModelError.apiError("Fortress Mode (GovCloud-only) is active: \(region.displayName) is not a GovCloud region.")
+        }
         if Self.bedrockUsesMessagesEndpoint(model) {
             return try await makeBedrockMessagesRequest(
                 prompt: prompt, model: model, credentials: credentials, region: region,
@@ -2469,6 +2503,11 @@ extension CloudModelClient {
         useFIPS: Bool = false,
         bearerToken: String? = nil
     ) async throws -> String {
+        // Fortress Mode (GovCloud-only) is enforced here, in the client, so no caller (the
+        // image overloads in Bot, Shortcuts, helpers) can reach a commercial region without it.
+        guard FortressMode.shared.isRegionAllowed(region) else {
+            throw ModelError.apiError("Fortress Mode (GovCloud-only) is active: \(region.displayName) is not a GovCloud region.")
+        }
         if Self.bedrockUsesMessagesEndpoint(model) {
             return try await makeBedrockMessagesRequest(
                 prompt: prompt, model: model, credentials: credentials, region: region,

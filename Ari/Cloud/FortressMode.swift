@@ -98,6 +98,13 @@ final class FortressMode: ObservableObject {
     /// Check if a provider is allowed under current fortress mode settings
     func isProviderAllowed(_ provider: ModelProvider) -> Bool {
         guard isEnabled else { return true }
+        // Ollama counts as private only while its base URL really is: the URL is a plain
+        // preference (settings import, MDM, a Shortcut) and may name a public host.
+        if provider == .ollama {
+            let raw = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
+            guard let host = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines))?.host else { return false }
+            return EndpointValidator.isLocalOrPrivateHost(host)
+        }
         return provider.isPrivateProvider
     }
 

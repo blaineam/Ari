@@ -240,6 +240,23 @@ extension CloudModelClient {
         return PinnedSession.shared
     }
 
+    /// The bearer key for a request to `baseURL`. A nil `apiKey` used to fall through to the
+    /// ACTIVE endpoint's key, so probing or using a second, keyless endpoint (a LAN LM Studio,
+    /// another vendor) sent the first one's credential to it, in cleartext over plain http.
+    /// The fallback now applies only when `baseURL` is on the active endpoint's own origin.
+    nonisolated static func credential(explicit apiKey: String?, baseURL: String,
+                                       activeBaseURL: String? = nil, activeKey: String? = nil) -> String? {
+        if let apiKey { return apiKey }
+        let active = activeBaseURL ?? CustomEndpointSettings.activeEndpoint?.baseURL
+        guard let active, let a = URL(string: active.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let b = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let ah = a.host?.lowercased(), let bh = b.host?.lowercased(), ah == bh,
+              (a.scheme ?? "").lowercased() == (b.scheme ?? "").lowercased(),
+              (a.port ?? (a.scheme?.lowercased() == "https" ? 443 : 80)) == (b.port ?? (b.scheme?.lowercased() == "https" ? 443 : 80))
+        else { return nil }
+        return activeKey ?? CustomEndpointSettings.apiKey
+    }
+
     private func authorized(_ request: inout URLRequest, apiKey: String?) {
         if let apiKey, !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -264,7 +281,7 @@ extension CloudModelClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
-        authorized(&request, apiKey: apiKey ?? CustomEndpointSettings.apiKey)
+        authorized(&request, apiKey: Self.credential(explicit: apiKey, baseURL: baseURL))
 
         let data: Data
         let response: URLResponse
@@ -348,7 +365,7 @@ extension CloudModelClient {
         ]
 
         let data = try await sendCustomEndpointRequest(
-            url: url, body: &body, apiKey: apiKey, model: model, streaming: false
+            url: url, body: &body, apiKey: Self.credential(explicit: apiKey, baseURL: baseURL), model: model, streaming: false
         )
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -422,7 +439,7 @@ extension CloudModelClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 600
-        authorized(&request, apiKey: apiKey ?? CustomEndpointSettings.apiKey)
+        authorized(&request, apiKey: Self.credential(explicit: apiKey, baseURL: baseURL))
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         var (bytes, response) = try await session(for: url).bytes(for: request)
@@ -464,6 +481,15 @@ extension CloudModelClient {
 
         for try await byte in bytes {
             byteBuffer.append(byte)
+            // A line is only complete at "\n", so decode only then. Decoding the whole pending
+            // buffer on EVERY byte made a long newline-free line (a hostile or MITM'd endpoint)
+            // quadratic in time. A single pending line is capped too.
+            guard byte == 0x0A else {
+                if byteBuffer.count > 4 * 1024 * 1024 {
+                    throw ModelError.apiError("The endpoint sent an oversized stream line; aborting.")
+                }
+                continue
+            }
             guard let bufferString = String(data: byteBuffer, encoding: .utf8) else { continue }
 
             var remaining = bufferString
@@ -509,6 +535,9 @@ extension CloudModelClient {
                    let firstChoice = choices.first,
                    let delta = firstChoice["delta"] as? [String: Any] {
                     if let content = delta["content"] as? String, !content.isEmpty {
+                        guard fullContent.utf8.count + content.utf8.count <= 16 * 1024 * 1024 else {
+                            throw ModelError.apiError("The endpoint's reply exceeded 16 MB; aborting.")
+                        }
                         fullContent += content
                         await setOutput(to: fullContent)
                     }
@@ -559,7 +588,7 @@ extension CloudModelClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600
-        authorized(&request, apiKey: apiKey ?? CustomEndpointSettings.apiKey)
+        authorized(&request, apiKey: apiKey)   // resolved by the caller (`credential(explicit:baseURL:)`)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await session(for: url).data(for: request)
@@ -739,14 +768,36 @@ enum CustomEndpointRegistry {
         endpoints.first { $0.id == id }
     }
 
-    static func upsert(_ endpoint: CustomEndpoint) {
+    /// Stores the endpoint. When an EXISTING endpoint's server (scheme, host or port) changes,
+    /// its saved API key is deleted: the key was issued for the old server and must not follow
+    /// the URL to a new one (editing a URL keystroke by keystroke persists every partial value,
+    /// and the background probes would send the old key to each). Returns true when a key was
+    /// removed so the editor can clear its field.
+    @discardableResult
+    static func upsert(_ endpoint: CustomEndpoint) -> Bool {
         var all = endpoints
+        var keyCleared = false
         if let index = all.firstIndex(where: { $0.id == endpoint.id }) {
+            if serverIdentity(all[index].baseURL) != serverIdentity(endpoint.baseURL),
+               KeychainManager.shared.getString(forKey: endpoint.keychainKey) != nil {
+                KeychainManager.shared.delete(forKey: endpoint.keychainKey)
+                invalidateAPIKeyCache(for: endpoint.id)
+                keyCleared = true
+            }
             all[index] = endpoint
         } else {
             all.append(endpoint)
         }
         endpoints = all
+        return keyCleared
+    }
+
+    /// scheme://host:port of a base URL (lower-cased), the part an API key is bound to.
+    nonisolated static func serverIdentity(_ baseURL: String) -> String {
+        guard let url = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = url.host?.lowercased() else { return "" }
+        let scheme = (url.scheme ?? "").lowercased()
+        return "\(scheme)://\(host):\(url.port ?? (scheme == "https" ? 443 : 80))"
     }
 
     static func remove(id: String) {

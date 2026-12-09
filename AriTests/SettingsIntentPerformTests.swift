@@ -68,11 +68,13 @@ final class SettingsIntentPerformTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: "SelectedBedrockRegion"))
     }
 
-    func testFortressCanBeToggledThroughTheIntentWhenNotLocked() async throws {
+    /// A shared Shortcut may tighten Fortress Mode but never loosen it.
+    func testFortressCanBeTurnedOnButNotOffThroughTheIntent() async throws {
         try await set("FortressMode_Enabled", "true")
         XCTAssertTrue(FortressMode.shared.isEnabled)
-        try await set("FortressMode_Enabled", "false")
-        XCTAssertFalse(FortressMode.shared.isEnabled)
+        do { try await set("FortressMode_Enabled", "false"); XCTFail("Shortcuts must not turn Fortress Mode off") } catch {}
+        XCTAssertTrue(FortressMode.shared.isEnabled)
+        do { try await set("FortressMode_GovCloudOnly", "false"); XCTFail("nor GovCloud-only") } catch {}
     }
 
     func testAdminLockedFortressCannotBeDisabledFromShortcuts() async throws {

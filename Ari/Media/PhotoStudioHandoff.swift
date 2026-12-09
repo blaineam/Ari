@@ -128,6 +128,11 @@ enum PhotoStudioHandoff {
 
         guard let data = try? Data(contentsOf: imageURL),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
+              // Header first: a tiny file can declare an enormous canvas (decompression bomb).
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              width > 0, height > 0, width <= 12_000, height <= 12_000, width * height <= 80_000_000,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             logger.error("Handoff image could not be read")
             return nil
@@ -144,6 +149,9 @@ enum PhotoStudioHandoff {
 
         return Delivery(image: image, manifest: manifest, id: id)
     }
+
+    /// URL schemes a finished picture may be handed back to.
+    static let allowedReturnSchemes: Set<String> = ["luma"]
 
     /// Only a plain identifier, never a path.
     ///
@@ -174,10 +182,11 @@ extension PhotoStudioHandoff {
     static func sendBack(_ image: CGImage, for delivery: Delivery) -> URL? {
         guard let returnURL = delivery.manifest.returnURL,
               let url = URL(string: returnURL),
-              // The manifest is a file in a shared container; its return URL
-              // must be another app's custom scheme, never a web page or file.
+              // The manifest is a file in a shared container that any app of the group can
+              // write; the return URL may only be the one partner app's scheme. A deny-list let
+              // `shortcuts://run-shortcut?name=…`, `ari://…`, `prefs:` and `facetime:` through.
               let scheme = url.scheme?.lowercased(),
-              !["http", "https", "file", "data", "javascript", "ftp", "tel", "sms", "mailto"].contains(scheme),
+              Self.allowedReturnSchemes.contains(scheme),
               let container = sharedContainer else { return nil }
 
         let data = NSMutableData()
