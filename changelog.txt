@@ -3,6 +3,32 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 12. Fixes and removals, not new exceptions:
+  - A web address like http://nas%25.attacker.com/ is a public name, not your local
+    "nas": a Shortcut or custom endpoint can no longer send your API key and prompts
+    there in plain http.
+  - Agent commands can no longer delete a nested repository's .git (history) by
+    moving it under a node_modules or .build folder, and can no longer lift a
+    dependency's .git out to edit its config. SwiftPM's shared package cache
+    (~/Library/Caches/org.swift.swiftpm) is read-only to agent commands; agent
+    builds use a private cache. Behaviour you will notice: rm -rf of a folder that
+    holds a git checkout (.build after SwiftPM resolved a package, a node_modules
+    with a git dependency) now fails in the agent shell; delete it in the Terminal.
+    rm -rf .build leaves the empty .build folder. cd somewhere && git status asks
+    instead of running unattended.
+  - When a command changed git hooks or config, git asks in the default Off mode
+    too (it used to skip the check), however the command is spelled ('git' log,
+    env X=1 git, sh -c "git ..."). The hold is cleared only by approving the git
+    card you were shown, in the app (not from your phone, not by a command that
+    just mentions git), and only for the report that card showed.
+  - Git configs are read like git reads them ([core] fsmonitor = ... on one line,
+    continued lines, quotes), with size and include limits; an edited hook or
+    config in an existing SwiftPM bare clone is reported.
+  - Also fixed: long template/repeat batches are no longer failed after 10 minutes,
+    a repeated identical prompt's result reaches the sender, CloudKit signal
+    cleanup keeps up, very large videos are not embedded in exports, model zips
+    have a total size cap, long MCP tool calls get 10 minutes, and the browser
+    keeps loading pages if a content-rule compile fails.
 * Security round 11. Ari no longer renames or repairs anything it finds in your
   folders: round 10's git "quarantine" could rename the .git of real repositories
   after a command that deleted a large folder (make clean, git clean -fdx), so it
