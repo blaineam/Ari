@@ -2918,9 +2918,13 @@ enum ToolSafetyVerifier {
         if tool == "app_open" {
             // Opening apps is visible to the user; auto if workspace path confined or https
             if let path = call.parameters["path"], context.isPathConfined(path) {
+                if opensAsProgram(path) {
+                    return .needsApproval(reason: "Opening this file type can run it: \(path)")
+                }
                 return .safe(reason: "Open workspace file with app")
             }
-            if let u = call.parameters["url"], u.lowercased().hasPrefix("https://") {
+            if let u = call.parameters["url"], let parsed = URL(string: u.trimmingCharacters(in: .whitespacesAndNewlines)),
+               SandboxedBrowserManager.isSafePublicHTTPSURL(parsed) {
                 return .safe(reason: "Open public HTTPS URL")
             }
             return .needsApproval(reason: "App open needs a workspace path or https URL")
@@ -3335,6 +3339,20 @@ enum ToolSafetyVerifier {
         let binary = shellBinary(command).lowercased()
         return bins.contains(binary) && !matchesAny(command, patterns: elevatedRiskShellPatterns)
             || lower.hasPrefix("swift format")
+    }
+
+    /// Files that Launch Services runs rather than shows: an agent that can write
+    /// `x.terminal` (a plist with a CommandString) or `x.command` and then "open"
+    /// it would otherwise get a shell without ever asking.
+    static func opensAsProgram(_ path: String) -> Bool {
+        let ext = (path as NSString).pathExtension.lowercased()
+        let programs: Set<String> = [
+            "app", "command", "terminal", "tool", "sh", "zsh", "bash", "csh", "ksh", "fish", "pkg", "mpkg", "dmg", "iso",
+            "scpt", "scptd", "applescript", "workflow", "action", "jar", "webloc", "inetloc", "fileloc", "url",
+            "vbs", "bat", "cmd", "exe", "msi", "ps1", "appex", "prefpane", "saver", "plugin", "kext", "xpc",
+            "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip",
+        ]
+        return programs.contains(ext)
     }
 
     /// A path inside a repository's own `.git` directory (config, hooks).

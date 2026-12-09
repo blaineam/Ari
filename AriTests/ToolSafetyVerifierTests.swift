@@ -252,6 +252,18 @@ final class ToolSafetyVerifierTests: XCTestCase {
         }
     }
 
+    func testAppOpenOfProgramsAndLocalURLsAsksFirst() {
+        for path in ["x.terminal", "run.command", "Evil.app", "a.workflow", "x.webloc", "p.mobileconfig", "setup.pkg", "a.SH"] {
+            XCTAssertEqual(kind(verdict("app_open", ["path": path], mode: .smart)), .ask, path)
+        }
+        XCTAssertEqual(kind(verdict("app_open", ["path": "docs/index.html"], mode: .smart)), .safe)
+        XCTAssertEqual(kind(verdict("app_open", ["path": "report.pdf"], mode: .smart)), .safe)
+        XCTAssertEqual(kind(verdict("app_open", ["url": "https://example.com/docs"], mode: .smart)), .safe)
+        for url in ["https://192.168.1.1/", "https://127.0.0.1:8765/", "https://localhost/x", "https://2130706433/", "https://u:p@example.com/"] {
+            XCTAssertEqual(kind(verdict("app_open", ["url": url], mode: .smart)), .ask, url)
+        }
+    }
+
     func testEditsInsideDotGitNeverRunUnattended() {
         for mode in [CodeSessionAutoMode.off, .smart, .full] {
             for path in [".git/config", "sub/.git/hooks/pre-commit", ".GIT/config", "a\\.git\\config"] {
