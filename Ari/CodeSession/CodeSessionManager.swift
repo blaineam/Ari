@@ -2517,8 +2517,16 @@ class CodeSessionManager: ObservableObject {
     /// reads a file by name (`diff_files path1=.env` prints it as a diff,
     /// `document_read` extracts it). `batch` and sub-agents reach these tools
     /// without the verifier, so the check lives here and not only there.
+    /// The name the path really resolves to (through a symlink inside the workspace) is a credentials file.
+    private func resolvesToSensitivePath(_ path: String) -> Bool {
+        workspaceManagers.values.contains { wm in
+            guard let real = wm.realRelativePath(path), real != path else { return false }
+            return ToolSafetyVerifier.isSensitiveCredentialPath(real) || ToolSafetyVerifier.isSensitiveCredentialPath("/" + real)
+        }
+    }
+
     private func refuseProtectedRead(_ path: String) throws {
-        guard envProtection, ToolSafetyVerifier.isSensitiveCredentialPath(path) else { return }
+        guard envProtection, ToolSafetyVerifier.isSensitiveCredentialPath(path) || resolvesToSensitivePath(path) else { return }
         throw ToolError.general("⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Disable credential protection in Code Session settings if you need this.")
     }
 
@@ -3402,7 +3410,7 @@ class CodeSessionManager: ObservableObject {
                     if pattern == ".env" && (filename == ".env" || filename.hasPrefix(".env.")) { return true }
                     return false
                 })
-                if isSensitive || ToolSafetyVerifier.isSensitiveCredentialPath(path) {
+                if isSensitive || ToolSafetyVerifier.isSensitiveCredentialPath(path) || resolvesToSensitivePath(path) {
                     #if os(macOS)
                     return "⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Use 'run_command' with 'grep' to read only specific non-sensitive lines, or disable credential protection in Code Session settings."
                     #else

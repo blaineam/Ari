@@ -2991,7 +2991,7 @@ enum ShellPathAudit {
     static func isSystemReadPath(_ path: String) -> Bool {
         let p = URL(fileURLWithPath: path).standardized.path.lowercased()
         let roots = ["/usr", "/bin", "/sbin", "/system", "/library/developer", "/applications/xcode.app", "/opt/homebrew",
-                     "/private/etc/paths", "/etc/paths", "/dev"]
+                     "/private/etc/paths", "/etc/paths"]
         return roots.contains { p == $0 || p.hasPrefix($0 + "/") }
     }
 

@@ -935,7 +935,22 @@ public final class GitService {
         baseRef: String? = nil
     ) throws -> CreatedWorktree {
         let safeName = Self.sanitizeWorktreeName(name)
-        let branchName = branch.flatMap { Self.sanitizeBranchName($0) } ?? "ari/agent/\(safeName)"
+        // An implement sub-agent commits without approval, so its branch is always a private `ari/agent/*` one:
+        // a caller-chosen name (`release`, `staging`) would make it commit straight onto that branch.
+        let requested = branch.flatMap { Self.sanitizeBranchName($0) }
+        let branchName: String = {
+            guard let requested else { return "ari/agent/\(safeName)" }
+            return requested.hasPrefix("ari/agent/") ? requested : "ari/agent/" + requested
+        }()
+        // `.ari` or `.ari/worktrees` can be a symlink committed in a cloned repo; creating the checkout through it
+        // would put the tree anywhere on disk.
+        for rel in [".ari", Self.ariWorktreesRelativePath] {
+            let item = workdir.appendingPathComponent(rel, isDirectory: true)
+            if let type = (try? FileManager.default.attributesOfItem(atPath: item.path))?[.type] as? FileAttributeType,
+               type == .typeSymbolicLink {
+                throw GitServiceError.operationFailed("Refusing to create a worktree: \(rel) is a symbolic link")
+            }
+        }
         let worktreeRoot = workdir
             .appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true)
             .appendingPathComponent(safeName, isDirectory: true)
@@ -970,12 +985,9 @@ public final class GitService {
 
     /// List only Ari-managed worktrees under `.ari/worktrees/`.
     public func listAriWorktrees(at workdir: URL) throws -> [WorktreeInfo] {
-        let prefix = workdir
-            .appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true)
-            .resolvingSymlinksInPath()
-            .path
+        let prefix = Self.ariWorktreesRoot(of: workdir) + "/"
         return try listWorktrees(at: workdir).filter {
-            $0.path.hasPrefix(prefix)
+            URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path.hasPrefix(prefix)
         }
     }
 
@@ -1344,6 +1356,11 @@ public final class GitService {
         return clipped.isEmpty ? String(UUID().uuidString.prefix(8)).lowercased() : clipped
     }
 
+    /// `<real workspace>/.ari/worktrees`, with only the workspace itself resolved.
+    nonisolated static func ariWorktreesRoot(of workdir: URL) -> String {
+        workdir.resolvingSymlinksInPath().appendingPathComponent(ariWorktreesRelativePath, isDirectory: true).path
+    }
+
     private nonisolated static func sanitizeBranchName(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(".."), !trimmed.hasPrefix("/") else { return nil }
@@ -1396,15 +1413,11 @@ public final class GitService {
             git_branch_create(&branchRef, repo, namePtr, commit, 0)
         }
         if createRC != 0 {
-            // Branch may already exist — try to look it up
-            let lookupRC = branch.withCString { namePtr in
-                git_branch_lookup(&branchRef, repo, namePtr, GIT_BRANCH_LOCAL)
-            }
-            if lookupRC != 0 {
-                throw GitServiceError.operationFailed(
-                    "Could not create or open branch '\(branch)' (rc=\(createRC)) — \(libgit2LastError())"
-                )
-            }
+            // Never reuse an existing branch: that is how an unattended sub-agent would commit onto a branch
+            // it did not create.
+            throw GitServiceError.operationFailed(
+                "Could not create branch '\(branch)' (it may already exist; choose another name) (rc=\(createRC)) — \(libgit2LastError())"
+            )
         }
         defer { if let branchRef { git_reference_free(branchRef) } }
 
@@ -1492,10 +1505,9 @@ public final class GitService {
         defer { git_worktree_free(wt) }
 
         let pathStr = git_worktree_path(wt).map { String(cString: $0) } ?? ""
-        let allowedPrefix = workdir
-            .appendingPathComponent(ariWorktreesRelativePath, isDirectory: true)
-            .resolvingSymlinksInPath()
-            .path
+        // The allowed folder is the workspace's own `.ari/worktrees`, NOT where that name resolves: with a symlinked
+        // `.ari` the resolved folder would be wherever the link points. A trailing slash keeps `.ari/worktrees2` out.
+        let allowedPrefix = ariWorktreesRoot(of: workdir) + "/"
         if !pathStr.isEmpty {
             let resolved = URL(fileURLWithPath: pathStr).resolvingSymlinksInPath().path
             guard resolved.hasPrefix(allowedPrefix) else {

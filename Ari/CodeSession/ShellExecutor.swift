@@ -1068,8 +1068,9 @@ class ShellExecutor {
 
         let stdoutBox = StreamBox()
         let stderrBox = StreamBox()
-        Self.attachStreamingReader(stdoutPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput)
-        Self.attachStreamingReader(stderrPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput)
+        let kill: @Sendable () -> Void = { [weak process] in if process?.isRunning == true { process?.terminate() } }
+        Self.attachStreamingReader(stdoutPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput, onHardLimit: kill)
+        Self.attachStreamingReader(stderrPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput, onHardLimit: kill)
 
         activeProcess = process
         defer { activeProcess = nil }
@@ -1148,16 +1149,50 @@ class ShellExecutor {
         )
     }
 
-    /// Thread-safe accumulator for streamed pipe data.
+    /// Thread-safe accumulator for streamed pipe data. Bounded: `cat /dev/zero` or `grep -r . /` produces hundreds of
+    /// MB a second, and an unbounded string killed the app before the 30 s timeout. Keeps the first and the last
+    /// part of the output, says how much was left out, and counts everything for the hard limit.
     private final class StreamBox: @unchecked Sendable {
+        static let headCap = 200_000
+        static let tailCap = 200_000
+        /// Bytes after which the child is killed (Process path) and nothing more is forwarded to the UI.
+        static let hardLimit = 64 * 1024 * 1024
+        static let uiLimit = 1_000_000
+
         private let lock = NSLock()
-        private var buffer = ""
+        private var head = ""
+        private var tail = ""
+        private var headBytes = 0
+        private var omitted = 0
+        private(set) var totalBytes = 0
+
         var text: String {
             lock.lock(); defer { lock.unlock() }
-            return buffer
+            guard omitted > 0 else { return head + tail }
+            return head + "\n... [\(omitted) bytes of output omitted] ...\n" + tail
         }
+        var overHardLimit: Bool { lock.lock(); defer { lock.unlock() }; return totalBytes > Self.hardLimit }
+        var withinUILimit: Bool { lock.lock(); defer { lock.unlock() }; return totalBytes <= Self.uiLimit }
+
         func append(_ s: String) {
-            lock.lock(); buffer += s; lock.unlock()
+            lock.lock(); defer { lock.unlock() }
+            let bytes = s.utf8.count
+            totalBytes += bytes
+            if totalBytes > Self.hardLimit * 2 { omitted += bytes; return }   // draining only
+            var rest = Substring(s)
+            if headBytes < Self.headCap {
+                let room = Self.headCap - headBytes
+                let piece = rest.prefix(room)
+                head += piece; headBytes += piece.utf8.count
+                rest = rest.dropFirst(piece.count)
+            }
+            guard !rest.isEmpty else { return }
+            tail += rest
+            if tail.utf8.count > Self.tailCap * 2 {
+                let keep = String(tail.suffix(Self.tailCap))
+                omitted += tail.utf8.count - keep.utf8.count
+                tail = keep
+            }
         }
     }
 
@@ -1165,7 +1200,8 @@ class ShellExecutor {
         _ handle: FileHandle,
         isStderr: Bool,
         box: StreamBox,
-        onOutput: OutputHandler?
+        onOutput: OutputHandler?,
+        onHardLimit: (@Sendable () -> Void)? = nil
     ) {
         handle.readabilityHandler = { h in
             let data = h.availableData
@@ -1175,7 +1211,8 @@ class ShellExecutor {
             }
             guard let chunk = String(data: data, encoding: .utf8), !chunk.isEmpty else { return }
             box.append(chunk)
-            onOutput?(chunk, isStderr)
+            if box.withinUILimit { onOutput?(chunk, isStderr) }
+            if box.overHardLimit { onHardLimit?() }
         }
     }
 }

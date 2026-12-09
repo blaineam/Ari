@@ -1958,7 +1958,16 @@ class DispatchQueueProcessor: ObservableObject {
         case .setAutoFormat:
             if let val = control.boolValue { session.autoFormat = val }
         case .addToWhitelist:
-            if let cmd = control.stringValue { session.addToWhitelist(cmd) }
+            // The same refusal `approveAllPendingCalls` applies: a remote control (or a forged queue file) must
+            // not whitelist a program that runs whatever it is handed (bash, python3, curl, env, sudo).
+            if let cmd = control.stringValue {
+                let binary = cmd.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .whitespaces).first ?? cmd
+                if CodeSessionManager.isArbitraryExecutionBinary(((binary as NSString).lastPathComponent)) {
+                    DispatchDiagnosticLog.log("REFUSED remote addToWhitelist for \(binary): runs arbitrary code")
+                } else {
+                    session.addToWhitelist(cmd)
+                }
+            }
         case .removeFromWhitelist:
             if let cmd = control.stringValue { session.removeFromWhitelist(cmd) }
         case .addToDangerous:

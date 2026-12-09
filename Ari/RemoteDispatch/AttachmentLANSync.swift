@@ -86,6 +86,7 @@
 //
 
 import Foundation
+import UniformTypeIdentifiers
 import CryptoKit
 import os
 
@@ -201,7 +202,33 @@ enum AttachmentReferences {
         guard filename.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
             return false
         }
+        // A file Launch Services RUNS rather than shows (`x.terminal` carries a CommandString, `.command`,
+        // `.fileloc`, `.inetloc`, `.dmg`, `.pkg`, `.app`): a peer could install one under a name a message points
+        // at, and one tap on the broken-image placeholder would open it.
+        guard !hasProgramExtension(filename) else { return false }
         return true
+    }
+
+    private static let programExtensions: Set<String> = [
+        "app", "command", "terminal", "tool", "sh", "zsh", "bash", "csh", "ksh", "fish", "pkg", "mpkg", "dmg", "iso",
+        "scpt", "scptd", "applescript", "workflow", "action", "jar", "webloc", "inetloc", "fileloc", "url",
+        "vbs", "bat", "cmd", "exe", "msi", "ps1", "appex", "prefpane", "saver", "plugin", "kext", "xpc",
+        "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip", "py", "rb", "pl", "js",
+        "html", "htm", "svg", "xhtml", "webarchive", "plist", "dylib", "so", "bundle", "framework",
+    ]
+
+    static func hasProgramExtension(_ filename: String) -> Bool {
+        // Every dot-separated part counts: `x.terminal.png` is a PNG, but `x.png.terminal` is not.
+        let parts = filename.lowercased().split(separator: ".").dropFirst().map(String.init)
+        return parts.contains { programExtensions.contains($0) }
+    }
+
+    /// Whether a file may be handed to the system opener for a preview: an image, movie or audio file by its
+    /// real type, never a document that carries its own commands.
+    static func isMediaFileForSystemOpen(_ url: URL) -> Bool {
+        guard !hasProgramExtension(url.lastPathComponent),
+              let type = UTType(filenameExtension: url.pathExtension.lowercased()) else { return false }
+        return type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .audio)
     }
 }
 

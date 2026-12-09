@@ -1377,7 +1377,7 @@ struct MessageView: View {
         #if os(iOS)
         previewURL = url
         #else
-        NSWorkspace.shared.open(url)
+        if AttachmentReferences.isMediaFileForSystemOpen(url) { NSWorkspace.shared.open(url) }
         #endif
     }
 
@@ -1612,7 +1612,7 @@ struct MessageView: View {
                 self.previewURL = tempURL
                 #else
                 // For macOS, open with NSWorkspace
-                NSWorkspace.shared.open(tempURL)
+                if AttachmentReferences.isMediaFileForSystemOpen(tempURL) { NSWorkspace.shared.open(tempURL) }
                 #endif
             } catch {
                 print("Failed to decrypt image for preview: \(error)")
@@ -1637,7 +1637,7 @@ struct MessageView: View {
             print("📸 Setting previewURL to: \(url.path)")
             self.previewURL = url
             #else
-            NSWorkspace.shared.open(url)
+            if AttachmentReferences.isMediaFileForSystemOpen(url) { NSWorkspace.shared.open(url) }
             #endif
         }
     }

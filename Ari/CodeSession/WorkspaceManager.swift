@@ -92,6 +92,17 @@ class WorkspaceManager {
         return url
     }
 
+    /// Where a workspace path REALLY lands, relative to the real workspace root (`docs/example.txt` that is a
+    /// tracked symlink to `../.env` becomes `.env`). Credential-name checks must run on this too: a cloned repo
+    /// can ship such a link, and the lexical name looks harmless. Nil when the path cannot be resolved.
+    func realRelativePath(_ relativePath: String) -> String? {
+        guard let url = try? validatePath(relativePath) else { return nil }
+        let real = url.resolvingSymlinksInPath().path
+        let root = workspaceURL.resolvingSymlinksInPath().path
+        guard real == root || real.hasPrefix(root + "/") else { return nil }
+        return String(real.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
     /// Strict validation for AUTO-APPROVAL of write/edit operations.
     /// Returns true only when the path is 100 % guaranteed to be within
     /// the workspace — every component of the path is checked for symlinks,
@@ -284,11 +295,22 @@ class WorkspaceManager {
 
     // MARK: - File Operations
 
+    /// Largest file read into memory whole (a multi-GB log in the workspace must not exhaust it).
+    static let maxReadBytes = 16 * 1024 * 1024
+
+    private func rejectOversize(_ url: URL, relativePath: String) throws {
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber,
+           size.intValue > Self.maxReadBytes {
+            throw WorkspaceError.fileTooLarge(relativePath, size.intValue)
+        }
+    }
+
     func readFile(relativePath: String, startLine: Int? = nil, endLine: Int? = nil) throws -> String {
         let url = try validatePath(relativePath)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw WorkspaceError.fileNotFound(relativePath)
         }
+        try rejectOversize(url, relativePath: relativePath)
 
         // Binary file detection — block reading of non-text files
         let ext = url.pathExtension.lowercased()
@@ -355,6 +377,7 @@ class WorkspaceManager {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw WorkspaceError.fileNotFound(relativePath)
         }
+        try rejectOversize(url, relativePath: relativePath)
         try rejectBinaryContent(at: url, relativePath: relativePath)
         return try String(contentsOf: url, encoding: .utf8)
     }
@@ -530,19 +553,29 @@ class WorkspaceManager {
         let m = aChars.count, n = bChars.count
         if m == 0 && n == 0 { return 1.0 }
         if m == 0 || n == 0 { return 0.0 }
-        var dp = [[Int]](repeating: [Int](repeating: 0, count: n + 1), count: m + 1)
-        for i in 0...m { dp[i][0] = i }
-        for j in 0...n { dp[0][j] = j }
+        // Bounded work and memory: a full (m+1) x (n+1) table between two 20k-character lines is 3 GB (a minified
+        // bundle in a cloned repo, or a crafted search string, killed the app). Past the cap the fuzzy strategies
+        // simply do not match; similarity can never exceed min/max, so a very different length bails out early.
+        if max(m, n) > Self.maxFuzzyChars { return 0.0 }
+        let ratio = Double(min(m, n)) / Double(max(m, n))
+        if ratio < 0.3 { return ratio }
+        var prev = Array(0...n)
+        var cur = [Int](repeating: 0, count: n + 1)
         for i in 1...m {
+            cur[0] = i
             for j in 1...n {
-                dp[i][j] = aChars[i-1] == bChars[j-1]
-                    ? dp[i-1][j-1]
-                    : 1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])
+                cur[j] = aChars[i-1] == bChars[j-1]
+                    ? prev[j-1]
+                    : 1 + min(prev[j], cur[j-1], prev[j-1])
             }
+            swap(&prev, &cur)
         }
-        let dist = dp[m][n]
+        let dist = prev[n]
         return 1.0 - Double(dist) / Double(max(m, n))
     }
+
+    /// Longest string (in characters) the fuzzy edit strategies compare.
+    static let maxFuzzyChars = 4000
 
     /// Find block anchor matches using first+last non-empty lines of search as anchors,
     /// then score middle content with Levenshtein. Returns array of ranges in content.
@@ -813,6 +846,7 @@ enum WorkspaceError: LocalizedError {
     case searchStringNotFound(String, String)
     case ambiguousEditMatch(occurrences: Int, path: String)
     case binaryFile(String)
+    case fileTooLarge(String, Int)
 
     var errorDescription: String? {
         switch self {
@@ -832,6 +866,8 @@ enum WorkspaceError: LocalizedError {
             return "Ambiguous edit: search string matches \(occurrences) locations in '\(path)'. Provide a more unique search string."
         case .binaryFile(let path):
             return "Binary file — cannot read '\(path)' as text. It appears to be a binary or compiled file."
+        case .fileTooLarge(let path, let bytes):
+            return "'\(path)' is too large to read whole (\(bytes / 1_048_576) MB, limit \(WorkspaceManager.maxReadBytes / 1_048_576) MB). Use search_files or read a line range of a smaller file."
         }
     }
 }
