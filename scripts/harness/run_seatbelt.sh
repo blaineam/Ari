@@ -1,0 +1,10 @@
+#!/bin/zsh
+# Compiles the real CodeSessionSandbox.swift with a harness main and runs it on the host.
+cd "$(dirname "$0")/../.." || exit 1
+OUT=$(mktemp -d /private/tmp/ari-sbh.XXXXXX)
+cp Ari/CodeSession/CodeSessionSandbox.swift "$OUT/CodeSessionSandbox.swift"
+cp scripts/harness/seatbelt_main.swift "$OUT/main.swift"
+swiftc -o "$OUT/h" "$OUT/CodeSessionSandbox.swift" "$OUT/main.swift" 2>&1 | grep -v "^$"
+[ -x "$OUT/h" ] || { echo "compile failed"; rm -rf "$OUT"; exit 3; }
+"$OUT/h"; rc=$?
+rm -rf "$OUT"; exit $rc

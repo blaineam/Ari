@@ -2780,6 +2780,12 @@ struct ToolSafetyContext {
     var envProtection: Bool
     /// Whether the in-app browser may load public HTTPS (Open Web toggle).
     var openWebBrowsingEnabled: Bool
+    /// Whether agent shell commands really run inside the seatbelt (Local Sandbox). When false
+    /// (Extended mode, no sandbox-exec) nothing confines a command the scanner misjudges, so
+    /// only read-only commands that stay inside the workspace are auto-approved.
+    var shellConfined: Bool = true
+    /// The workspace folders (real paths), for judging absolute paths in shell words.
+    var workspaceRoots: [String] = []
 }
 
 /// Quoting for a value placed into a command line the app builds itself. A
@@ -2845,6 +2851,58 @@ enum ShellWords {
         return out
     }
 
+    /// The command with shell variable references deleted, as they read when they expand to nothing
+    /// (`$9`, `$@`, `$u`, `${x}`): `~/.aw$9s/credentials` is `~/.aws/credentials` in zsh. Done before
+    /// quote removal so `.aw$X""s` also becomes `.aws`. Only used as an EXTRA form to match against;
+    /// a variable could also expand to something else, which `ShellPathAudit` treats as "cannot judge".
+    static func deletingExpansions(_ command: String) -> String {
+        let patterns = [#"\$\{[^}]*\}"#, #"\$[A-Za-z_][A-Za-z0-9_]*"#, #"\$[0-9@*#?!$-]"#]
+        var out = command
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p) else { continue }
+            out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "")
+        }
+        return out
+    }
+
+    /// Splits like `split`, but first turns every unquoted shell operator (`; | & < > ( ) { }`) into a
+    /// space, so a redirect target or the word after `&&` is a word of its own (`echo x>~/.zsh$9rc`).
+    /// For auditing every word the shell could hand a program; not for judging structure.
+    static func looseSplit(_ command: String) -> [Word]? {
+        var command = removingLineContinuations(command)
+        // `${HOME}` is one reference, not a grouping: keep its braces from being turned into spaces.
+        for (pattern, template) in [(#"\$\{([A-Za-z_][A-Za-z0-9_]*)\}"#, "\\$$1"), (#"\$\{[^}]*\}"#, "\\$_V")] {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            command = re.stringByReplacingMatches(in: command, range: NSRange(command.startIndex..., in: command), withTemplate: template)
+        }
+        var out = ""
+        var quote: Character?
+        let chars = Array(command)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if let q = quote {
+                out.append(c)
+                if q == "\"", c == "\\", i + 1 < chars.count { out.append(chars[i + 1]); i += 2; continue }
+                if c == q { quote = nil }
+                i += 1; continue
+            }
+            switch c {
+            case "\\":
+                out.append(c)
+                if i + 1 < chars.count { out.append(chars[i + 1]); i += 1 }
+            case "'", "\"":
+                quote = c; out.append(c)
+            case ";", "|", "&", "<", ">", "(", ")", "{", "}":
+                out.append(" ")
+            default:
+                out.append(c)
+            }
+            i += 1
+        }
+        return split(out)
+    }
+
     /// Nil for an unterminated quote or a trailing backslash, or a `#` that
     /// starts a comment (the shell drops the rest of the line, the scanner would
     /// read a quote inside it and hide the lines that follow).
@@ -2903,6 +2961,176 @@ enum ShellWords {
     }
 }
 
+/// Path-aware audit of every word a shell command hands to its programs, replacing text matching on
+/// names. The shell rewrites words before a program sees them (`$9`, `$u""`, `${x}`, globs, `~user`),
+/// so a literal scan for `.zshrc` or `.aws/credentials` is bypassed by spelling the path with an empty
+/// expansion. This audit never claims to know what such a word is:
+///  * a word that looks like a path and contains an unresolved expansion is "cannot judge" (held for
+///    approval; blocked outright when it could name a startup/persistence file and the command may write);
+///  * a resolved path word that is outside the workspace (`~`, absolute, `..`, a glob rooted there) is
+///    reported, so read-only commands cannot roam the home folder (`grep -r . ~`, `cat ~/Documents/*`).
+/// The OS-level seatbelt is the boundary that actually holds; this decides what may skip the approval.
+enum ShellPathAudit {
+    struct Result: Equatable {
+        /// An expansion makes a path word unjudgeable (nil when every path word was resolved).
+        var cannotJudge: String?
+        /// Words outside the workspace that are not on the read-only system list.
+        var outside: [String] = []
+        /// Words outside the workspace that are system locations a read-only command may read.
+        var systemReads: [String] = []
+        /// A word whose expansion could spell a persistence target, and the home-rooted form it could be.
+        var persistenceCandidate: String?
+
+        /// Nothing in the command leaves the workspace (temp folders and /dev/null count as inside).
+        var staysInWorkspace: Bool { cannotJudge == nil && outside.isEmpty && systemReads.isEmpty }
+        /// A read-only command may additionally read system locations.
+        var readOnlyOK: Bool { cannotJudge == nil && outside.isEmpty }
+    }
+
+    /// System locations a read-only command may read without asking (compilers, man pages, SDKs).
+    static func isSystemReadPath(_ path: String) -> Bool {
+        let p = URL(fileURLWithPath: path).standardized.path.lowercased()
+        let roots = ["/usr", "/bin", "/sbin", "/system", "/library/developer", "/applications/xcode.app", "/opt/homebrew",
+                     "/private/etc/paths", "/etc/paths", "/dev"]
+        return roots.contains { p == $0 || p.hasPrefix($0 + "/") }
+    }
+
+    private static let tempRoots = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp", "/private/var/tmp"]
+
+    static func isTempOrNull(_ path: String) -> Bool {
+        let p = URL(fileURLWithPath: path).standardized.path
+        if p == "/dev/null" || p == "/dev/stdout" || p == "/dev/stderr" || p == "/dev/stdin" || p.hasPrefix("/dev/fd/") { return true }
+        return tempRoots.contains { p == $0 || p.hasPrefix($0 + "/") }
+    }
+
+    /// Variables whose value is a folder: a bare `$HOME` argument is the home folder.
+    private static let folderVariables: Set<String> = [
+        "HOME", "PWD", "OLDPWD", "TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "ZDOTDIR", "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "CDPATH", "SHELL", "PATH",
+    ]
+
+    private static func hasExpansion(_ w: ShellWords.Word) -> Bool {
+        if w.hasVariable { return true }
+        let t = w.text
+        // `~user`, `~+`, `~-` (zsh also `~1`): a tilde that is not the bare home folder.
+        if t.hasPrefix("~"), t != "~", !t.hasPrefix("~/") { return true }
+        return false
+    }
+
+    /// `$name`, `${name}`, `$9`, `` ` `` in a word, each replaced by a `*`: the shape the word could take.
+    private static func wildcarded(_ text: String) -> String {
+        var out = text
+        for p in [#"\$_V"#, #"\$\{[^}]*\}"#, #"\$[A-Za-z_][A-Za-z0-9_]*"#, #"\$[0-9@*#?!$-]"#, #"`[^`]*`"#, #"\$"#] {
+            guard let re = try? NSRegularExpression(pattern: p) else { continue }
+            out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "*")
+        }
+        return out
+    }
+
+    private static func looksLikePath(_ t: String) -> Bool {
+        t.hasPrefix("/") || t.hasPrefix("~") || t.hasPrefix("$") || t.hasPrefix(".") || t.contains("/") || t.contains("..")
+    }
+
+    /// Whether this absolute path is inside one of the workspace roots (lexically, `..` collapsed).
+    private static func insideRoots(_ path: String, roots: [String]) -> Bool {
+        let p = URL(fileURLWithPath: path).standardized.path
+        return roots.contains { r in
+            let root = URL(fileURLWithPath: r).standardized.path
+            return p == root || p.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+        }
+    }
+
+    /// Lexical depth check for a relative path: false when `..` climbs above the starting folder.
+    private static func staysBelow(_ rel: String) -> Bool {
+        var depth = 0
+        for part in rel.split(separator: "/", omittingEmptySubsequences: true) {
+            if part == "." { continue }
+            if part == ".." { depth -= 1; if depth < 0 { return false } } else { depth += 1 }
+        }
+        return true
+    }
+
+    /// `isConfined` is the session's relative-path check; `roots` are the workspace folders (real paths).
+    static func audit(_ command: String, roots: [String], isConfined: (String) -> Bool) -> Result {
+        var result = Result()
+        guard let words = ShellWords.looseSplit(command) else {
+            result.cannotJudge = "The command cannot be tokenised (unterminated quote or a comment)"
+            return result
+        }
+        for w in words {
+            var candidates: [String] = []
+            if w.text.hasPrefix("-") {
+                // A flag: only an inline value (`--file=/etc/x`, `-I/usr/include`, `-o=~/x`) is a path.
+                if let eq = w.text.firstIndex(of: "=") { candidates.append(String(w.text[w.text.index(after: eq)...])) }
+                else if w.text.hasPrefix("-I") || w.text.hasPrefix("-L") || w.text.hasPrefix("-F") || w.text.hasPrefix("-o") || w.text.hasPrefix("-C") {
+                    candidates.append(String(w.text.dropFirst(2)))
+                }
+            } else {
+                candidates.append(w.text)
+                if let eq = w.text.firstIndex(of: "="), !w.text.hasPrefix("=") {
+                    candidates.append(String(w.text[w.text.index(after: eq)...]))
+                }
+            }
+            for c in candidates where !c.isEmpty {
+                let expanded = hasExpansion(ShellWords.Word(text: c, expands: w.expands, hasVariable: w.hasVariable))
+                if expanded {
+                    let bareVar = c.range(of: #"^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$"#, options: .regularExpression) != nil
+                    if bareVar {
+                        let name = c.trimmingCharacters(in: CharacterSet(charactersIn: "${}"))
+                        guard folderVariables.contains(name.uppercased()) else { continue }
+                    } else if !looksLikePath(c) && !c.contains("~") {
+                        continue
+                    }
+                    let pattern = wildcarded(c)
+                    let tail = pattern.hasPrefix("~/") ? String(pattern.dropFirst(2)) : pattern
+                    let samples = PersistenceTargets.homeRelative + PersistenceTargets.systemPaths.map { String($0.dropFirst()) }
+                    // A pattern that starts with an expansion could be any home path, a persistence file included.
+                    let couldBePersistence = ToolSafetyVerifier.globCouldName(tail, among: samples)
+                        || ToolSafetyVerifier.globCouldName(tail.hasPrefix("/") ? String(tail.dropFirst()) : tail, among: samples)
+                        || ToolSafetyVerifier.globCouldName("*/" + tail, among: samples)
+                    if couldBePersistence { result.persistenceCandidate = result.persistenceCandidate ?? c }
+                    if result.cannotJudge == nil {
+                        result.cannotJudge = "Path \(c) contains an expansion the scanner cannot resolve"
+                    }
+                    continue
+                }
+                guard looksLikePath(c) else { continue }
+                if c == "." || c == "./" { continue }
+                if c.hasPrefix("~") {
+                    result.outside.append(c)
+                    continue
+                }
+                let globby = c.contains(where: { "*?[".contains($0) })
+                if c.hasPrefix("/") {
+                    if isTempOrNull(c) || insideRoots(c, roots: roots) { continue }
+                    if isSystemReadPath(c) { result.systemReads.append(c) } else { result.outside.append(c) }
+                    continue
+                }
+                // Relative.
+                if !staysBelow(c) { result.outside.append(c); continue }
+                if c.contains("..") && globby { result.outside.append(c); continue }
+                if !globby, !isConfined(c) { result.outside.append(c) }
+            }
+        }
+        return result
+    }
+
+    /// A reason to block a command that may write and spells a persistence target through an expansion
+    /// (`cp x ~/.zsh$9rc`, `tee ~/Library/Launch$u""Agents/x.plist`), or nil.
+    static func persistenceExpansionBlock(_ command: String) -> String? {
+        guard let words = ShellWords.looseSplit(command) else { return nil }
+        for w in words {
+            guard w.hasVariable || w.expands || w.text.hasPrefix("~") else { continue }
+            let probe = audit(w.text, roots: [], isConfined: { _ in true })
+            if let c = probe.persistenceCandidate, c.hasPrefix("~") || c.hasPrefix("/") || c.hasPrefix("$") || c.hasPrefix("..") {
+                guard PersistenceTargets.mayWrite(command) else { return nil }
+                return "Writes through an unresolved expansion to a startup, login-item, LaunchAgent, git-config, ssh or /etc location (\(c))"
+            }
+        }
+        return nil
+    }
+}
+
 /// Places where a write makes code run later without anyone asking again: shell
 /// startup files, login items and LaunchAgents/Daemons, the user's git config
 /// (`core.fsmonitor`, aliases, `core.sshCommand`), ssh keys and config, cron, and
@@ -2934,6 +3162,9 @@ enum PersistenceTargets {
         "library/application support/com.apple.backgroundtaskmanagementagent",
         "library/application scripts", "library/dictionaries", "library/audio/plug-ins",
         "library/application support/crashreporter", "library/safari/extensions",
+        ".bash_aliases", ".fzf.zsh", ".fzf.bash", ".p10k.zsh", ".config/zsh", ".zsh_sessions", ".hammerspoon",
+        ".claude", ".codex", ".gemini", ".cursor", ".gradle/init.d", ".gradle/init.gradle", ".docker/cli-plugins",
+        "library/application support/code/user", "library/preferences",
     ]
 
     /// Absolute system locations (lowercased prefixes, matched on a path-part boundary).
@@ -2960,8 +3191,12 @@ enum PersistenceTargets {
         let command = ShellWords.removingLineContinuations(rawCommand)
         let cleaned = command.filter { !"'\"\\".contains($0) }
         let bare = cleaned.replacingOccurrences(of: "$@", with: "").replacingOccurrences(of: "$*", with: "")
+        // `~/.zsh$9rc`: any variable reference that expands to nothing. Removed before the quotes
+        // go (`.zsh$u""rc`), and also as a plain deleted form.
+        let stripped = ShellWords.deletingExpansions(command)
+        let strippedClean = stripped.filter { !"'\"\\".contains($0) }
         var out = [command]
-        for t in [cleaned, bare] where !out.contains(t) { out.append(t) }
+        for t in [cleaned, bare, stripped, strippedClean] where !out.contains(t) { out.append(t) }
         return out
     }
 
@@ -3132,6 +3367,7 @@ enum ToolSafetyVerifier {
                 return "Command matches a hard-blocked destructive or exfiltration pattern"
             }
             if let reason = PersistenceTargets.blockReason(for: cmd) { return reason }
+            if let reason = ShellPathAudit.persistenceExpansionBlock(cmd) { return reason }
             return nil
 
         case "terminal_send":
@@ -3141,6 +3377,7 @@ enum ToolSafetyVerifier {
                 return "Command matches a hard-blocked destructive or exfiltration pattern"
             }
             if let reason = PersistenceTargets.blockReason(for: text) { return reason }
+            if let reason = ShellPathAudit.persistenceExpansionBlock(text) { return reason }
             return nil
 
         case "git_push":
@@ -3255,8 +3492,16 @@ enum ToolSafetyVerifier {
         // the model provider (and from there anywhere a fetch can reach).
         if context.envProtection && commandMentionsCredentialPath(command) { return false }
         if PersistenceTargets.mention(in: command) != .none { return false }
+        // Every path word must stay in the workspace (or name a system location): `grep -r . ~`,
+        // `cat ~/Documents/*` and `cat ~/.aw$9s/credentials` name no protected file literally.
+        guard pathAudit(command, context: context).readOnlyOK else { return false }
         guard let segments = shellSegments(command) else { return false }
         return segments.allSatisfy { isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }
+    }
+
+    /// The path audit with the session's workspace roots and confinement check.
+    static func pathAudit(_ command: String, context: ToolSafetyContext) -> ShellPathAudit.Result {
+        ShellPathAudit.audit(command, roots: context.workspaceRoots, isConfined: context.isPathConfined)
     }
 
     // MARK: Smart classification
@@ -3415,7 +3660,12 @@ enum ToolSafetyVerifier {
             if text.unicodeScalars.contains(where: { ($0.value < 0x20 && $0 != "\n") || $0.value == 0x7f }) {
                 return .needsApproval(reason: "Keystrokes contain control characters")
             }
-            return classifyShell(text, context: context, full: false)
+            // The Terminal tab is the user's own shell and is not confined by the seatbelt: only a
+            // read-only command that stays in the workspace is typed into it without asking.
+            if isReadOnlyShellCommand(text, context: context) {
+                return .safe(reason: "Read-only command typed into the terminal")
+            }
+            return .needsApproval(reason: "The terminal is an unconfined shell: \(String(text.prefix(80)))")
         }
         if tool == "terminal_key" {
             let key = (call.parameters["key"] ?? "").lowercased()
@@ -3460,6 +3710,9 @@ enum ToolSafetyVerifier {
             // (`cat ~/.aws/credentials` is `cat`).
             if context.envProtection && commandMentionsCredentialPath(cmd) { return nil }
             if PersistenceTargets.mention(in: cmd) != .none { return nil }
+            // Whitelisted binaries run unattended only inside the seatbelt, and only on paths that
+            // stay in the workspace (an expansion the scanner cannot resolve is never promoted).
+            guard context.shellConfined, pathAudit(cmd, context: context).staysInWorkspace else { return nil }
             // Every segment of a compound command gets the same scrutiny; a
             // whitelisted first word must not carry a dangerous second one.
             guard let segments = shellSegments(cmd) else { return nil }
@@ -3476,11 +3729,12 @@ enum ToolSafetyVerifier {
             if context.isDangerousBinary(binary) {
                 return nil // keep needsApproval
             }
+            if hasAssignmentPrefix(cmd) { return nil }
             if context.isWhitelistedBinary(binary),
                !matchesAny(cmd, patterns: elevatedRiskShellPatterns) {
                 return .safe(reason: "Full Auto: whitelisted binary '\(binary)' without elevated-risk flags")
             }
-            if isSafeLocalBuildOrTest(cmd) {
+            if isSafeLocalBuildOrTest(cmd), context.shellConfined {
                 return .safe(reason: "Full Auto: local build/test command")
             }
         }
@@ -3508,6 +3762,13 @@ enum ToolSafetyVerifier {
         }
         if PersistenceTargets.mention(in: cmd) != .none {
             return .needsApproval(reason: "Command names a startup file, LaunchAgent, git config, ssh or /etc location")
+        }
+        let audit = pathAudit(cmd, context: context)
+        if let why = audit.cannotJudge {
+            return .needsApproval(reason: "\(why); it needs review")
+        }
+        if !audit.outside.isEmpty {
+            return .needsApproval(reason: "Command names a path outside the workspace: \(audit.outside[0])")
         }
 
         // Classify by what the shell will actually run, not by the first word.
@@ -3537,10 +3798,15 @@ enum ToolSafetyVerifier {
         if context.isSafeReadOnlyCommand(cmd) {
             return .safe(reason: "Read-only shell command")
         }
+        // Everything below can run code or write files. It is only waved through when the shell
+        // really runs confined (Local Sandbox seatbelt) and every path stays in the workspace.
+        guard context.shellConfined, audit.staysInWorkspace else {
+            return .needsApproval(reason: "Shell command needs review (not confined to the workspace): \(String(cmd.prefix(80)))")
+        }
         if isSafeLocalBuildOrTest(cmd) {
             return .safe(reason: "Local build/test/compile command")
         }
-        if full, context.isWhitelistedBinary(binary) {
+        if full, context.isWhitelistedBinary(binary), !hasAssignmentPrefix(cmd) {
             return .safe(reason: "Whitelisted binary '\(binary)'")
         }
         // Common safe formatters / linters that write only in-tree
@@ -3752,6 +4018,22 @@ enum ToolSafetyVerifier {
         let lower = c.lowercased()
         // Reject if install/publish sneaks in
         if matchesAny(c, patterns: elevatedRiskShellPatterns) { return false }
+        // A runner told which file/project/config to load runs a file the agent may have just written
+        // (`make test -f rules.mk`, `cargo build --manifest-path x.toml`, `npx jest --config=c.js`): such
+        // options, and an expansion that could spell one, are never auto-approved.
+        guard let words = ShellWords.split(c) else { return false }
+        let fileOptions: Set<String> = ["-f", "--file", "--makefile", "--config", "--manifest-path", "--project", "-project",
+                                        "-workspace", "-xcconfig", "-xctestrun", "--rootdir", "--require", "--import",
+                                        "--loader", "--plugin", "--setup", "--preset", "--userconfig", "--globalconfig",
+                                        "--tsconfig", "--configfile"]
+        for w in words.dropFirst() {
+            if w.hasVariable || w.expands { return false }
+            let t = w.text.lowercased()
+            let name = t.split(separator: "=", maxSplits: 1).first.map(String.init) ?? t
+            if fileOptions.contains(name) || name.hasPrefix("--config") || name.hasPrefix("--manifest") { return false }
+            // A build or project file named as an argument (`dotnet build x.csproj`, `ninja -f b.ninja`).
+            if !t.hasPrefix("-") || t.contains("="), CodeSessionManager.isExecutableToolConfig(t.split(separator: "=").last.map(String.init) ?? t) { return false }
+        }
         // The prefix must end at a word: `npx eslint-evil --yes` is not `npx eslint`
         // (npx fetches and runs the package of that name), `npm run testx` is not `npm test`.
         return prefixes.contains { raw in
@@ -3804,9 +4086,13 @@ enum ToolSafetyVerifier {
         let withoutEmptyParams = cleaned.replacingOccurrences(of: "$@", with: "").replacingOccurrences(of: "$*", with: "")
         var texts: [String] = [command]
         for t in [cleaned, withoutEmptyParams] where !texts.contains(t) { texts.append(t) }
+        // `~/.aw$9s/credentials`: references that expand to nothing, deleted before the quotes go.
+        let stripped = ShellWords.deletingExpansions(command)
+        let strippedClean = stripped.filter { !"'\"\\".contains($0) }
+        for t in [stripped, strippedClean] where !texts.contains(t) { texts.append(t) }
         for text in texts where credentialWordCheck(text) { return true }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ";|&<>()=:,`"))
-        for text in [cleaned, withoutEmptyParams] {
+        for text in [cleaned, withoutEmptyParams, strippedClean] {
             for word in text.components(separatedBy: separators) where !word.isEmpty {
                 if word.contains(where: { "*?[".contains($0) }) && globCouldNameCredential(word) { return true }
             }
@@ -4061,21 +4347,29 @@ enum ToolSafetyVerifier {
         return segments.isEmpty ? [command.trimmingCharacters(in: .whitespacesAndNewlines)] : segments
     }
 
+    /// The program a simple command runs: the first word after `VAR=value` assignments and `env`,
+    /// read the way the shell reads it (quotes and backslashes honoured, so `X=a\ ls sh p.sh` is
+    /// `sh`, not `ls`).
     private static func shellBinary(_ command: String) -> String {
-        var cmd = command.trimmingCharacters(in: .whitespaces)
-        if cmd.hasPrefix("env ") {
-            cmd = String(cmd.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+        guard let words = ShellWords.split(command) else {
+            return ((command.components(separatedBy: .whitespaces).first ?? command) as NSString).lastPathComponent
         }
-        // Strip simple VAR=val prefixes
-        while let eq = cmd.range(of: "="),
-              let sp = cmd.range(of: " "),
-              eq.lowerBound < sp.lowerBound {
-            cmd = String(cmd[sp.upperBound...]).trimmingCharacters(in: .whitespaces)
+        var i = 0
+        while i < words.count {
+            let t = words[i].text
+            if t == "env" { i += 1; continue }
+            if t.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) != nil { i += 1; continue }
+            break
         }
-        // Pipelines / && — take first segment's binary
-        let first = cmd.components(separatedBy: CharacterSet(charactersIn: "|&;")).first ?? cmd
-        let word = first.trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first ?? first
-        return (word as NSString).lastPathComponent
+        guard i < words.count else { return "" }
+        return (words[i].text as NSString).lastPathComponent
+    }
+
+    /// A `VAR=value` (or `env`) prefix: the program runs with an environment the agent chose
+    /// (`NODE_OPTIONS=--require=x`, `GIT_CONFIG_*`), so it is never promoted on the binary name alone.
+    private static func hasAssignmentPrefix(_ command: String) -> Bool {
+        guard let first = ShellWords.split(command)?.first?.text else { return true }
+        return first == "env" || first.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) != nil
     }
 
     private static func matchesAny(_ text: String, patterns: [NSRegularExpression]) -> Bool {

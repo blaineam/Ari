@@ -1,0 +1,25 @@
+// Stubs for the app types the REAL ToolCallParser.swift / ShellExecutor.swift reference but the harness
+// does not need. CodeSessionManager.isExecutableToolConfig and SubAgentMode are extracted from the real
+// sources by run_verifier.sh (see generated_real.swift).
+import Foundation
+
+struct Chat { enum Role { case user, assistant, system }; var role: Role; var content: String }
+enum ModelProvider { case grok, openai, openAICompatible, other }
+enum LLM { static let codeSessionToolsBeginMarker = "<<tools>>" }
+enum CustomEndpointSettings { static var nativeToolsEnabled: Bool { true } }
+final class MCPManager {
+    static let shared = MCPManager()
+    struct Prop { var type: String?; var description: String? }
+    struct Schema { var properties: [String: Prop]?; var required: [String]? }
+    struct T { var name: String; var description: String?; var inputSchema: Schema? }
+    struct D { var tool: T; var serverName: String }
+    var allTools: [D] { [] }
+}
+enum LoopbackPorts { static func isTrusted(_ u: URL) -> Bool { false }; static func port(of u: URL) -> Int { u.port ?? 0 } }
+enum SandboxedBrowserManager {
+    static func isLoopback(_ u: URL) -> Bool { ["127.0.0.1", "localhost", "::1"].contains(u.host ?? "") }
+    static func isPrivateOrLocalNetworkHost(_ h: String) -> Bool { false }
+    static func isSafePublicHTTPSURL(_ u: URL) -> Bool { u.scheme == "https" }
+    static func isTrustedCDN(_ u: URL) -> Bool { false }
+    static func rejectionReason(for s: String, openWebEnabled: Bool) -> String { "rejected" }
+}

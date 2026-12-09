@@ -681,6 +681,7 @@ class ShellExecutor {
         command: String,
         timeout: TimeInterval = 30,
         skipApproval: Bool = false,
+        confined: Bool = true,
         onOutput: OutputHandler? = nil
     ) async throws -> CommandResult {
         cancelRequested = false
@@ -705,20 +706,40 @@ class ShellExecutor {
         // Best-effort helper upgrade (old v1 eval "$@" installs)
         await Self.tryUpgradeHelperInPlace()
 
+        // The OS-level boundary. In Local Sandbox mode every agent command runs under the seatbelt
+        // profile (writes only to the workspace and temp, no credential or home reads, no LaunchServices
+        // or launchd). Extended mode is unconfined by design; the user's own typed commands are the
+        // user's. The static scanners above are only a first line: this is what actually holds.
+        let mode = await MainActor.run { CodeSessionSandboxPolicy.mode }
+        let seatbelt = confined && mode == .localStrict
+        let root = Self.rootForProfile(workingDirectory)
+
         let result: CommandResult
         // Prefer helper whenever present — App Sandbox makes Process shells fragile.
         if Self.isHelperInstalled {
             do {
-                onOutput?("[shell: helper — outside App Sandbox]\n", false)
-                result = try await executeUnsandboxed(command: command, timeout: timeout, onOutput: onOutput)
+                var toRun = command
+                if seatbelt {
+                    guard let wrapped = WorkspaceSeatbelt.helperWrappedCommand(workspaceRoot: root, command: command) else {
+                        // No sandbox-exec: refuse rather than run unconfined in a mode that promises confinement.
+                        let msg = "[BLOCKED] Local Sandbox needs /usr/bin/sandbox-exec, which is missing. Switch to Extended mode to run unconfined."
+                        onOutput?(msg + "\n", true)
+                        return CommandResult(command: command, exitCode: -1, stdout: "", stderr: msg, duration: 0)
+                    }
+                    toRun = wrapped
+                    onOutput?("[shell: helper, confined by seatbelt to the workspace]\n", false)
+                } else {
+                    onOutput?("[shell: helper — outside App Sandbox, UNCONFINED]\n", false)
+                }
+                result = try await executeUnsandboxed(command: toRun, displayCommand: command, timeout: timeout, onOutput: onOutput)
             } catch {
                 print("⚠️ [ShellExecutor] Helper failed: \(error.localizedDescription), falling back to Process…")
                 onOutput?("[shell: process fallback after helper error]\n", true)
-                result = try await executeLocalSandbox(command: command, timeout: timeout, onOutput: onOutput)
+                result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, onOutput: onOutput)
             }
         } else {
             onOutput?("[shell: process (install Shell Helper for reliable CLI)]\n", false)
-            result = try await executeLocalSandbox(command: command, timeout: timeout, onOutput: onOutput)
+            result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, onOutput: onOutput)
         }
 
         // Track working directory changes after successful cd/pushd/popd commands
@@ -735,6 +756,7 @@ class ShellExecutor {
     private func executeLocalSandbox(
         command: String,
         timeout: TimeInterval,
+        seatbelt: Bool = false,
         onOutput: OutputHandler?
     ) async throws -> CommandResult {
         // Hold security-scoped access for the workspace while the child runs
@@ -742,7 +764,24 @@ class ShellExecutor {
         defer {
             if scoped { currentWorkingDirectory.stopAccessingSecurityScopedResource() }
         }
-        onOutput?("[local sandbox: app-sandbox process — no nested seatbelt]\n", false)
+        if seatbelt && !WorkspaceSeatbelt.runsInAppSandbox {
+            // Not App-Sandboxed (direct distribution): nothing else confines this child, so apply the profile.
+            if let wrapped = WorkspaceSeatbelt.processArguments(workspaceRoot: Self.rootForProfile(workingDirectory), command: command) {
+                onOutput?("[local sandbox: process confined by seatbelt]\n", false)
+                return try await executeProcess(
+                    executable: wrapped.executable,
+                    arguments: wrapped.arguments,
+                    currentDirectory: currentWorkingDirectory,
+                    commandLabel: command,
+                    timeout: timeout,
+                    onOutput: onOutput
+                )
+            }
+            let msg = "[BLOCKED] Local Sandbox needs /usr/bin/sandbox-exec, which is missing."
+            onOutput?(msg + "\n", true)
+            return CommandResult(command: command, exitCode: -1, stdout: "", stderr: msg, duration: 0)
+        }
+        onOutput?("[local sandbox: App Sandbox process (the app's own sandbox confines it; sandbox-exec cannot nest)]\n", false)
         return try await executeSandboxed(command: command, timeout: timeout, onOutput: onOutput)
     }
 
@@ -805,6 +844,9 @@ class ShellExecutor {
         return nil
     }
 
+    /// The workspace root the profile makes writable: the real path, never a subfolder the shell `cd`-ed into.
+    static func rootForProfile(_ workspace: URL) -> String { WorkspaceSeatbelt.realPath(workspace.path) }
+
     /// Run `pwd` to capture the current working directory after a `cd` command
     private func updateWorkingDirectory() async {
         do {
@@ -831,6 +873,7 @@ class ShellExecutor {
     /// Execute a command outside the sandbox using NSUserUnixTask (streams when onOutput is set).
     private func executeUnsandboxed(
         command: String,
+        displayCommand: String? = nil,
         timeout: TimeInterval,
         onOutput: OutputHandler? = nil
     ) async throws -> CommandResult {
@@ -894,7 +937,7 @@ class ShellExecutor {
 
                         let truncatedStdout = Self.truncateOutput(stdout)
                         continuation.resume(returning: CommandResult(
-                            command: command,
+                            command: displayCommand ?? command,
                             exitCode: exitCode,
                             stdout: truncatedStdout,
                             stderr: stderr,

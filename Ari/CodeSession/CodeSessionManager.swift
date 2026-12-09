@@ -436,7 +436,9 @@ class CodeSessionManager: ObservableObject {
                 #endif
             },
             envProtection: envProtection,
-            openWebBrowsingEnabled: SandboxedBrowserManager.shared.openWebBrowsingEnabled
+            openWebBrowsingEnabled: SandboxedBrowserManager.shared.openWebBrowsingEnabled,
+            shellConfined: CodeSessionSandboxPolicy.shellIsConfined,
+            workspaceRoots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }
         )
     }
 
@@ -1349,6 +1351,8 @@ class CodeSessionManager: ObservableObject {
         skipApproval: Bool,
         source: String
     ) async throws -> ShellExecutor.CommandResult {
+        // Agent commands run confined (seatbelt in Local Sandbox mode); what the user types is theirs.
+        let confined = source != "user"
         let cwd = executor.currentWorkingDirectory.path
         await MainActor.run {
             TerminalConsole.shared.beginCommand(command, cwd: cwd, executor: executor)
@@ -1358,6 +1362,7 @@ class CodeSessionManager: ObservableObject {
                 command: command,
                 timeout: timeout,
                 skipApproval: skipApproval,
+                confined: confined,
                 onOutput: { chunk, isStderr in
                     Task { @MainActor in
                         TerminalConsole.shared.appendStream(chunk, isStderr: isStderr)
@@ -2340,7 +2345,7 @@ class CodeSessionManager: ObservableObject {
             ## Local Sandbox (on-device, no extra infrastructure)
             Mode: **Local Sandbox** (\(seatbelt)).
             - File tools and git_* stay inside the user-selected workspace (security-scoped).
-            - Shell (run_command) is confined to this workspace with macOS seatbelt when available — writes outside the workspace are denied by the OS.
+            - Shell (run_command) runs inside a macOS seatbelt profile: the OS denies writes outside the workspace and temp folders, and denies reading credentials or anything in the home folder except the workspace and toolchain caches. Do not try to read or write elsewhere; use paths inside the workspace.
             - Prefer built-in tools over shell: read_file/edit_file/search_files/git_*/lsp/browser_*.
             - No cloud sandbox or remote agent. Everything runs on this Mac/device.
             - For full Xcode build control, use Xcode MCP (stdio) instead of unrestricted shell.
@@ -2350,8 +2355,8 @@ class CodeSessionManager: ObservableObject {
 
 
             ## Local Sandbox (Extended)
-            Mode: **Extended** — Shell Helper may run outside App Sandbox for host CLIs. File tools still path-confined. Still no remote/cloud sandbox.
-            Prefer built-in tools when possible.
+            Mode: **Extended** — Shell Helper runs commands outside App Sandbox, UNCONFINED, for host CLIs. File tools still path-confined. Still no remote/cloud sandbox.
+            Because nothing confines the shell here, only read-only commands inside the workspace run without asking; builds, tests and anything that writes ask the user first. Prefer built-in tools when possible.
             """
         }
     }
@@ -5469,6 +5474,18 @@ class CodeSessionManager: ObservableObject {
                                   "go.mod", "go.work", "pyproject.toml", "setup.py", "setup.cfg", "conftest.py", "gemfile",
                                   "rakefile", ".ruff.toml", "ruff.toml", "rustfmt.toml", ".rustfmt.toml", "build.gradle", "pom.xml"]
         if exact.contains(name) { return true }
+        // Build systems, IDE project files and test/bundler configs that a build or test runner executes
+        // (a name list is only defence in depth: auto-approved builds now run inside the seatbelt).
+        for suffix in [".mk", ".ninja", ".pbxproj", ".xcscheme", ".xcconfig", ".csproj", ".fsproj", ".vbproj", ".props",
+                       ".targets", ".sln", ".gradle", ".gradle.kts", ".cmake", ".bzl", ".bazel", ".podspec"]
+            where name.hasSuffix(suffix) { return true }
+        for prefix in ["cmakelists", "pytest.ini", "tox.ini", "noxfile", ".mocharc", "jest.config", "vitest.config",
+                       "vite.config", "webpack.config", "rollup.config", "esbuild.config", "karma.conf", "playwright.config",
+                       "cypress.config", "gulpfile", "gruntfile", "justfile", "taskfile", "directory.build", "nuget.config",
+                       ".pre-commit-config", "lefthook", "podfile", "fastfile", "build.xml", "tsup.config", "next.config",
+                       "nuxt.config", "svelte.config", "astro.config", "metro.config", "craco.config"]
+            where name.hasPrefix(prefix) { return true }
+        if name.hasSuffix(".config.js") || name.hasSuffix(".config.cjs") || name.hasSuffix(".config.mjs") || name.hasSuffix(".config.ts") { return true }
         if name.hasPrefix(".swift-format") || name.hasPrefix("babel.config") || name.hasPrefix(".babelrc")
             || name.hasPrefix("mise.") || name.hasPrefix(".mise.") || name == ".tool-versions" || name == ".envrc"
             || name.hasPrefix("bunfig") || name.hasPrefix("deno.json") || name == ".pnp.cjs" || name == ".pnp.loader.mjs" {
@@ -5477,7 +5494,7 @@ class CodeSessionManager: ObservableObject {
         // `npx prettier` / `npx tsc` run whatever sits in node_modules, a venv or a
         // vendored bundle: the post-edit formatter would run code the agent wrote there.
         let parts = path.replacingOccurrences(of: "\\", with: "/").lowercased().split(separator: "/").map(String.init)
-        if parts.contains(where: { ["node_modules", ".yarn", "venv", ".venv", "site-packages", ".bundle", "vendor"].contains($0) }) {
+        if parts.contains(where: { ["node_modules", ".yarn", "venv", ".venv", "site-packages", ".bundle", "vendor", ".husky", ".githooks", ".xcodeproj"].contains($0) || $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") }) {
             return true
         }
         // SwiftPM build-tool plugins and macros live in these folders.

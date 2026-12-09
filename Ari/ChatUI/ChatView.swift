@@ -5250,9 +5250,9 @@ struct ChatView: View {
 
         private var sandboxModeHelp: String {
             if CodeSessionSandboxPolicy.allowsShellHelper && ShellExecutor.isHelperInstalled {
-                return "Extended Shell Helper: full host CLIs, workspace-rooted cwd"
+                return "Extended Shell Helper: full host CLIs, workspace-rooted cwd. Agent commands run UNCONFINED here."
             }
-            return "Local Sandbox: seatbelt confines writes to the workspace. Enable Extended via Code Session → Setup Shell Access."
+            return "Local Sandbox: agent commands run under a seatbelt profile (writes only in the workspace, no credential or home reads). This tab is your own shell. Enable Extended via Code Session → Setup Shell Access."
         }
 
         private func color(for kind: TerminalConsole.LineKind) -> Color {
