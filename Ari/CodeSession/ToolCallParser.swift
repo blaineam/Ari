@@ -4347,8 +4347,10 @@ enum ToolSafetyVerifier {
     /// executor then reports "not found").
     static func opensAsProgramOnDisk(_ path: String, roots: [String]) -> Bool {
         let fm = FileManager.default
-        for root in roots {
-            let full = (root.hasSuffix("/") ? root : root + "/") + path
+        // Round 11: an absolute workspace path is used as it is (`isPathConfined` accepts it); only a relative one is joined to a root. The
+        // join of both made `/ws//ws/notes.txt`, which does not exist, and the loop fell through to the extension check alone.
+        let candidates = path.hasPrefix("/") ? [path] : roots.map { ($0.hasSuffix("/") ? $0 : $0 + "/") + path }
+        for full in candidates {
             var st = stat()
             guard lstat(full, &st) == 0 else { continue }
             if (st.st_mode & S_IFMT) == S_IFLNK { return true }

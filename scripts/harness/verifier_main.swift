@@ -747,5 +747,28 @@ for h in ["::1", "fe80::1", "fe80::1%en0", "fd12:3456::1", "fc00::1", "::ffff:10
 }
 for h in ["::ffff:8.8.8.8", "::ffff:100.1.1.1", "::ffff:172.32.0.1"] { check9("R11 EXPLOIT mapped public IPv4 refused \(h)", !EndpointValidator.isLocalOrPrivateHost(h)) }
 
+// Round 11: app_open with an ABSOLUTE workspace path; git show <rev>:<credential file>
+do {
+    let fm = FileManager.default
+    let w = "/private/tmp/ari-ws11-\(getpid())"
+    try? fm.removeItem(atPath: w)
+    try? fm.createDirectory(atPath: w + "/scripts", withIntermediateDirectories: true)
+    try? "#!/bin/sh\n".write(toFile: w + "/scripts/build.command", atomically: true, encoding: .utf8)
+    chmod(w + "/scripts/build.command", 0o755)
+    try? "plain".write(toFile: w + "/readme.txt", atomically: true, encoding: .utf8)
+    try? fm.createSymbolicLink(atPath: w + "/notes.txt", withDestinationPath: "scripts/build.command")
+    check9("R11 EXPLOIT an absolute path to a tracked symlink onto a program is judged a program", ToolSafetyVerifier.opensAsProgramOnDisk(w + "/notes.txt", roots: [w]))
+    check9("R11 EXPLOIT a relative path still is", ToolSafetyVerifier.opensAsProgramOnDisk("notes.txt", roots: [w]))
+    check9("R11 CONTROL an absolute path to a plain text file is not", !ToolSafetyVerifier.opensAsProgramOnDisk(w + "/readme.txt", roots: [w]))
+    try? fm.removeItem(atPath: w)
+    let ex = ShellExecutor(workingDirectory: URL(fileURLWithPath: "/private/tmp/ari-ws"))
+    for c in ["git show HEAD:.env", "git show :.env", "git show HEAD~2:keys/id_rsa", "git show main:config/.env.production", "git show HEAD:server.pem"] {
+        check9("R11 EXPLOIT git read of a committed credential blob is not auto-approved: \(c)", !ex.isSafeReadOnlyCommand(c))
+    }
+    for c in ["git show HEAD:README.md", "git show HEAD", "git log --format=%H:%s", "git status", "git show HEAD:src/environment.swift"] {
+        check9("R11 CONTROL git read is auto-approved: \(c)", ex.isSafeReadOnlyCommand(c))
+    }
+}
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

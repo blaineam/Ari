@@ -134,6 +134,9 @@ class ShellExecutor {
                 // repository's own config. A folder that arrived with a `.git` of that kind (archive, shared drive) makes even
                 // these reads a program launch, so they are held for approval there.
                 if GitIntegrity.discoveredConfigRunsPrograms(directory: currentWorkingDirectory.path, root: workingDirectory.path) { return false }
+                // Round 11: `git show HEAD:.env` / `git show :.env` / `git show <rev>:keys/id_rsa` print the committed blob raw (no
+                // `diff --git` header for the output filter to recognise), so the credential check is on the `<rev>:<path>` operand.
+                if args.contains(where: { Self.gitRevisionPathNamesCredential($0) }) { return false }
                 return !Self.gitReadCommandHasSideEffects(trimmed)
             }
         }
@@ -142,6 +145,13 @@ class ShellExecutor {
             if words.count >= p.count, zip(words.map(\.text), p).allSatisfy({ $0 == $1 }) { return true }
         }
         return false
+    }
+
+    /// An operand `<rev>:<path>` or `:<path>` whose path is a credential file.
+    static func gitRevisionPathNamesCredential(_ word: String) -> Bool {
+        guard !word.hasPrefix("-"), !word.contains("://"), let colon = word.firstIndex(of: ":") else { return false }
+        let path = String(word[word.index(after: colon)...])
+        return !path.isEmpty && (ToolSafetyVerifier.isSensitiveCredentialPath(path) || ToolSafetyVerifier.isSensitiveCredentialPath("/" + path))
     }
 
     /// Whether any of these words is a long option that `dangerous` (full

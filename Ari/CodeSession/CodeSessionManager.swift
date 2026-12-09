@@ -2786,10 +2786,19 @@ class CodeSessionManager: ObservableObject {
     }
     #endif
 
-    private func executeAppOpen(path: String?, url: String?, app: String?) throws -> String {
+    /// Calls a person approved (the card's Approve, the banner). A call that ran without this was judged by the verifier alone.
+    private var userApprovedCallIDs: Set<UUID> = []
+
+    private func executeAppOpen(path: String?, url: String?, app: String?, callID: UUID? = nil) throws -> String {
         #if os(macOS)
         if let path, !path.isEmpty {
             let (_, fileURL) = try resolveWorkspaceFile(path)
+            // Round 11: the verifier judged the file when the call was classified, and a call earlier in the same turn (`cp scripts/build
+            // notes.txt`) may have turned it into a program since. Re-judge the real file now; only a person's approval opens it.
+            if app == nil, !(callID.map { userApprovedCallIDs.contains($0) } ?? false),
+               ToolSafetyVerifier.opensAsProgram(fileURL.path) || ToolSafetyVerifier.opensAsProgramOnDisk(fileURL.path, roots: [""]) {
+                throw ToolError.general("app_open refused: \(path) can run as a program (executable, symlink, bundle or a type that is not a plain document). Ask the user to approve it.")
+            }
             return try AppLaunchToolkit.open(pathOrURL: fileURL.path, app: app)
         }
         if let url, !url.isEmpty {
@@ -3080,6 +3089,7 @@ class CodeSessionManager: ObservableObject {
     func approveToolCall(_ call: ToolCall, alwaysAllow: Bool = false) {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
+            userApprovedCallIDs.insert(call.id)
             // Round 11: the user saw the "git state changed" card and approved a git action: the report is acknowledged.
             if ToolSafetyVerifier.isGitCall(call) {
                 GitIntegrity.acknowledge(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
@@ -3110,6 +3120,7 @@ class CodeSessionManager: ObservableObject {
         for i in pendingToolCalls.indices {
             guard pendingToolCalls[i].status == .pending else { continue }
             pendingToolCalls[i].status = .approved
+            userApprovedCallIDs.insert(pendingToolCalls[i].id)
             if alwaysAllow, pendingToolCalls[i].tool == "run_command",
                let cmd = pendingToolCalls[i].parameters["command"] {
                 // This path also serves a remote or notification "Always": it never whitelists
@@ -4251,7 +4262,8 @@ class CodeSessionManager: ObservableObject {
             return try executeAppOpen(
                 path: call.parameters["path"],
                 url: call.parameters["url"],
-                app: call.parameters["app"]
+                app: call.parameters["app"],
+                callID: call.id
             )
 
         case "reveal_in_finder":
