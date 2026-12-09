@@ -174,6 +174,10 @@ extension PhotoStudioHandoff {
     static func sendBack(_ image: CGImage, for delivery: Delivery) -> URL? {
         guard let returnURL = delivery.manifest.returnURL,
               let url = URL(string: returnURL),
+              // The manifest is a file in a shared container; its return URL
+              // must be another app's custom scheme, never a web page or file.
+              let scheme = url.scheme?.lowercased(),
+              !["http", "https", "file", "data", "javascript", "ftp", "tel", "sms", "mailto"].contains(scheme),
               let container = sharedContainer else { return nil }
 
         let data = NSMutableData()

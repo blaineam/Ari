@@ -139,6 +139,17 @@ extension ChatPresentationTests {
         XCTAssertTrue(exported.contains("&lt;script>alert(1)</SCRIPT>"), "the opening tag is defused whatever its case")
         XCTAssertTrue(exported.hasSuffix("&amp;amp;"), "ampersands are escaped once more")
     }
+
+    func testExportedAssistantTextDefusesActiveHTML() {
+        let reply = "<img src=x onerror=alert(1)> <b onmouseover=\"x()\">hi</b> <iframe src=//e></iframe> [a](javascript:alert(1)) a < b"
+        let exported = ChatPresentation.exportedMessageContent(reply, isUser: false)
+        XCTAssertFalse(exported.contains("<img"))
+        XCTAssertFalse(exported.contains("<iframe"))
+        XCTAssertFalse(exported.contains("<b onmouseover"))
+        XCTAssertFalse(exported.lowercased().contains("javascript:"))
+        XCTAssertTrue(exported.hasSuffix("a < b"))
+        XCTAssertEqual(ChatPresentation.htmlEscaped("<i>\"x\" & y</i>"), "&lt;i&gt;&quot;x&quot; &amp; y&lt;/i&gt;")
+    }
 }
 
 extension ChatPresentationTests {

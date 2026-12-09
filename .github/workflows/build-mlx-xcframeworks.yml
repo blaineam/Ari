@@ -3,8 +3,9 @@ name: Build MLX XCFrameworks
 on:
   workflow_dispatch:
 
+# Read-only by default; only the jobs that create or delete releases get write.
 permissions:
-  contents: write
+  contents: read
 
 env:
   MLX_SWIFT_REV: "0bb916c67f4b9e5c682cbe02a42c701c93ab5021" # mlx-swift v0.31.6
@@ -13,6 +14,8 @@ env:
 jobs:
   check:
     runs-on: macos-15
+    permissions:
+      contents: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       xcode_build: ${{ steps.tag.outputs.xcode_build }}
@@ -197,6 +200,8 @@ jobs:
 
   xcframeworks:
     needs: [check, build]
+    permissions:
+      contents: write
     if: needs.check.outputs.exists == 'false'
     runs-on: macos-15
     timeout-minutes: 30

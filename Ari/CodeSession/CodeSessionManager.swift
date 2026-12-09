@@ -900,9 +900,15 @@ class CodeSessionManager: ObservableObject {
         /// The path and the system's reason (errno text), which is what tells a
         /// permission denial from a volume that answers I/O errors.
         case notReadable(String, String)
+        /// A system, home-root or credential folder. `ari://code-session` can be
+        /// opened by any web page or app, so it may not point a session (whose
+        /// agent reads and writes files) at places no project lives.
+        case protectedLocation(String)
 
         var errorDescription: String? {
             switch self {
+            case .protectedLocation(let path):
+                return "\(path) is a system or credentials folder and cannot be opened from a link. Choose it from Code Session's folder picker instead."
             case .notAFileURL:
                 return "Only a folder on this Mac or device can be a Code Session workspace."
             case .notFound(let path):
@@ -915,11 +921,28 @@ class CodeSessionManager: ObservableObject {
         }
     }
 
+    /// Folders a link must never open as a workspace: the filesystem roots, the
+    /// home folder itself, and anything inside the places keys and keychains
+    /// live. A project inside the home folder is fine.
+    nonisolated static func isProtectedHandoffLocation(_ url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        let exact: Set<String> = ["/", "/Users", "/Volumes", "/System", "/Library", "/Applications", "/private",
+                                  "/etc", "/usr", "/bin", "/sbin", "/var", "/opt", "/tmp", home, home + "/Library"]
+        if exact.contains(path) { return true }
+        let guarded = ["/System", "/etc", "/private/etc", "/usr", "/bin", "/sbin",
+                       home + "/.ssh", home + "/.gnupg", home + "/.aws", home + "/.config/gcloud",
+                       home + "/.kube", home + "/.docker", home + "/Library/Keychains",
+                       home + "/Library/Application Support/com.apple.TCC"]
+        return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
     /// Checks that a handed-over URL names a folder Ari can read. Pure: no
     /// conversation is touched, so it can be exercised on temp directories.
     nonisolated static func validateHandoffFolder(_ url: URL) -> Result<URL, FolderHandoffError> {
         guard url.isFileURL, !url.path.isEmpty else { return .failure(.notAFileURL) }
         let folder = url.standardizedFileURL
+        if isProtectedHandoffLocation(folder) { return .failure(.protectedLocation(folder.path)) }
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: folder.path, isDirectory: &isDirectory) else {

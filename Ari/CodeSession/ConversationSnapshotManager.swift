@@ -215,7 +215,10 @@ private enum Git {
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-                process.arguments = args
+                // The workspace may be a repository the user just cloned: its
+                // own config must not be able to run programs (fsmonitor,
+                // hooks) when we only want a diff or a stash.
+                process.arguments = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"] + args
                 process.currentDirectoryURL = cwd
 
                 // Strip ANY env vars that might leak across into git's behavior in surprising ways.
@@ -275,7 +278,7 @@ private enum Git {
     static func diff(against treeish: String, in cwd: URL) async -> String {
         // We pass --no-color explicitly because some users have `color.ui = always`
         // in their global config; ANSI codes would break GitDiffParser.
-        let args = ["diff", "--no-color", "--unified=3", treeish]
+        let args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3", treeish]
         return await run(args, in: cwd) ?? ""
     }
 }

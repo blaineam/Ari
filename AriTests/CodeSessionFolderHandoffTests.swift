@@ -174,4 +174,14 @@ final class FolderHandoffSessionTests: CodeSessionManagerTestCase {
         XCTAssertEqual(m.workspaceFeedback?.isError, true)
         XCTAssertTrue(m.workspaceFeedback?.message.contains("gone") == true, "the message names the path")
     }
+
+    func testLinksCannotOpenSystemHomeOrCredentialFolders() {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        for url in [URL(fileURLWithPath: "/"), URL(fileURLWithPath: "/etc"), home,
+                    home.appendingPathComponent(".ssh"), home.appendingPathComponent("Library/Keychains")] {
+            guard case .failure(.protectedLocation) = CodeSessionManager.validateHandoffFolder(url) else {
+                return XCTFail("\(url.path) should be refused")
+            }
+        }
+    }
 }
