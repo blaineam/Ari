@@ -420,7 +420,7 @@ final class SecurityRescan6ManagerTests: CodeSessionManagerTestCase {
                                ("patch", ["changes": #"[{"type":"rename","path":"notes.txt","new_path":"build.rs"}]"#]),
                                ("patch", ["changes": #"[{"type":"rename","path":"notes.txt","new_path":".git/config"}]"#]),
                                ("patch", ["changes": "not json at all"])] {
-            let err: Error? = await m.withSubagentContext(allowlist: allow, systemPrompt: nil, nativeTools: nil) {
+            let err: Error? = try await m.withSubagentContext(allowlist: allow, systemPrompt: nil, nativeTools: nil) {
                 await runError(tool, params)
             }
             XCTAssertNotNil(err, "\(tool) \(params)")

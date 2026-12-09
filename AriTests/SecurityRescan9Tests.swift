@@ -73,10 +73,12 @@ final class SecurityRescan9Tests: XCTestCase {
         XCTAssertTrue(profile.contains("file-write-unlink"), "rm -rf of a vendored repository must stay possible")
     }
 
+    #if os(macOS)  // the iOS ShellExecutor is an unavailable stub
     func testGitSandboxDenialHint() {
         XCTAssertTrue(ShellExecutor.isGitSandboxDenial(stderr: "fatal: could not write config file /w/.git/config: Operation not permitted", command: "git init"))
         XCTAssertFalse(ShellExecutor.isGitSandboxDenial(stderr: "ls: nothing: No such file", command: "ls nothing"))
     }
+    #endif
 
     func testRefComponentValidation() {
         for good in ["main", "feature-x", "ari/agent/t1", "release-1.2"] {
