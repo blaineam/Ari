@@ -2989,8 +2989,45 @@ enum PersistenceTargets {
         return false
     }
 
-    static func mention(in rawCommand: String) -> Mention {
+    /// `git config` writes the git config files without naming a path
+    /// (`git config --global core.fsmonitor 'sh -c ...'`, `alias.x '!cmd'`,
+    /// `core.sshCommand`, `core.hooksPath`), and `git -c key=value <cmd>` runs a
+    /// configured program for that one command. Both are the same persistence /
+    /// code-execution routes as editing the file. `--global`, `--system` and
+    /// `--file` are home-rooted (blocked); local writes and `-c` are held.
+    private static func stronger(_ a: Mention, _ b: Mention) -> Mention {
+        if a == .homeRooted || b == .homeRooted { return .homeRooted }
+        return a == .relative || b == .relative ? .relative : .none
+    }
+
+    static func gitConfigMention(_ rawCommand: String) -> Mention {
         var result = Mention.none
+        for text in normalisedForms(rawCommand) {
+            let words = text.components(separatedBy: CharacterSet(charactersIn: " \t\n;&|()`")).filter { !$0.isEmpty }
+            for (i, w) in words.enumerated() where w == "git" || w.hasSuffix("/git") {
+                var j = i + 1
+                var inlineConfig = false
+                // Global options before the subcommand.
+                while j < words.count, words[j].hasPrefix("-") {
+                    if words[j] == "-c" || words[j].hasPrefix("--config-env") { inlineConfig = true; j += 2 } else if words[j] == "-C" || words[j] == "--git-dir" || words[j] == "--work-tree" { j += 2 } else { j += 1 }
+                }
+                if inlineConfig { result = stronger(result, .relative) }
+                guard j < words.count, words[j] == "config" else { continue }
+                let args = Array(words[(j + 1)...])
+                let reads: Set<String> = ["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--name-only", "--show-origin", "--show-scope"]
+                if args.contains(where: { reads.contains($0) }) { continue }
+                let positional = args.filter { !$0.hasPrefix("-") }
+                let editing = args.contains { ["--unset", "--unset-all", "--add", "--replace-all", "--edit", "-e", "--rename-section", "--remove-section"].contains($0) }
+                guard positional.count >= 2 || editing else { continue }
+                let scope = args.contains { $0 == "--global" || $0 == "--system" || $0 == "--file" || $0 == "-f" || $0.hasPrefix("--file=") }
+                result = stronger(result, scope ? .homeRooted : .relative)
+            }
+        }
+        return result
+    }
+
+    static func mention(in rawCommand: String) -> Mention {
+        var result = gitConfigMention(rawCommand)
         for text in normalisedForms(rawCommand) {
             for word in text.components(separatedBy: separators) where !word.isEmpty {
                 let lower = word.lowercased()
@@ -3003,7 +3040,7 @@ enum PersistenceTargets {
                 }
                 if hit {
                     if parts.rooted || lower.hasPrefix("~") { return .homeRooted }
-                    result = .relative
+                    result = stronger(result, .relative)
                 }
             }
         }
