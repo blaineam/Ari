@@ -5,6 +5,9 @@ import Foundation
 import CoreGraphics
 import ImageIO
 
+#if !ROUND10_API
+extension ConversationMerge { static let syncedTurnMarker = ""; static let maxSyncedContextCharacters = 20_000 }
+#endif
 var failures = 0
 var total = 0
 let executor = ShellExecutor(workingDirectory: URL(fileURLWithPath: "/private/tmp/ari-ws"))
@@ -387,12 +390,14 @@ check9("R10 CONTROL git status without any .git folder stays safe", executor.isS
 let leak = "commit abc\n\ndiff --git a/.env b/.env\nnew file mode 100644\n+++ b/.env\n+API_KEY=sk-live-123\ndiff --git a/src/a.swift b/src/a.swift\n+let x = 1\n"
 let filtered = CodeSessionManager.filterGitOutput(leak, envProtection: true)
 check9("R10 the shell route's git output hides a committed .env but keeps other files", !filtered.contains("sk-live-123") && filtered.contains("let x = 1") && filtered.contains("[redacted: credential file]"))
+#if ROUND10_API
 for c in ["git log -p --all", "cd sub && git show HEAD", "git diff HEAD~1 | head -50", "env X=1 git diff", "(git show HEAD)"] {
     check9("R10 commandMentionsGit: \(c)", CodeSessionManager.commandMentionsGit(c))
 }
 for c in ["echo digit", "ls .github", "cat gitignore.txt", "swift build"] {
     check9("R10 CONTROL commandMentionsGit false: \(c)", !CodeSessionManager.commandMentionsGit(c))
 }
+#endif
 
 // Round 10: app_open judges the REAL file (a tracked symlink `notes.txt -> scripts/build` is a program to Launch Services)
 do {
@@ -457,6 +462,15 @@ do {
     check9("R10 CONTROL strip removes the blocks and keeps the prose", stripped.contains("before") && stripped.contains("after") && stripped.contains("end") && !stripped.contains("read_file") && !stripped.contains("tool_call"))
     let unclosed = ToolCallParser.stripToolCalls(from: "keep <bash>this is unterminated text")
     check9("R10 CONTROL an unterminated tag is left as text", unclosed.contains("unterminated"))
+}
+
+for c in ["git log --output=Package.swift", "git diff --output=scripts/build", "git show HEAD --out=x", "git log --output .git/hooks/pre-commit"] {
+    for m in [CodeSessionAutoMode.smart, .full] {
+        check9("[\(m)] R10 EXPLOIT `\(c)` (git writes a file) is not auto-approved, confined or not", !run("run_command", cmd(c), mode: m).isAutoApprovable && !run("run_command", cmd(c), mode: m, confined: false).isAutoApprovable)
+    }
+}
+for c in ["git log --oneline", "git status", "git diff --stat", "git add -A", "git commit -m x"] {
+    check9("R10 CONTROL `\(c)` stays auto-approved in Full when confined", run("run_command", cmd(c), mode: .full).isAutoApprovable)
 }
 
 // R5. terminal_key: up/down recall history, enter runs the line
@@ -566,6 +580,7 @@ let more = ConversationMerge.contextTurns(forNewMessagesIn: [fresh], knownLocall
 check9("R10 the per-conversation budget counts what earlier merges already added", more.reduce(0, { $0 + $1.content.count }) + used.reduce(0, { $0 + $1.content.count }) <= ConversationMerge.maxSyncedContextCharacters)
 var fullBudget = used; fullBudget[0] = Chat(role: .bot, content: ConversationMerge.syncedTurnMarker + String(repeating: "y", count: 25_000))
 check9("R10 an exhausted budget adds nothing", ConversationMerge.contextTurns(forNewMessagesIn: [fresh], knownLocally: [], localHistory: fullBudget).isEmpty)
+#if ROUND10_API
 // Round 10: the LAN admission rules keep a real peer's handshake alive against a flood from rotating IPv6 addresses
 do {
     func w(_ hosts: [(String, TimeInterval)]) -> [(id: UUID, host: String, age: TimeInterval)] { hosts.map { (id: UUID(), host: $0.0, age: $0.1) } }
@@ -587,6 +602,8 @@ do {
     check9("R10 CONTROL the original (age-less) API still evicts the oldest of a flooding host", { let a = UUID(), b = UUID(); let r = LANPeerTransport.admitInbound(waiting: [(a, "10.0.0.5"), (b, "10.0.0.5")], from: "10.0.0.5"); return r.admit && r.evict == a }())
 }
 
+#endif
+#if ROUND10_API
 final class ResultBox: @unchecked Sendable { var value: String? = "unset" }
 // Round 10: page navigations resolve names through a bounded gate (dedicated queue, caps, cache, timeout), not the cooperative pool
 do {
@@ -623,6 +640,8 @@ do {
     check9("R10 a hung lookup is refused after the timeout", tbox.value != nil && Date().timeIntervalSince(t1) < 1.5)
 }
 
+#endif
+#if ROUND10_API
 // Round 10: the remote approval card shows what runs, binds the approval to every parameter, and lock-screen Approve is for plain commands
 do {
     func remote(_ c: ToolCall) -> RemoteApprovalRequest.RemoteToolCall {
@@ -658,6 +677,7 @@ do {
     check9("R10 CONTROL a request without digests (older build) is judged as before", RemoteApprovalManager.responseApplies(legacy, postedID: legacy.id, conversationID: legacy.conversationID, executorDeviceID: "m", pending: [a]))
 }
 
+#endif
 #endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")

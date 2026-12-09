@@ -3965,6 +3965,13 @@ enum ToolSafetyVerifier {
                 return nil // keep needsApproval
             }
             if hasAssignmentPrefix(cmd) { return nil }
+            // `git log --output=Package.swift` writes git's text (commit messages an attacker chose) into a file: a build
+            // configuration or a script becomes a program. The seatbelt only guards `.git`, so this one asks (round 10).
+            if binary == "git", let words = ShellWords.split(cmd), words.contains(where: { w in
+                guard w.text.hasPrefix("--") else { return false }
+                let name = w.text.split(separator: "=", maxSplits: 1).first.map(String.init) ?? w.text
+                return name.count >= 4 && "--output".hasPrefix(name)
+            }) { return nil }
             if context.isWhitelistedBinary(binary),
                !matchesAny(cmd, patterns: elevatedRiskShellPatterns) {
                 return .safe(reason: "Full Auto: whitelisted binary '\(binary)' without elevated-risk flags")

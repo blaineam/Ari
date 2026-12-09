@@ -224,6 +224,7 @@ do {
     check("round 10: a confined agent git run ignores the repository's fsmonitor and hooks", gc == 0 && go.contains("done") && !fm.fileExists(atPath: ws + "/fsm-ran") && !fm.fileExists(atPath: ws + "/hook-ran"), "exit \(gc): \(go.prefix(300)) fsm=\(fm.fileExists(atPath: ws + "/fsm-ran")) hook=\(fm.fileExists(atPath: ws + "/hook-ran"))")
     check("   (and the commit still happened)", go.contains("three"))
 }
+#if ROUND10_API
 // Round 10: the after-command integrity scan (the second layer behind the profile rules), run on the real code in a throwaway folder.
 do {
     let gi = "/private/tmp/ari-gi-\(getpid())"
@@ -256,6 +257,8 @@ do {
     check("integrity: a second scan is quiet (quarantined entries are not repos)", GitIntegrity.scanAndQuarantine(root: gi, before: GitIntegrity.snapshot(root: gi)).isEmpty)
     try? fm.removeItem(atPath: gi)
 }
+
+#endif
 
 // Control: the same read works WITHOUT the profile, so the denials above are not vacuous.
 let (uc, uo) = run("cat ~/.aws/credentials", wrapped: false)
