@@ -687,7 +687,7 @@ final class CodeSessionToolExecutionTests: CodeSessionManagerTestCase {
 
     func testSubagentAllowlistBlocksToolsOutsideThePolicy() async throws {
         try put("a.txt", "A")
-        let err: Error? = await m.withSubagentContext(allowlist: ["read_file", "batch"], systemPrompt: "sub", nativeTools: nil) {
+        let err: Error? = try await m.withSubagentContext(allowlist: ["read_file", "batch"], systemPrompt: "sub", nativeTools: nil) {
             XCTAssertEqual(m.subagentDepth, 1)
             XCTAssertEqual(m.subagentSystemPromptOverride, "sub")
             let read = try? await run("read_file", ["path": "a.txt"])

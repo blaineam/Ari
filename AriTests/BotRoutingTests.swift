@@ -308,7 +308,7 @@ final class BotRoutingTests: XCTestCase {
         ProviderStub.enqueue(openAIStream("sub"))
         let bot = makeBot(.openai)
         let tools: [[String: Any]] = [["type": "function", "function": ["name": "read_file"]]]
-        _ = await CodeSessionManager.shared.withSubagentContext(allowlist: ["read_file"],
+        _ = try await CodeSessionManager.shared.withSubagentContext(allowlist: ["read_file"],
                                                                 systemPrompt: "SUBAGENT ROLE", nativeTools: tools) {
             await bot.respond(to: "go zqbot", isUsingSpeech: false)
         }
