@@ -20,6 +20,9 @@ func ctx(envProtection: Bool = true, confined: Bool = true) -> ToolSafetyContext
     #if ROUND7
     c.shellConfined = confined
     #endif
+    #if ROUND9_API
+    c.workspaceRoots = ["/private/tmp/ari-ws"]
+    #endif
     return c
 }
 func run(_ tool: String, _ params: [String: String], mode: CodeSessionAutoMode, confined: Bool = true) -> ToolSafetyVerdict {
@@ -390,6 +393,46 @@ for c in ["git log -p --all", "cd sub && git show HEAD", "git diff HEAD~1 | head
 for c in ["echo digit", "ls .github", "cat gitignore.txt", "swift build"] {
     check9("R10 CONTROL commandMentionsGit false: \(c)", !CodeSessionManager.commandMentionsGit(c))
 }
+
+// Round 10: app_open judges the REAL file (a tracked symlink `notes.txt -> scripts/build` is a program to Launch Services)
+do {
+    let fm = FileManager.default
+    let w = "/private/tmp/ari-ws"
+    try? fm.createDirectory(atPath: w + "/scripts", withIntermediateDirectories: true)
+    try? "#!/bin/sh\necho x\n".write(toFile: w + "/scripts/build", atomically: true, encoding: .utf8)
+    chmod(w + "/scripts/build", 0o755)
+    try? "plain".write(toFile: w + "/readme.txt", atomically: true, encoding: .utf8)
+    try? "plain".write(toFile: w + "/real.pdf", atomically: true, encoding: .utf8)
+    chmod(w + "/real.pdf", 0o755)
+    try? fm.removeItem(atPath: w + "/notes.txt"); try? fm.removeItem(atPath: w + "/doc.txt"); try? fm.removeItem(atPath: w + "/link2.txt")
+    try? fm.createSymbolicLink(atPath: w + "/notes.txt", withDestinationPath: "scripts/build")
+    try? fm.createSymbolicLink(atPath: w + "/doc.txt", withDestinationPath: "readme.txt")
+    try? fm.createDirectory(atPath: w + "/Evil.app/Contents", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: w + "/dirlink", withIntermediateDirectories: true)
+    try? fm.removeItem(atPath: w + "/viaDir"); try? fm.createSymbolicLink(atPath: w + "/viaDir", withDestinationPath: "scripts")
+    for f in ["notes.txt", "scripts/build", "Evil.app", "real.pdf", "viaDir/build", "doc.txt"] {
+        for m in [CodeSessionAutoMode.smart, .full] {
+            check9("[\(m)] R10 EXPLOIT app_open \(f) (symlink to a program / executable / bundle / symlinked folder) is not auto-approved", !run("app_open", ["path": f], mode: m).isAutoApprovable)
+        }
+    }
+    check9("R10 CONTROL app_open readme.txt (plain file) stays auto-approved", run("app_open", ["path": "readme.txt"], mode: .smart).isAutoApprovable)
+    check9("R10 CONTROL app_open of a not yet existing .pdf is judged by extension", run("app_open", ["path": "nothere.pdf"], mode: .smart).isAutoApprovable)
+    for f in ["notes.txt", "doc.txt", "Evil.app", "viaDir"] { try? fm.removeItem(atPath: w + "/" + f) }
+}
+
+#if ROUND9_API
+// Round 10: numeric spellings of a PUBLIC address are not LAN names (the saved API key and every prompt went to 8.8.8.8 over HTTP)
+for h in ["134744072", "0x08080808", "0x8.0x8.0x8.0x8", "010.1.1.1", "8.8.8", "8.526344", "16843009", "08", "1e3", "0x", "9999999999"] {
+    check9("R10 EXPLOIT isLocalOrPrivateHost refuses numeric public spelling \(h)", !EndpointValidator.isLocalOrPrivateHost(h))
+}
+for h in ["2130706433", "0x7f000001", "127.1", "0x7f.1", "10.1", "0xc0a80101", "3232235777", "012.0.0.1", "0300.0250.0.1", "localhost", "nas", "mac-studio", "192.168.1.5", "10.0.0.10",
+          "fd00::1", "fe80::1%en0", "[::1]", "nas.local.", "100.100.1.1", "3dprinter", "cafe"] {
+    check9("R10 CONTROL isLocalOrPrivateHost accepts \(h)", EndpointValidator.isLocalOrPrivateHost(h))
+}
+for h in ["8.8.8.8", "1.1.1.1", "example.com", "100.1.1.1", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
+    check9("R10 CONTROL isLocalOrPrivateHost still refuses \(h)", !EndpointValidator.isLocalOrPrivateHost(h))
+}
+#endif
 
 // R5. terminal_key: up/down recall history, enter runs the line
 for key in ["up", "down", "enter", "return", "tab", "Up", "ENTER"] {

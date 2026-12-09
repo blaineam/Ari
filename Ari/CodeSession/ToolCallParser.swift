@@ -3735,7 +3735,7 @@ enum ToolSafetyVerifier {
                 return .needsApproval(reason: "Opening with a specific app (\(app)) needs your OK")
             }
             if let path = call.parameters["path"], context.isPathConfined(path) {
-                if opensAsProgram(path) {
+                if opensAsProgram(path) || opensAsProgramOnDisk(path, roots: context.workspaceRoots) {
                     return .needsApproval(reason: "Opening this file type can run it: \(path)")
                 }
                 return .safe(reason: "Open workspace file with app")
@@ -4253,6 +4253,31 @@ enum ToolSafetyVerifier {
     static func opensAsProgram(_ path: String) -> Bool {
         let ext = (path as NSString).pathExtension.lowercased()
         return !passiveDocumentExtensions.contains(ext)
+    }
+
+    /// What the path really is (round 10). The extension check is lexical, but Launch Services decides by the real file: a tracked
+    /// symlink `notes.txt -> scripts/build` (git keeps symlinks and the execute bit) is a `.txt` here and a program there. A
+    /// symlink, a folder (an app or package bundle) or any file with an execute bit is asked about, and so is a symlink target
+    /// whose own extension is not passive. A path that cannot be found under any root is judged by its extension alone (the
+    /// executor then reports "not found").
+    static func opensAsProgramOnDisk(_ path: String, roots: [String]) -> Bool {
+        let fm = FileManager.default
+        for root in roots {
+            let full = (root.hasSuffix("/") ? root : root + "/") + path
+            var st = stat()
+            guard lstat(full, &st) == 0 else { continue }
+            if (st.st_mode & S_IFMT) == S_IFLNK { return true }
+            if (st.st_mode & S_IFMT) == S_IFDIR { return true }
+            if st.st_mode & 0o111 != 0 { return true }
+            let real = (try? fm.destinationOfSymbolicLink(atPath: full)) ?? ""
+            if !real.isEmpty && opensAsProgram(real) { return true }
+            // A parent folder that is a symlink: the resolved file is judged too.
+            let resolved = URL(fileURLWithPath: full).resolvingSymlinksInPath().path
+            if opensAsProgram(resolved) { return true }
+            var st2 = stat()
+            if stat(resolved, &st2) == 0, st2.st_mode & 0o111 != 0 { return true }
+        }
+        return false
     }
 
     static let passiveDocumentExtensions: Set<String> = [

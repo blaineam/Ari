@@ -164,6 +164,17 @@ enum EndpointValidator {
 
         if host == "localhost" { return true }
 
+        // Round 10: numeric spellings are addresses, not names. `inet_aton` and `getaddrinfo` read `134744072` and `0x08080808`
+        // as 8.8.8.8, `010.1.1.1` as 8.1.1.1 (octal), `0x7f.1` as 127.0.0.1 and `10.1` as 10.0.0.1, so a shared Shortcut could point
+        // the saved API key and every prompt at a public host while the old single-label and `Int()` tests called it LAN. The
+        // address is canonicalised the way the resolver does and judged in dotted form; a numeric-looking host the resolver
+        // would not accept is refused.
+        if let first = host.first, first.isNumber, host.allSatisfy({ $0.isHexDigit || $0 == "." || $0 == "x" }) {
+            var addr = in_addr()
+            guard inet_aton(host, &addr) != 0 else { return false }
+            host = String(cString: inet_ntoa(addr))   // dotted form: judged by the IPv4 rules below
+        }
+
         // Private-network name suffixes.
         for suffix in privateNetworkSuffixes where host.hasSuffix(suffix) {
             return true

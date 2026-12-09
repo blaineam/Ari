@@ -3032,10 +3032,12 @@ class CodeSessionManager: ObservableObject {
                 } else if call.tool == "todowrite" {
                     queued.status = .approved
                     print("🛠️ [CodeSession] Auto-approved todowrite (in-memory only)")
-                } else if ["memory_list", "memory_search", "memory_add", "memory_delete", "memory_update"].contains(call.tool) {
-                    // Local durable memory — always auto-approve (no external side effects)
+                } else if ["memory_list", "memory_search"].contains(call.tool) {
+                    // Reading the saved notes. Round 10: adding, changing and deleting a note are NOT auto-approved here (they
+                    // were, in this branch only, so the default Off mode let a fetched page plant a standing "instruction" in
+                    // every later session's prompt, or erase the user's own notes); they follow the verifier (always ask).
                     queued.status = .approved
-                    print("🛠️ [CodeSession] Auto-approved \(call.tool) (cross-session memory)")
+                    print("🛠️ [CodeSession] Auto-approved \(call.tool) (cross-session memory read)")
                 } else if autoApproveReadCommands && call.tool == "run_command",
                           let cmd = call.parameters["command"],
                           // Every simple command the shell would run must be read-only,

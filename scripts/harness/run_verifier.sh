@@ -41,6 +41,17 @@ try:
     merge = "enum ConversationMerge {\n    static let maxContextTurnsPerMerge = 40\n    static let maxContextTurnCharacters = 32_000\n" + grab(ms, "    static func contextTurns") + "}\n"
 except ValueError:
     pass
+# Round 10: the real EndpointValidator.isLocalOrPrivateHost (the file itself needs SwiftUI/SwiftProtobuf).
+endpoint = ""
+try:
+    ms2 = open("Ari/Cloud/ModelClients.swift").read()
+    ea = ms2.index("    private static let privateNetworkSuffixes")
+    fa = ms2.index("    static func isLocalOrPrivateHost")
+    fb = ms2.index("\n    }\n", fa) + 7
+    endpoint = "enum EndpointValidator {\n" + ms2[ea:ms2.index("    /// True for hosts that can only be on the user's own network")] + ms2[fa:fb] + "}\n"
+except ValueError:
+    pass
+merge += endpoint
 sub=open("Ari/CodeSession/SubAgentRunner.swift").read()
 m=re.search(r"enum SubAgentMode: String, Sendable \{.*?\n\}\n",sub,re.S)
 open(out+"/generated_real.swift","w").write("import Foundation\nenum CodeSessionManager {\n"+body+"\n}\n"+merge+m.group(0))
