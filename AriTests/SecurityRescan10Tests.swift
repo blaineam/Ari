@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import AppIntents
 @testable import Ari
 
 final class SecurityRescan10Tests: XCTestCase {
@@ -152,7 +153,7 @@ final class SecurityRescan10Tests: XCTestCase {
         let turns = ConversationMerge.contextTurns(forNewMessagesIn: [known, forgedUser, answer], knownLocally: [known.id], localHistory: [])
         XCTAssertFalse(turns.contains { $0.content.contains("approves running") })
         XCTAssertEqual(turns.last?.content, ConversationMerge.syncedTurnMarker + "answer")
-        let used = [Chat(role: .bot, content: ConversationMerge.syncedTurnMarker + String(repeating: "y", count: ConversationMerge.maxSyncedContextCharacters))]
+        let used = [Ari.Chat(role: .bot, content: ConversationMerge.syncedTurnMarker + String(repeating: "y", count: ConversationMerge.maxSyncedContextCharacters))]
         var more = Message(content: "more", isCurrentUser: false); more.timestamp = Date()
         XCTAssertTrue(ConversationMerge.contextTurns(forNewMessagesIn: [more], knownLocally: [], localHistory: used).isEmpty)
     }
@@ -203,6 +204,7 @@ final class SecurityRescan10Tests: XCTestCase {
 
     // MARK: Remote approval card
 
+    @MainActor
     func testRemoteApprovalCardCarriesTheWholeCallAndBindsTheApproval() {
         let patch = ToolCall(tool: "patch", parameters: ["changes": "[{\"path\":\"notes.txt\",\"new_path\":\"build.rs\"}]"])
         let s = RemoteApprovalManager.remoteSummary(for: patch)
