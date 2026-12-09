@@ -219,7 +219,9 @@ final class PTYShellSession: ObservableObject, Identifiable, TerminalByteStream 
     func stop() {
         guard isAlive || process != nil || unixTask != nil else { return }
         generation += 1
-        sendControl("kill 0")
+        // Round 15: written NOW (a short bounded retry), not from a background queue: `cleanupHandles()` below unlinks the FIFO at once, so the async write
+        // opened a path that no longer existed and the helper never got `kill 0`. A shell that ignores SIGHUP (nohup, trap '' HUP) then outlived the closed tab.
+        sendControlNow("kill 0")
         if let process, process.isRunning {
             process.terminate()
         }
@@ -377,6 +379,22 @@ final class PTYShellSession: ObservableObject, Identifiable, TerminalByteStream 
                 if errno != ENXIO { return }
                 usleep(25_000)
             }
+        }
+    }
+
+    /// Write one line to the control FIFO on the calling thread, retrying ENXIO ("no reader at this instant") for at most about 100 ms.
+    private func sendControlNow(_ line: String) {
+        guard let path = controlFIFOPath else { return }
+        let payload = Data((line + "\n").utf8)
+        for _ in 0..<10 {
+            let fd = open(path, O_WRONLY | O_NONBLOCK)
+            if fd >= 0 {
+                _ = payload.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+                close(fd)
+                return
+            }
+            if errno != ENXIO { return }
+            usleep(10_000)
         }
     }
 

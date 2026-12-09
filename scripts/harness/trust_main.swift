@@ -528,6 +528,30 @@ do {
     check("CONTROL [toctou]: an include inside .git is vouched for", WorkspaceTrust.isTrusted(root: r3) && (snapshotGit(["rev-parse", "HEAD"], in: d3) ?? "").count >= 40)
 }
 
+
+#if ROUND15_API
+do {
+    // 6e. Output chunks that split a multi-byte character are carried, not dropped.
+    let text = "ok héllo 日本語 😀 end ✓ " + String(repeating: "ü日😀", count: 50) + "\n[git-integrity marker]\n"
+    let bytes = Array(text.utf8)
+    var allMatch = true, oldDrops = 0
+    for cut in 1..<bytes.count {
+        let c = Utf8Carry()
+        let got = c.feed(Data(bytes[..<cut])) + c.feed(Data(bytes[cut...])) + c.flush()
+        if got != text { allMatch = false }
+        if String(data: Data(bytes[..<cut]), encoding: .utf8) == nil { oldDrops += 1 }   // what the old reader did with such a chunk: drop it
+    }
+    check("EXPLOIT [utf8 chunks]: every split point of a CJK/emoji stream reassembles exactly (old reader dropped \(oldDrops) of \(bytes.count - 1) first chunks)", allMatch && oldDrops > 0, exploit: true)
+    let c3 = Utf8Carry()
+    var three = ""
+    for b in bytes { three += c3.feed(Data([b])) }
+    three += c3.flush()
+    check("EXPLOIT [utf8 chunks]: one byte at a time reassembles exactly", three == text, exploit: true)
+    let bad = Utf8Carry()
+    check("CONTROL [utf8 chunks]: invalid bytes become replacement characters, nothing is lost around them", bad.feed(Data([0x61, 0xFF, 0x62, 0xE6, 0x97])) + bad.flush() == "a\u{FFFD}b\u{FFFD}")
+}
+#endif
+
 #endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases (\(exploitFailures) exploit cases)")

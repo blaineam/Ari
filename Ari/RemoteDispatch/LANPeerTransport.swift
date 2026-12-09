@@ -115,6 +115,16 @@ final class LANPeerTransport {
     /// Peers we already have a connection to, so browse updates don't stack up
     /// duplicate dials to the same device.
     private var dialedEndpoints: Set<String> = []
+    /// Round 15: outbound dials are bounded. A device on the same Wi-Fi can advertise hundreds of `_ari-dispatch._tcp` services under made-up names; each
+    /// was dialed, failed its TLS-PSK handshake, was forgotten and dialed again on the next browse update (a standing handshake loop).
+    static let maxOutboundDials = 8
+    /// Failed handshakes per peer name and the earliest time that name may be dialed again.
+    private var dialFailures: [String: Int] = [:]
+    private var dialNotBefore: [String: Date] = [:]
+    /// 30 s after the first failure, doubling, at most 10 minutes.
+    static func dialBackoff(failures: Int) -> TimeInterval { min(600, 30 * pow(2, Double(max(0, min(failures, 10) - 1)))) }
+    /// A Bonjour service name Ari dials: a device id (UUID).
+    static func isDialableName(_ name: String) -> Bool { UUID(uuidString: name) != nil }
     private var isStarted = false
     private var psk: Data?
 
@@ -491,7 +501,7 @@ final class LANPeerTransport {
 
     private func handleBrowse(_ results: Set<NWBrowser.Result>) {
         for result in results {
-            guard case .service(let name, _, _, _) = result.endpoint else { continue }
+            guard case .service(let name, _, _, _) = result.endpoint, Self.isDialableName(name) else { continue }
             considerDial(peerName: name, endpoint: result.endpoint)
         }
     }
@@ -513,6 +523,10 @@ final class LANPeerTransport {
         // otherwise dial simultaneously, leaving two half-used connections.
         // The lexicographically smaller id dials; the other one listens.
         guard Self.shouldDial(localID: deviceID, peerName: name) else { return }
+
+        // Round 15: at most `maxOutboundDials` in flight, and a name whose handshake failed waits out its backoff.
+        guard dialedEndpoints.count < Self.maxOutboundDials else { return }
+        if let notBefore = dialNotBefore[name], notBefore > Date() { return }
 
         dialedEndpoints.insert(name)
         let connection = NWConnection(to: endpoint, using: makeParameters())
@@ -625,6 +639,7 @@ final class LANPeerTransport {
                 // reads as a failure to register and sent me looking for a bug
                 // that wasn't there.
                 self.connections[id] = connection
+                if let peerName { self.dialFailures[peerName] = nil; self.dialNotBefore[peerName] = nil }
                 DispatchDiagnosticLog.log("LAN peer CONNECTED (\(outbound ? "outbound" : "inbound")) \(peerName ?? "-") — peers now \(self.connections.count)")
                 // A peer that just arrived holds none of the attachments this
                 // device has already offered. Watching a peer COUNT would miss
@@ -649,6 +664,11 @@ final class LANPeerTransport {
                 if case .tls = error {
                     self.log.error("PEER-REJECTED: \(error.localizedDescription, privacy: .public)")
                     DispatchDiagnosticLog.log("LAN peer handshake rejected \(peerName ?? "-"): \(error.localizedDescription)")
+                    if let peerName, self.dialFailures.count < 256 || self.dialFailures[peerName] != nil {
+                        let n = (self.dialFailures[peerName] ?? 0) + 1
+                        self.dialFailures[peerName] = n
+                        self.dialNotBefore[peerName] = Date().addingTimeInterval(Self.dialBackoff(failures: n))
+                    }
                     connection.cancel()
                 }
             default:

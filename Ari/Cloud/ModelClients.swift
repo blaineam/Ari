@@ -70,6 +70,18 @@ enum ModelProvider: String, CaseIterable, Codable {
 }
 
 // MARK: - Shared Error Types
+/// Round 15: bounds for streamed model responses.
+enum ModelStreamLimits {
+    /// One SSE / NDJSON line (a custom or compromised endpoint streaming a body with no newline used to be re-decoded after every byte).
+    static let maxLineBytes = 4 * 1024 * 1024
+    /// The text of one reply kept in memory (and re-published to the UI after every chunk).
+    static let maxContentBytes = 16 * 1024 * 1024
+    /// Appends `piece` while the reply is under the cap; later pieces are dropped.
+    static func append(_ whole: inout String, _ piece: String) {
+        if whole.utf8.count < maxContentBytes { whole += piece }
+    }
+}
+
 enum ModelError: LocalizedError {
     case invalidURL
     case httpError(Int)
@@ -685,12 +697,13 @@ extension CloudModelClient {
         // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
+            // Round 15: split on the newline BYTE and decode only a complete line (the old code re-decoded the whole buffer after every byte, O(n^2) for a body
+            // with no newline, and the buffer was unbounded), with a cap on one line.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
                 continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
 
             // Process complete lines (lines ending with \n)
             var remaining = bufferString
@@ -727,7 +740,7 @@ extension CloudModelClient {
                    let firstChoice = choices.first,
                    let delta = firstChoice["delta"] as? [String: Any] {
                     if let content = delta["content"] as? String {
-                        fullContent += content
+                        ModelStreamLimits.append(&fullContent, content)
                         await setOutput(to: fullContent)
                     }
                     if let toolDeltas = delta["tool_calls"] as? [[String: Any]] {
@@ -950,12 +963,13 @@ extension CloudModelClient {
         // Parse SSE stream for Responses API with proper UTF-8 handling
         for try await byte in bytes {
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
+            // Round 15: split on the newline BYTE and decode only a complete line (the old code re-decoded the whole buffer after every byte, O(n^2) for a body
+            // with no newline, and the buffer was unbounded), with a cap on one line.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
                 continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
 
             // Process complete lines (lines ending with \n)
             var remaining = bufferString
@@ -993,7 +1007,7 @@ extension CloudModelClient {
                     else if type == "response.output_text.delta" {
                         // Try direct delta string first
                         if let delta = json["delta"] as? String {
-                            fullContent += delta
+                            ModelStreamLimits.append(&fullContent, delta)
                             print("🟢 Streaming update - total length: \(fullContent.count)")
                             await setOutput(to: fullContent)
                             // Yield to allow UI to update
@@ -1277,12 +1291,13 @@ extension CloudModelClient {
         // Parse SSE stream - Anthropic uses different event format (with proper UTF-8 handling)
         for try await byte in bytes {
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
+            // Round 15: split on the newline BYTE and decode only a complete line (the old code re-decoded the whole buffer after every byte, O(n^2) for a body
+            // with no newline, and the buffer was unbounded), with a cap on one line.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
                 continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
 
             // Process complete lines (lines ending with \n)
             var remaining = bufferString
@@ -1322,7 +1337,7 @@ extension CloudModelClient {
                         case "content_block_delta":
                             if let delta = json["delta"] as? [String: Any],
                                let text = delta["text"] as? String {
-                                fullContent += text
+                                ModelStreamLimits.append(&fullContent, text)
                                 await setOutput(to: fullContent)
                             }
                         case "message_stop":
@@ -1547,7 +1562,7 @@ extension CloudModelClient {
                 // Prefer delta (streaming); some gateways also send a final full `message`.
                 if let delta = firstChoice["delta"] as? [String: Any] {
                     if let content = delta["content"] as? String, !content.isEmpty {
-                        fullContent += content
+                        ModelStreamLimits.append(&fullContent, content)
                     }
                     // Grok often sends reasoning_content separately — ignore for tool merge
                     if let toolDeltas = delta["tool_calls"] as? [[String: Any]], !toolDeltas.isEmpty {
@@ -1609,9 +1624,12 @@ extension CloudModelClient {
         for try await byte in bytes {
             if sawDone { break }
             byteBuffer.append(byte)
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                continue // incomplete UTF-8
+            // Round 15: decode only a complete line (see the other stream parsers); one line is capped.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
+                continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
             let remaining = processSSETextBuffer(bufferString, flush: false)
             byteBuffer = remaining.data(using: .utf8) ?? Data()
             if !fullContent.isEmpty {
@@ -1627,7 +1645,8 @@ extension CloudModelClient {
         }
 
         // Flush trailing line without final newline (common on some gateways)
-        if !sawDone, !byteBuffer.isEmpty, let tail = String(data: byteBuffer, encoding: .utf8) {
+        if !sawDone, !byteBuffer.isEmpty {
+            let tail = String(decoding: byteBuffer, as: UTF8.self)
             _ = processSSETextBuffer(tail, flush: true)
         }
 
@@ -1967,7 +1986,7 @@ extension CloudModelClient {
 
                             for part in parts {
                                 if let text = part["text"] as? String {
-                                    fullContent += text
+                                    ModelStreamLimits.append(&fullContent, text)
                                     await setOutput(to: fullContent)
                                 }
                             }
@@ -2172,12 +2191,13 @@ extension CloudModelClient {
         // Parse NDJSON stream - each line is a complete JSON object (with proper UTF-8 handling)
         for try await byte in bytes {
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
+            // Round 15: split on the newline BYTE and decode only a complete line (the old code re-decoded the whole buffer after every byte, O(n^2) for a body
+            // with no newline, and the buffer was unbounded), with a cap on one line.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
                 continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
 
             // Process complete lines (lines ending with \n)
             var remaining = bufferString
@@ -2197,7 +2217,7 @@ extension CloudModelClient {
                 // Extract content from message
                 if let message = json["message"] as? [String: Any],
                    let content = message["content"] as? String {
-                    fullContent += content
+                    ModelStreamLimits.append(&fullContent, content)
                     await setOutput(to: fullContent)
                 }
 
@@ -2283,12 +2303,13 @@ extension CloudModelClient {
         // Parse NDJSON stream - each line is a complete JSON object (with proper UTF-8 handling)
         for try await byte in bytes {
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
+            // Round 15: split on the newline BYTE and decode only a complete line (the old code re-decoded the whole buffer after every byte, O(n^2) for a body
+            // with no newline, and the buffer was unbounded), with a cap on one line.
+            guard byte == 0x0A else {
+                if byteBuffer.count > ModelStreamLimits.maxLineBytes { throw ModelError.apiError("The model's response contains a line that is too large (over 4 MB).") }
                 continue
             }
+            let bufferString = String(decoding: byteBuffer, as: UTF8.self)
 
             // Process complete lines (lines ending with \n)
             var remaining = bufferString
@@ -2307,7 +2328,7 @@ extension CloudModelClient {
 
                 // Extract response text
                 if let responseText = json["response"] as? String {
-                    fullContent += responseText
+                    ModelStreamLimits.append(&fullContent, responseText)
                     await setOutput(to: fullContent)
                 }
 
@@ -2681,7 +2702,7 @@ extension CloudModelClient {
                         case "content_block_delta":
                             if let delta = innerJson["delta"] as? [String: Any],
                                let text = delta["text"] as? String {
-                                fullContent += text
+                                ModelStreamLimits.append(&fullContent, text)
                                 await setOutput(to: fullContent)
                             }
                         case "message_delta":
@@ -2697,11 +2718,11 @@ extension CloudModelClient {
                     }
                     // Handle Titan/Llama/Mistral style responses
                     else if let outputText = innerJson["outputText"] as? String {
-                        fullContent += outputText
+                        ModelStreamLimits.append(&fullContent, outputText)
                         await setOutput(to: fullContent)
                     }
                     else if let generation = innerJson["generation"] as? String {
-                        fullContent += generation
+                        ModelStreamLimits.append(&fullContent, generation)
                         await setOutput(to: fullContent)
                     }
                 }

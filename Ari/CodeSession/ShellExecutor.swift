@@ -986,8 +986,8 @@ class ShellExecutor {
 
         let stdoutBox = StreamBox()
         let stderrBox = StreamBox()
-        Self.attachStreamingReader(outPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput)
-        Self.attachStreamingReader(errPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput)
+        let outCarry = Self.attachStreamingReader(outPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput)
+        let errCarry = Self.attachStreamingReader(errPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput)
 
         // Execute with timeout using TaskGroup
         let result: CommandResult = try await withThrowingTaskGroup(of: CommandResult.self) { group in
@@ -1001,16 +1001,11 @@ class ShellExecutor {
                         // Drain any remaining buffered data
                         outPipe.fileHandleForReading.readabilityHandler = nil
                         errPipe.fileHandleForReading.readabilityHandler = nil
-                        if let tail = try? outPipe.fileHandleForReading.readToEnd(), !tail.isEmpty,
-                           let s = String(data: tail, encoding: .utf8) {
-                            stdoutBox.append(s)
-                            onOutput?(s, false)
-                        }
-                        if let tail = try? errPipe.fileHandleForReading.readToEnd(), !tail.isEmpty,
-                           let s = String(data: tail, encoding: .utf8) {
-                            stderrBox.append(s)
-                            onOutput?(s, true)
-                        }
+                        // Round 15: the tail is decoded with the stream's carried bytes (a character split across the last read is not lost).
+                        let outTail = ((try? outPipe.fileHandleForReading.readToEnd()).map { outCarry.feed($0) } ?? "") + outCarry.flush()
+                        if !outTail.isEmpty { stdoutBox.append(outTail); onOutput?(outTail, false) }
+                        let errTail = ((try? errPipe.fileHandleForReading.readToEnd()).map { errCarry.feed($0) } ?? "") + errCarry.flush()
+                        if !errTail.isEmpty { stderrBox.append(errTail); onOutput?(errTail, true) }
 
                         let stdout = stdoutBox.text
                         let stderr = stderrBox.text
@@ -1279,24 +1274,33 @@ class ShellExecutor {
         }
     }
 
+    @discardableResult
     private static func attachStreamingReader(
         _ handle: FileHandle,
         isStderr: Bool,
         box: StreamBox,
         onOutput: OutputHandler?,
         onHardLimit: (@Sendable () -> Void)? = nil
-    ) {
+    ) -> Utf8Carry {
+        let carry = Utf8Carry()
         handle.readabilityHandler = { h in
             let data = h.availableData
             if data.isEmpty {
                 h.readabilityHandler = nil
+                let rest = carry.flush()
+                if !rest.isEmpty {
+                    box.append(rest)
+                    if box.withinUILimit { onOutput?(rest, isStderr) }
+                }
                 return
             }
-            guard let chunk = String(data: data, encoding: .utf8), !chunk.isEmpty else { return }
+            let chunk = carry.feed(data)
+            guard !chunk.isEmpty else { return }
             box.append(chunk)
             if box.withinUILimit { onOutput?(chunk, isStderr) }
             if box.overHardLimit { onHardLimit?() }
         }
+        return carry
     }
 }
 

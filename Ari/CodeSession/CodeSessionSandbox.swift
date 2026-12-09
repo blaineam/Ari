@@ -1728,3 +1728,38 @@ final class NavigationDNSGate: @unchecked Sendable {
         await withCheckedContinuation { cont in check(host: host, timeout: timeout) { cont.resume(returning: $0) } }
     }
 }
+
+// MARK: - Chunked UTF-8 (round 15)
+
+/// Round 15: decodes a byte stream that arrives in arbitrary chunks. A chunk that ends inside a multi-byte character (any output over about 64 KB, or a
+/// slow producer, with CJK, accented text or emoji) used to fail `String(data:encoding:)` and the WHOLE chunk was dropped, so the model and the person
+/// saw output with holes (and a marker line could be lost). The incomplete tail is carried to the next chunk instead; invalid bytes become U+FFFD.
+final class Utf8Carry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var carry = Data()
+    /// Decodes `data` after any carried bytes; holds back a trailing incomplete sequence (at most 3 bytes).
+    func feed(_ data: Data) -> String {
+        lock.lock(); defer { lock.unlock() }
+        var buf = carry; buf.append(data)
+        carry = Data()
+        // Walk back over at most 3 continuation bytes to the last lead byte and see whether its sequence is complete.
+        var cut = buf.count
+        var i = buf.count - 1
+        var back = 0
+        while i >= 0, back < 4 {
+            let b = buf[buf.startIndex + i]
+            if b & 0xC0 == 0x80 { i -= 1; back += 1; continue }   // continuation byte
+            let need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1
+            if need > buf.count - i { cut = i }
+            break
+        }
+        carry = Data(buf[(buf.startIndex + cut)...])
+        return String(decoding: buf[buf.startIndex..<(buf.startIndex + cut)], as: UTF8.self)
+    }
+    /// Whatever is still held back, decoded with replacement characters (call once when the stream ends).
+    func flush() -> String {
+        lock.lock(); defer { lock.unlock() }
+        defer { carry = Data() }
+        return carry.isEmpty ? "" : String(decoding: carry, as: UTF8.self)
+    }
+}
