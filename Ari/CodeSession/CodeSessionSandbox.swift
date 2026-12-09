@@ -1495,15 +1495,8 @@ enum WorkspaceTrust {
     /// Largest index read; a bigger index counts as having gitlinks.
     static let maxIndexBytes = 32 * 1024 * 1024
 
-    /// True when the repository's own config names the SHA-256 object format (`extensions.objectformat`). Bounded read; anything unreadable is SHA-1.
-    static func repositoryUsesSHA256(config path: String) -> Bool {
-        guard let d = GitIntegrity.readBounded(path, limit: 1_048_576), let text = String(data: d, encoding: .utf8)?.lowercased() else { return false }
-        for line in text.split(whereSeparator: \.isNewline) {
-            let compact = line.filter { !$0.isWhitespace }
-            if compact.hasPrefix("objectformat=") { return compact == "objectformat=sha256" }
-        }
-        return false
-    }
+    /// What walking an index under one hash layout found.
+    enum IndexWalk { case clean, gitlink, malformed }
 
     /// Whether a git index file holds a gitlink entry (mode 160000). True when it is unreadable, over the cap, malformed, or carries a `link`/`sdir` extension.
     /// A missing index (a fresh repository) has none.
@@ -1518,56 +1511,68 @@ enum WorkspaceTrust {
             let body = data.prefix(data.count - h), tail = Data(data.suffix(h))
             return h == 20 ? Data(Insecure.SHA1.hash(data: body)) == tail : Data(SHA256.hash(data: body)) == tail
         }
-        var hashSize = trailerMatches(20) ? 20 : (trailerMatches(32) ? 32 : 0)
-        if hashSize == 0 {
-            // Round 17: `index.skipHash=true` (which `feature.manyFiles` turns on) leaves an all-zero trailer, and git reads such an index. That is the ONE
-            // trailer that is neither a valid checksum nor corruption. Git picks the layout from the repository's object format, so read it from the
-            // repository's own config (the same file git reads) rather than guessing from the bytes; a trailer that is neither a checksum nor all zeros stays
-            // fail-closed, and a skipped-hash index is still walked entry by entry (a malformed one still counts as having gitlinks).
-            let sha256 = repositoryUsesSHA256(config: (path as NSString).deletingLastPathComponent + "/config")
-            let h = sha256 ? 32 : 20
-            guard data.count >= 12 + h, data.suffix(h).allSatisfy({ $0 == 0 }) else { return true }
-            hashSize = h
-        }
+        if trailerMatches(20) { return walkIndex(data, hashSize: 20) != .clean }
+        if trailerMatches(32) { return walkIndex(data, hashSize: 32) != .clean }
+        // Round 17: `index.skipHash=true` (which `feature.manyFiles` turns on) leaves an all-zero trailer, and git reads such an index. That is the ONE
+        // trailer that is neither a valid checksum nor corruption; any other trailer stays fail-closed.
+        // Round 18: the layout of a zero-trailer index is NOT taken from `<gitdir>/config` (round 17 did, and a hostile workspace controls that file:
+        // `[user] objectformat = sha256` next to a SHA-1 index made the walker read the entries at the wrong stride and miss a gitlink that real git
+        // lists). With no trusted anchor the index is walked under BOTH layouts: a structurally valid walk under either that finds a gitlink (or a
+        // `link`/`sdir` extension) is a gitlink; otherwise it is clean when at least one layout walks it to the trailer with none (a legitimate skipHash
+        // index is clean under its true layout and usually malformed under the other). Malformed under both fails closed.
+        guard data.suffix(20).allSatisfy({ $0 == 0 }) else { return true }
+        let sha1 = walkIndex(data, hashSize: 20)
+        let sha256 = data.count >= 12 + 32 && data.suffix(32).allSatisfy({ $0 == 0 }) ? walkIndex(data, hashSize: 32) : IndexWalk.malformed
+        if sha1 == .gitlink || sha256 == .gitlink { return true }
+        return sha1 != .clean && sha256 != .clean
+    }
+
+    /// Walks the index entries with a fixed hash size. `.gitlink` only when the whole structure is valid (a gitlink or `link`/`sdir` extension was seen
+    /// and the walk reached the trailer exactly); anything that does not parse is `.malformed`.
+    static func walkIndex(_ data: Data, hashSize: Int) -> IndexWalk {
         let head = 42 + hashSize
-        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> IndexWalk in
             let b = raw.bindMemory(to: UInt8.self)
+            guard b.count >= 12 + hashSize else { return .malformed }
             func u32(_ o: Int) -> Int { Int(b[o]) << 24 | Int(b[o + 1]) << 16 | Int(b[o + 2]) << 8 | Int(b[o + 3]) }
-            guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return true }   // "DIRC"
+            guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return .malformed }   // "DIRC"
             let version = u32(4), count = u32(8)
-            guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return true }
+            guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return .malformed }
             let end = b.count - hashSize   // trailing checksum
             var o = 12
+            var found = false
             for _ in 0..<count {
                 let start = o
-                guard o + head <= end else { return true }
-                if u32(o + 24) & 0xF000 == 0xE000 { return true }
+                guard o + head <= end else { return .malformed }
+                if u32(o + 24) & 0xF000 == 0xE000 { found = true }
                 let flags = Int(b[o + head - 2]) << 8 | Int(b[o + head - 1])
                 var fixed = head
                 if version >= 3, flags & 0x4000 != 0 { fixed += 2 }
                 o = start + fixed
-                guard o <= end else { return true }
+                guard o <= end else { return .malformed }
                 if version == 4 {
                     while o < end, b[o] & 0x80 != 0 { o += 1 }   // varint: bytes to strip from the previous name
                     o += 1
                     while o < end, b[o] != 0 { o += 1 }
-                    guard o < end else { return true }
+                    guard o < end else { return .malformed }
                     o += 1
                 } else {
                     let nameStart = o
                     while o < end, b[o] != 0 { o += 1 }
-                    guard o < end else { return true }
+                    guard o < end else { return .malformed }
                     o = start + ((fixed + (o - nameStart) + 8) & ~7)   // each entry is padded with 1-8 NULs to a multiple of 8
                 }
-                guard o <= end else { return true }
+                guard o <= end else { return .malformed }
             }
             // Extensions: a split index (`link`) or sparse directories (`sdir`) hide entries this reader does not model.
             while o + 8 <= end {
-                if (b[o] == 0x6C && b[o + 1] == 0x69 && b[o + 2] == 0x6E && b[o + 3] == 0x6B) || (b[o] == 0x73 && b[o + 1] == 0x64 && b[o + 2] == 0x69 && b[o + 3] == 0x72) { return true }
-                o += 8 + u32(o + 4)
+                if (b[o] == 0x6C && b[o + 1] == 0x69 && b[o + 2] == 0x6E && b[o + 3] == 0x6B) || (b[o] == 0x73 && b[o + 1] == 0x64 && b[o + 2] == 0x69 && b[o + 3] == 0x72) { found = true }
+                let next = o + 8 + u32(o + 4)
+                if next > end { return .malformed }
+                o = next
             }
-            if o != end { return true }
-            return false
+            if o != end { return .malformed }
+            return found ? .gitlink : .clean
         }
     }
 

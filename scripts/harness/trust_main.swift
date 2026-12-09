@@ -643,6 +643,36 @@ do {
     try! fm.createDirectory(atPath: e + "/pre", withIntermediateDirectories: true)
     sh("/usr/bin/git init -q . && echo a > pre/a.txt && /usr/bin/git add . && /usr/bin/git commit -q -m c && mkdir -p z/emb && cd z/emb && /usr/bin/git init -q . && echo q > q && /usr/bin/git add q && /usr/bin/git commit -q -m q && cd ../.. && /usr/bin/git -c index.skipHash=true add z/emb", in: e)
     check("CONTROL [skipHash]: a gitlink in a skipped-checksum index is found", WorkspaceTrust.indexHasGitlink(e + "/.git/index"))
+    // Round 18: the layout of a zero-trailer index must not come from the (attacker-controlled) config. A SHA-1 zero-trailer index with a mode-160000
+    // entry whose trailing extension bytes ALSO parse as a clean SHA-256 index; real git reads it as SHA-1 and lists the gitlink.
+    func be32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8((v >> 16) & 255), UInt8((v >> 8) & 255), UInt8(v & 255)] }
+    func entry(_ mode: UInt32, _ name: UInt8, _ sha: [UInt8]) -> [UInt8] {
+        var e = [UInt8](repeating: 0, count: 64)
+        e.replaceSubrange(24..<28, with: be32(mode)); e.replaceSubrange(40..<60, with: sha); e[61] = 1; e[62] = name
+        return e
+    }
+    // Entry 1 is ordinary; entry 2 is the gitlink. Read as SHA-256 (74-byte heads), entry 1 swallows the front of entry 2 and entry 2 starts inside it, so
+    // the gitlink mode is never seen and the trailing "ZZZZ" extension (which git ignores) supplies a tail that parses as a clean SHA-256 index.
+    var pl = [UInt8](repeating: 0, count: 48)
+    pl[18] = 0x63; pl.replaceSubrange(24..<28, with: Array("YYYY".utf8)); pl.replaceSubrange(28..<32, with: be32(4))
+    let crafted = Data(Array("DIRC".utf8) + be32(2) + be32(2)
+        + entry(0o100644, 0x61, [0xe6, 0x9d, 0xe2, 0x9b, 0xb2, 0xd1, 0xd6, 0x43, 0x4b, 0x8b, 0x29, 0xae, 0x77, 0x5a, 0xd8, 0xc2, 0xe4, 0x8c, 0x53, 0x91])
+        + entry(0o160000, 0x62, [0x00, 0x00, 0x81, 0xa4, 0xb2, 0xd1, 0xd6, 0x43, 0x4b, 0x8b, 0x29, 0xae, 0x77, 0x5a, 0xd8, 0xc2, 0xe4, 0x8c, 0x53, 0x91])
+        + Array("ZZZZ".utf8) + be32(48) + pl + [UInt8](repeating: 0, count: 20))
+    for (label, cfg) in [("objectformat in [user]", "[user]\n\tobjectformat = sha256\n"), ("no config hint", ""), ("[extensions] sha1", "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tobjectformat = sha1\n")] {
+        let r = base + "/skip-poly-\(label.count)"
+        try! fm.createDirectory(atPath: r + "/.git", withIntermediateDirectories: true)
+        try? (("[core]\n\trepositoryformatversion = 0\n" + cfg).data(using: .utf8)!).write(to: URL(fileURLWithPath: r + "/.git/config"))
+        try? crafted.write(to: URL(fileURLWithPath: r + "/.git/index"))
+        check("EXPLOIT [skipHash layout, \(label)]: a gitlink in a zero-trailer SHA-1 index is found whatever the config says", WorkspaceTrust.indexHasGitlink(r + "/.git/index"), exploit: true)
+    }
+    // The reverse: a real SHA-256 zero-trailer index with a gitlink, config rewritten to claim SHA-1.
+    let e2 = base + "/skip-emb256"
+    try! fm.createDirectory(atPath: e2 + "/pre", withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q --object-format=sha256 . && echo a > pre/a.txt && /usr/bin/git add . && /usr/bin/git commit -q -m c && mkdir -p z/emb && cd z/emb && /usr/bin/git init -q --object-format=sha256 . && echo q > q && /usr/bin/git add q && /usr/bin/git commit -q -m q && cd ../.. && /usr/bin/git -c index.skipHash=true add z/emb", in: e2)
+    check("CONTROL [skipHash sha256]: the gitlink is found", WorkspaceTrust.indexHasGitlink(e2 + "/.git/index"))
+    try? "[user]\n\tobjectformat = sha1\n".data(using: .utf8)!.write(to: URL(fileURLWithPath: e2 + "/.git/config"))
+    check("EXPLOIT [skipHash layout, sha256 repo]: a hostile config cannot hide a gitlink in a SHA-256 zero-trailer index", WorkspaceTrust.indexHasGitlink(e2 + "/.git/index"), exploit: true)
 }
 #endif
 
