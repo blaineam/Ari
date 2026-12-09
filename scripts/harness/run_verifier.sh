@@ -69,7 +69,9 @@ try:
     sb = rs.index("    /// Called on Mac to poll for a response")
     na = rs.index("    static let notificationDescriptionLimit")
     nb = rs.index("    /// One line, no control characters, capped")
-    remote_struct = rs[ra:rb] + "enum RemoteApprovalManager {\n" + rs[sa:sb] + rs[na:nb] + "}\n"
+    xa = rs.index("    /// Largest approval request file read back")
+    xb = rs.index("\n    }\n", rs.index("nonisolated static func boundedApprovalFileData")) + 7
+    remote_struct = rs[ra:rb] + "enum RemoteApprovalManager {\n" + rs[sa:sb] + rs[na:nb] + rs[xa:xb] + "}\n"
 except ValueError:
     pass
 # Round 10: the real LAN admission rules (the file itself needs Network, CryptoKit and the app).

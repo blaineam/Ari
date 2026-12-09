@@ -1081,6 +1081,16 @@ do {
     check9("R17 CONTROL the deterministic summary keeps the original request and paths", note.contains("Fix the login bug") && note.contains("Sources/App/Login.swift") && note.contains("/Users/x/proj/Sources/App/Login.swift"))
     check9("R17 EXPLOIT the deterministic summary carries no file or command content", !note.contains("hunter2") && !note.contains("sk-SECRET") && !note.contains("password"))
     check9("R17 CONTROL the deterministic summary is bounded", CodeSessionManager.deterministicCompactionSummary(dropped: [Chat(role: .user, content: String(repeating: "a/b ", count: 100_000))]).count < 20_000)
+    // Approval request file reads are bounded.
+    let tmpA = NSTemporaryDirectory() + "ari-r17-approval-\(UUID().uuidString)"
+    try? FileManager.default.createDirectory(atPath: tmpA, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: tmpA) }
+    let bigURL = URL(fileURLWithPath: tmpA + "/ApprovalRequest_big.json"), smallURL = URL(fileURLWithPath: tmpA + "/ApprovalRequest_small.json")
+    try? Data(count: RemoteApprovalManager.maxApprovalFileBytes + 1).write(to: bigURL)
+    try? Data("{}".utf8).write(to: smallURL)
+    check9("R17 EXPLOIT an oversized ApprovalRequest file is not read into memory", RemoteApprovalManager.boundedApprovalFileData(at: bigURL) == nil)
+    check9("R17 CONTROL an ordinary request file is read", RemoteApprovalManager.boundedApprovalFileData(at: smallURL) == Data("{}".utf8))
+    check9("R17 CONTROL a missing file is nil", RemoteApprovalManager.boundedApprovalFileData(at: URL(fileURLWithPath: tmpA + "/none")) == nil)
     // The first-seen table always records a new id, even when full of young entries.
     var table: [UUID: Date] = [:]
     let now = Date()

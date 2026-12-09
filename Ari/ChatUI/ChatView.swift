@@ -1511,9 +1511,12 @@ struct ChatView: View {
             dispatchRegistry.start()
             dispatchProcessor.startMonitoring()
 
+            // Round 17: onAppear fires again (after a cover dismisses, after the view is rebuilt) and these observers were never removed, so each
+            // appearance added another set and every CloudKit signal ran the merge k times. One set, always the latest copy of this view.
+            ChatViewObservers.shared.removeAll()
             // Observe CloudKit code session signals for near-instant sync
             // Fast path: extract embedded payload from notification userInfo
-            NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
                 forName: .cloudKitCodeSessionSignal,
                 object: nil,
                 queue: .main
@@ -1525,12 +1528,12 @@ struct ChatView: View {
                 MainActor.assumeIsolated {
                     remoteCodeSessionMonitor.handleCodeSessionSignal(payloadData: payloadData)
                 }
-            }
+            })
 
             // A remote device rewrote a conversation's sync file. Merge it now
             // rather than waiting up to 3s for the dispatch poll — and, more to
             // the point, so it happens at all when the poll timer is suspended.
-            NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
                 forName: .cloudKitConversationSyncSignal,
                 object: nil,
                 queue: .main
@@ -1546,7 +1549,7 @@ struct ChatView: View {
                         chatModel: chatModel
                     )
                 }
-            }
+            })
 
             #if os(macOS)
             // Agentic loop just called browser_open → reveal the Browser
@@ -1554,7 +1557,7 @@ struct ChatView: View {
             // looking at. NotificationCenter (vs an inline .onReceive
             // modifier) keeps the body's modifier chain inside the
             // SwiftUI type-checker's complexity budget.
-            NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
                 forName: .ariAgentOpenedBrowser,
                 object: nil,
                 queue: .main
@@ -1562,9 +1565,9 @@ struct ChatView: View {
                 MainActor.assumeIsolated {
                     handleAgentOpenedBrowser()
                 }
-            }
+            })
             // Shell streaming started → reveal Terminal panel (agent primary session).
-            NotificationCenter.default.addObserver(
+            ChatViewObservers.shared.add(NotificationCenter.default.addObserver(
                 forName: TerminalConsole.activityNotification,
                 object: nil,
                 queue: .main
@@ -1580,7 +1583,7 @@ struct ChatView: View {
                         }
                     }
                 }
-            }
+            })
             #endif
 
             // Wire up the dispatch execution callback
@@ -9406,18 +9409,15 @@ struct ChatView: View {
             for _ in 0..<100 {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
 
-                // Check all pending approval request files for responses
-                let cloudURL = Storage.getCloudURL()
+                // Round 17: read only the file THIS wait posted, with a size bound. The loop used to list the whole container and read and decode
+                // every `ApprovalRequest_*` file in it, unbounded, every 3 seconds (any device able to drop files there could plant gigabytes).
                 let fm = FileManager.default
-                guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { continue }
-
-                let approvalFiles = contents.filter { $0.lastPathComponent.hasPrefix("ApprovalRequest_") }
-                for fileURL in approvalFiles {
-                    try? fm.evictUbiquitousItem(at: fileURL)
-                    guard let data = try? Data(contentsOf: fileURL),
-                          let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data),
-                          request.executorDeviceID == DeviceIdentification.deviceID,
-                          let response = request.response else { continue }
+                let fileURL = RemoteApprovalManager.approvalFileURL(postedID)
+                try? fm.evictUbiquitousItem(at: fileURL)
+                if let data = RemoteApprovalManager.boundedApprovalFileData(at: fileURL),
+                   let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data),
+                   request.executorDeviceID == DeviceIdentification.deviceID,
+                   let response = request.response {
 
                     // Only the request THIS wait posted, still fresh, naming exactly the calls
                     // pending now. Anything else (an old file, one another device dropped
@@ -9444,11 +9444,11 @@ struct ChatView: View {
                         print("🔔 [RemoteApproval] Applied remote response: \(response.rawValue)")
                         return true
                     }
-                    guard applied else { continue }
-
-                    // Clean up the file
-                    try? fm.removeItem(at: fileURL)
-                    return // Done polling
+                    if applied {
+                        // Clean up the file
+                        try? fm.removeItem(at: fileURL)
+                        return // Done polling
+                    }
                 }
 
                 // Check if approval was resolved locally (user approved on Mac directly)
@@ -15121,7 +15121,7 @@ struct ChatView: View {
                 documentContext += document.content
                 documentContext += "\n--- End of \(document.name) ---\n"
             }
-            finalPrompt = prompt + documentContext
+            finalPrompt += documentContext
         }
 
         // Get the conversation-specific bot for this execution
@@ -18037,6 +18037,18 @@ enum ChatSendPolicy {
         return (isTemplate, prompts)
     }
 
+}
+
+/// The NotificationCenter observers ChatView registers in onAppear: held here so a second appearance replaces them instead of adding a duplicate set.
+final class ChatViewObservers: @unchecked Sendable {
+    static let shared = ChatViewObservers()
+    private let lock = NSLock()
+    private var tokens: [NSObjectProtocol] = []
+    func add(_ token: NSObjectProtocol) { lock.lock(); tokens.append(token); lock.unlock() }
+    func removeAll() {
+        lock.lock(); let old = tokens; tokens = []; lock.unlock()
+        for t in old { NotificationCenter.default.removeObserver(t) }
+    }
 }
 
 // MARK: - Remote dispatch settings overrides

@@ -94,8 +94,20 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     // MARK: - File Paths
 
-    private func approvalFileURL(for requestID: UUID) -> URL {
-        Storage.getCloudURL().appendingPathComponent("\(Self.filePrefix)\(requestID.uuidString).json")
+    private func approvalFileURL(for requestID: UUID) -> URL { Self.approvalFileURL(requestID) }
+
+    nonisolated static func approvalFileURL(_ requestID: UUID) -> URL {
+        Storage.getCloudURL().appendingPathComponent("\(filePrefix)\(requestID.uuidString).json")
+    }
+
+    /// Largest approval request file read back (round 17). A request names a handful of tool calls; anything bigger is not one of ours. The read is
+    /// bounded itself, so a file that grows between a size check and the read cannot be pulled into memory whole.
+    nonisolated static let maxApprovalFileBytes = 1_048_576
+    nonisolated static func boundedApprovalFileData(at url: URL) -> Data? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        guard let d = try? h.read(upToCount: maxApprovalFileBytes + 1), d.count <= maxApprovalFileBytes else { return nil }
+        return d
     }
 
     // MARK: - Mac Side: Post Approval Request
@@ -266,7 +278,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         // Force iCloud to download latest version
         evictCachedFile(url)
 
-        guard let data = try? Data(contentsOf: url),
+        guard let data = Self.boundedApprovalFileData(at: url),
               let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) else {
             return nil
         }
