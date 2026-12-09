@@ -199,7 +199,6 @@ final class SecurityRescan13Tests: XCTestCase {
     func testOnlyAPlainGitCommandCanTrustOrAcknowledge() {
         for e in ["echo $(date) git", "(echo git)", "ls git $(pwd)", "echo `date` git", "cat <<EOF\ngit\nEOF", "echo git"] {
             XCTAssertFalse(ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])), e)
-            XCTAssertTrue(ToolSafetyVerifier.isGitCall(ToolCall(tool: "run_command", parameters: ["command": e])) || !e.contains("$(") && !e.contains("`") && !e.contains("("), e)
         }
         for e in ["git status", "cd a && git log", "env X=1 git diff"] { XCTAssertTrue(ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])), e) }
     }

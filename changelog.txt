@@ -3,6 +3,33 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 13: git in a project folder is now a decision you make. Rounds 10
+  to 12 each found another way a repository folder that arrives from somewhere
+  (a clone, a sync, a download, a shared project) could make git run a program;
+  trying to read its settings and predict that cannot be made complete, so:
+  - Ari starts no git process on its own in a folder you have not trusted. The
+    "Diff since here" snapshot (which ran git on every message, outside the
+    sandbox) is off until the folder is trusted, and a shell command that runs git
+    (git status, git diff, if/while/env forms too) asks first, in every mode.
+    Approving that card trusts the repository as it is at that moment; the git
+    tools (git_status, git_diff, git_commit ...) are unchanged (they run inside
+    Ari, no programs). Folders without a repository need nothing.
+  - Trust is per folder and is withdrawn when its git settings, hooks, attributes
+    or an included config change, or a repository appears in a subfolder; you are
+    asked again. Trust is never given from your phone, a Shortcut, an iCloud
+    dispatch or another device. Behaviour you will notice: the first shell git in
+    each project asks once; after git config edits (git remote add, git config)
+    it asks once more.
+  - Fixed along the way: a huge or sparse file in a look-alike repository folder
+    no longer freezes or exhausts memory on every command; a .git file padded with
+    blank lines, and an [include] path with ~user or ~/ in a sandboxed build, are
+    read the way git reads them (or refused); an approval is checked again when
+    the command runs, so a newer warning cannot ride on an older approval; "echo
+    $(date) git" can no longer pass for a git command; git inside if/while/env -S
+    forms is recognised; folders named like src/repositories/<x>/hooks are
+    ordinary again for agent commands (only SwiftPM's bare clones stay protected);
+    very long replies no longer freeze the chat while tool blocks are hidden;
+    a public model address cannot redirect a request to your local network.
 * Security round 12. Fixes and removals, not new exceptions:
   - A web address like http://nas%25.attacker.com/ is a public name, not your local
     "nas": a Shortcut or custom endpoint can no longer send your API key and prompts

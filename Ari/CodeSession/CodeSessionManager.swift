@@ -2802,6 +2802,18 @@ class CodeSessionManager: ObservableObject {
     /// release a git hold, and never trust a workspace (round 13).
     private var locallyApprovedCallIDs: Set<UUID> = []
 
+    /// Round 13: the explicit local decision "git may run programs in this workspace as its repository is now" (a settings switch or button calls
+    /// this; the git card's Approve does the same for the layout it showed). Never called from a remote, Shortcut, dispatch or peer path.
+    func trustGitInCurrentWorkspaces() {
+        let roots = workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }
+        WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: roots))
+    }
+
+    /// Whether git is trusted in every current workspace folder (a settings switch shows this).
+    var isGitTrustedInCurrentWorkspaces: Bool {
+        WorkspaceTrust.untrustedReason(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }) == nil
+    }
+
     private func currentHeldGitCard() -> HeldGitCard {
         let roots = workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }
         return HeldGitCard(generations: GitIntegrity.untrustedGenerations(roots: roots), trustFingerprints: WorkspaceTrust.untrustedFingerprints(roots: roots))
