@@ -60,6 +60,14 @@ class ShellExecutor {
         "dd if=/dev/"
     ]
 
+    /// Whether a failed command was stopped by the seatbelt's git protection: stderr says "not permitted" or that the
+    /// config file could not be written, and names a `.git` path (or a `git` command wrote config).
+    static func isGitSandboxDenial(stderr: String, command: String) -> Bool {
+        let low = stderr.lowercased()
+        guard low.contains("not permitted") || low.contains("could not write config file") else { return false }
+        return low.contains(".git") || (command.lowercased().contains("git ") && low.contains("config"))
+    }
+
     /// Check if a command matches a hard-blocked pattern. Returns the reason or nil.
     static func isHardBlocked(_ command: String) -> String? {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
@@ -1140,6 +1148,12 @@ class ShellExecutor {
         if timedOut {
             stderr += (stderr.isEmpty ? "" : "\n") + "[timed out after \(Int(timeout))s]"
             onOutput?("\n[timed out after \(Int(timeout))s]\n", true)
+        }
+
+        // The seatbelt lets a shell command read and commit a repository but not create `.git` or write `.git/config` or
+        // hooks (`git init`, `git clone`, `git remote add`, `git config`, `git worktree add`, `git submodule add`).
+        if Self.isGitSandboxDenial(stderr: stderr, command: commandLabel), await MainActor.run(body: { !CodeSessionSandboxPolicy.allowsShellHelper }) {
+            stderr += "\n\n[Hint: the Local Sandbox does not let shell commands create .git or write .git/config, hooks or .gitmodules, so git init, clone, remote, config, worktree and submodule cannot run here. git status, diff, log, add, commit and checkout work in the shell and as git_* tools. Ask the user to run the others in the Terminal tab (their own shell), or switch to Extended.]"
         }
 
         if stderr.contains("App Sandbox") || stderr.contains("sandbox") {

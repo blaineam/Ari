@@ -524,21 +524,49 @@ final class LANPeerTransport {
     /// Inbound connections that have not finished the TLS-PSK handshake. Anyone on the LAN can open a TCP connection
     /// without a key; each one used to be kept forever, so thousands of silent connections exhausted file descriptors.
     private var pendingInbound: Set<UUID> = []
+    /// The same connections in arrival order, with where they came from and the connection to cancel on eviction.
+    private var pendingOrder: [(id: UUID, host: String, connection: NWConnection)] = []
     static let maxPendingInbound = 8
+    /// One address may hold this many unfinished handshakes: eight silent sockets from one host used to lock every
+    /// real peer out of the inbound side for as long as it kept reconnecting.
+    static let maxPendingPerHost = 2
+
+    /// Decides whether a new unauthenticated inbound connection from `host` is admitted, and which waiting one (if any)
+    /// is dropped to make room. A host over its own cap loses its OLDEST waiting connection, not the newcomer's turn;
+    /// when the whole table is full the oldest waiting connection (whoever's) is dropped, so a flood from one address
+    /// cannot keep a real peer's connection out. Pure: tested without a network.
+    static func admitInbound(waiting: [(id: UUID, host: String)], from host: String, maxTotal: Int = maxPendingInbound, maxPerHost: Int = maxPendingPerHost) -> (admit: Bool, evict: UUID?) {
+        let mine = waiting.filter { $0.host == host }
+        if mine.count >= maxPerHost, let oldest = mine.first { return (true, oldest.id) }
+        if waiting.count >= maxTotal, let oldest = waiting.first { return (true, oldest.id) }
+        return (true, nil)
+    }
+    private static func hostString(_ endpoint: NWEndpoint) -> String {
+        if case .hostPort(let h, _) = endpoint { return "\(h)" }
+        return "unknown"
+    }
     static let maxEstablished = 32
     static let handshakeDeadline: TimeInterval = 10
 
     private func adopt(_ connection: NWConnection, outbound: Bool, peerName: String? = nil) {
         let id = UUID()
         if !outbound {
-            guard pendingInbound.count < Self.maxPendingInbound, connections.count < Self.maxEstablished else {
+            guard connections.count < Self.maxEstablished else {
                 connection.cancel()
                 return
             }
+            let host = Self.hostString(connection.endpoint)
+            let verdict = Self.admitInbound(waiting: pendingOrder.map { (id: $0.id, host: $0.host) }, from: host)
+            if let evict = verdict.evict, let i = pendingOrder.firstIndex(where: { $0.id == evict }) {
+                let old = pendingOrder.remove(at: i)
+                pendingInbound.remove(old.id)
+                old.connection.cancel()
+            }
             pendingInbound.insert(id)
+            pendingOrder.append((id: id, host: host, connection: connection))
             queue.asyncAfter(deadline: .now() + Self.handshakeDeadline) { [weak self] in
                 guard let self, self.pendingInbound.contains(id) else { return }
-                self.pendingInbound.remove(id)
+                self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }
                 if self.connections[id] == nil { connection.cancel() }
             }
         }
@@ -546,7 +574,7 @@ final class LANPeerTransport {
             guard let self else { return }
             switch state {
             case .ready:
-                self.pendingInbound.remove(id)
+                self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }
                 self.log.notice("PEER-READY outbound=\(outbound, privacy: .public) name=\(peerName ?? "inbound", privacy: .public)")
                 // Registered BEFORE the log line: reading the count first
                 // printed "peers now 0" on every successful connection, which
@@ -561,12 +589,12 @@ final class LANPeerTransport {
                 if self.isAppInstance { AttachmentLANSync.shared.peerConnected() }
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
-                self.pendingInbound.remove(id)
+                self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")
                 DispatchDiagnosticLog.log("LAN peer FAILED: \(error.localizedDescription)")
                 self.drop(id, peerName: peerName)
             case .cancelled:
-                self.pendingInbound.remove(id)
+                self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }
                 self.drop(id, peerName: peerName)
             case .waiting(let error):
                 // A handshake the other side rejects (a key that has not

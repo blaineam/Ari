@@ -176,13 +176,28 @@ enum WorkspaceSeatbelt {
 
     /// Where `git` finds the files that make it run programs: any `.git` at any depth (nested repositories,
     /// submodules, a `.git` file that points elsewhere). Case-insensitive spellings are one folder on APFS.
-    /// `.git` itself may not be created, removed or renamed (`mv .git .git.old` plus a gitfile, or a `.git` FILE in a
-    /// subfolder, redirects git to a folder whose hooks and config are writable).
+    /// `commondir` and `gitdir` redirect git's config and hooks to a folder the profile does not protect
+    /// (`echo ../../evil > .git/commondir` makes git read `evil/config` and `evil/hooks`; round 9, verified).
+    /// These names may be deleted but not created, written, renamed onto or chmod-ed.
     static let gitProtectedRegexes = [
-        #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes)(/.*)?$"#,
+        #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes|commondir|gitdir)(/.*)?$"#,
         #"/\.[gG][iI][tT][mM][oO][dD][uU][lL][eE][sS]$"#,
     ]
+    /// The `.git` entry itself (folder, gitfile or symlink): it may not be CREATED (a `.git` gitfile or a renamed-in
+    /// folder redirects git to hooks and config the profile does not cover), but it may be deleted, so
+    /// `rm -rf node_modules` with a git dependency works. Consequence: `git init`, `git clone` and `git worktree add`
+    /// in the shell fail (they also write `.git/config` and hooks); use the git_* tools or the Terminal tab.
     static let gitEntryRegex = #"/\.[gG][iI][tT]$"#
+
+    /// Package-manager folders under a workspace root where dependency repositories are cloned (SwiftPM checkouts,
+    /// npm git dependencies, CocoaPods). Git may create `.git` and its config there.
+    static let gitDependencyFolders = [".build/checkouts", ".build/repositories", "node_modules", "Pods"]
+
+    private static func regexEscape(_ s: String) -> String {
+        var out = ""
+        for c in s { if "\\.[](){}*+?^$|".contains(c) { out.append("\\") }; out.append(c) }
+        return out
+    }
 
     /// The user's real temp and cache folders (`confstr`), in the kernel's spelling.
     static func darwinUserDir(_ name: Int32) -> String? {
@@ -236,6 +251,8 @@ enum WorkspaceSeatbelt {
         // Repository files that make git (or the user's next commit) run programs, at any depth.
         var gitDeny = ""
         for re in gitProtectedRegexes { gitDeny += "    (regex #\"\(re)\")\n" }
+        var depAllow = ""
+        for r in roots { for d in gitDependencyFolders { depAllow += "    (regex #\"^\(regexEscape(r))/\(regexEscape(d))/\")\n" } }
         var persistDeny = ""
         for base in homeBases { for d in homePersistenceDeny { persistDeny += "    (subpath \"\(schemeEscape(base + "/" + d))\")\n" } }
         var tempAllow = ""
@@ -299,13 +316,22 @@ enum WorkspaceSeatbelt {
         \(allowRoots)\(tempAllow)    (subpath "/private/tmp")
             (subpath "/tmp")
         \(cachesAllowRules))
-        ;; ...except what makes git run programs on the user's next commit (hooks and config at any depth,
-        ;; .gitmodules, and the `.git` entry itself: it may not be created, removed or renamed), and the files
-        ;; that run code at login when a workspace is the home folder.
+        ;; ...except what makes git run programs on the user's next commit (hooks, config and the redirects
+        ;; `commondir`/`gitdir` at any depth, .gitmodules), the `.git` entry itself (it may not be created), and the
+        ;; files that run code at login when a workspace is the home folder.
         (deny file-write*
         \(gitDeny)\(persistDeny))
-        (deny file-write-create file-write-unlink
+        (deny file-write-create
             (regex #"\(gitEntryRegex)"))
+        ;; Deleting is harmless (a removed hook runs nothing) and needed for `rm -rf` of a folder that holds a
+        ;; cloned dependency; creating or renaming onto the same names stays denied.
+        (allow file-write-unlink
+        \(gitDeny)    (regex #"\(gitEntryRegex)"))
+        ;; Dependency checkouts: package managers clone into these. Named operations on purpose: a rule for a named
+        ;; operation outranks a `file-write*` rule whatever the order, so `file-write*` here would not lift the denials above.
+        (allow file-write-create file-write-data file-write-mode file-write-flags file-write-times file-write-xattr
+               file-write-owner file-write-setugid file-write-unlink
+        \(depAllow))
 
         ;; Idiomatic shell redirects — without these, `2>/dev/null` fails under seatbelt
         (allow file-write-data
@@ -336,7 +362,7 @@ enum WorkspaceSeatbelt {
     static func processArguments(workspaceRoot: String, command: String) -> (executable: URL, arguments: [String])? {
         guard let exec = sandboxExecURL else { return nil }
         let profile = profile(workspaceRoot: workspaceRoot)
-        let script = "cd \(shellQuote(workspaceRoot)) || exit 1; \(command)"
+        let script = "cd \(shellQuote(workspaceRoot)) || exit 1; \(buildCompatPrelude)\(command)"
         return (
             executable: exec,
             arguments: ["-p", profile, "/bin/zsh", "-c", script]
@@ -357,12 +383,28 @@ enum WorkspaceSeatbelt {
     static let scrubEnvironmentPrelude =
         "for __ari_v in $(/usr/bin/env | /usr/bin/sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | /usr/bin/grep -Ei 'KEY|TOKEN|SECRET|PASS|CRED|AUTH|PRIVATE|COOKIE|BEARER'); do case \"$__ari_v\" in SSH_AUTH_SOCK) ;; *) unset \"$__ari_v\" ;; esac; done; unset __ari_v; "
 
+    /// Shell text, run INSIDE the confined shell, that makes the common build tools work under the profile (round 9):
+    ///  * SwiftPM sandboxes manifest evaluation with its own `sandbox-exec`, which cannot nest inside this profile
+    ///    (`swift build` fails with "sandbox_apply: Operation not permitted"); the outer profile IS the sandbox, so
+    ///    `swift build|test|run|package` get `--disable-sandbox`.
+    ///  * `~/.npm/_cacache`, `~/.cargo/registry`, `~/go/pkg/mod` and `~/Library/Developer/Xcode/DerivedData` are
+    ///    read-only here: a tool whose default cache is not writable is pointed at a private folder in the temp
+    ///    directory instead (an explicit setting of the user is left alone).
+    /// Probes use `-w`, so a machine where the default location is writable keeps using it.
+    static let buildCompatPrelude =
+        "__ari_c=\"${TMPDIR:-/private/tmp}/ari-build-caches\"; /bin/mkdir -p \"$__ari_c\" 2>/dev/null; "
+        + "[ -n \"$npm_config_cache\" ] || [ -w \"$HOME/.npm/_cacache\" ] || export npm_config_cache=\"$__ari_c/npm\"; "
+        + "[ -n \"$CARGO_HOME\" ] || [ -w \"$HOME/.cargo/registry\" ] || { export CARGO_HOME=\"$__ari_c/cargo\"; export RUSTUP_HOME=\"${RUSTUP_HOME:-$HOME/.rustup}\"; }; "
+        + "[ -n \"$GOMODCACHE\" ] || [ -w \"$HOME/go/pkg/mod\" ] || export GOMODCACHE=\"$__ari_c/gomod\"; "
+        + "swift() { case \"$1\" in build|test|run|package) local __s=\"$1\"; shift; command swift \"$__s\" --disable-sandbox \"$@\" ;; *) command swift \"$@\" ;; esac; }; "
+        + "xcodebuild() { case \" $* \" in *\" -derivedDataPath \"*|*\" -version \"*|*\" -showsdks \"*|*\" -list \"*|*\" -showBuildSettings \"*|*\" -help \"*|*\" -usage \"*) command xcodebuild \"$@\" ;; *) if [ -w \"$HOME/Library/Developer/Xcode/DerivedData\" ]; then command xcodebuild \"$@\"; else command xcodebuild \"$@\" -derivedDataPath \"$__ari_c/DerivedData\"; fi ;; esac; }; "
+
     /// The one-line command the Shell Helper's `zsh -lc "$CMD"` runs for a confined command:
     /// `exec sandbox-exec -p <profile> /bin/zsh -c <command>`. Nil when sandbox-exec is missing.
     static func helperWrappedCommand(workspaceRoot: String, command: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String? {
         guard let exec = sandboxExecURL else { return nil }
         let p = profile(workspaceRoot: workspaceRoot, extraWritableRoots: extraWritableRoots, extraHomes: extraHomes)
-        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + command))"
+        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + buildCompatPrelude + command))"
     }
 
     private static func shellQuote(_ path: String) -> String {

@@ -91,7 +91,12 @@ enum ConversationMerge {
         result.isPrivate = local.isPrivate
         result.selectedProvider = local.selectedProvider
         result.selectedModel = local.selectedModel
-        result.history = local.history
+        // The model's context is not taken from the file, but the turns the file adds to the VISIBLE transcript
+        // are what this device must replay next time, or a follow-up typed after a dispatched answer is sent
+        // without that exchange (round 9: pinning `history` outright dropped the context of every synced turn).
+        // They are derived from the new messages themselves, so a forged snapshot can add to the context only
+        // text the user can read in the conversation, never a hidden turn.
+        result.history = local.history + contextTurns(forNewMessagesIn: result.messages, knownLocally: Set(local.messages.map(\.id)), localHistory: local.history)
         result.codeSessionWorkspacePaths = local.codeSessionWorkspacePaths
         result.codeSessionIsActive = local.codeSessionIsActive
 
@@ -122,6 +127,30 @@ enum ConversationMerge {
         result.adoptOrganization(from: incoming.organization)
 
         return changed(from: local, to: result) ? result : nil
+    }
+
+    /// Most turns, and most characters per turn, one merge may add to the replayed context.
+    static let maxContextTurnsPerMerge = 40
+    static let maxContextTurnCharacters = 32_000
+
+    /// The history turns for messages this device has not seen: each new message with text, in order. A new answer
+    /// whose question is a message this device already had (a prompt sent from here and answered elsewhere) brings
+    /// that question along when the history does not already end with it.
+    static func contextTurns(forNewMessagesIn messages: [Message], knownLocally: Set<UUID>, localHistory: [Chat]) -> [Chat] {
+        let sorted = messages.sorted { $0.timestamp < $1.timestamp }
+        var turns: [Chat] = []
+        func text(_ m: Message) -> String { String(m.content.prefix(maxContextTurnCharacters)) }
+        for (i, m) in sorted.enumerated() where !knownLocally.contains(m.id) {
+            let body = text(m)
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            if !m.isCurrentUser, i > 0, sorted[i - 1].isCurrentUser, knownLocally.contains(sorted[i - 1].id) {
+                let q = text(sorted[i - 1])
+                let recent = localHistory.suffix(4).contains { $0.role == .user && $0.content == q }
+                if !recent, !q.isEmpty { turns.append(Chat(role: .user, content: q)) }
+            }
+            turns.append(Chat(role: m.isCurrentUser ? .user : .bot, content: body))
+        }
+        return Array(turns.suffix(maxContextTurnsPerMerge))
     }
 
     /// Merge, reporting how significant the difference was.

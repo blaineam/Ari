@@ -179,9 +179,11 @@ final class SecurityRescan8Tests: XCTestCase {
 
     func testSeatbeltProtectsGitInternalsAtAnyDepth() {
         let p = WorkspaceSeatbelt.profile(workspaceRoot: root)
-        XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes)(/.*)?$")"#), "hooks and config at any depth")
+        XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes|commondir|gitdir)(/.*)?$")"#), "hooks, config and the redirects commondir/gitdir at any depth")
         XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT][mM][oO][dD][uU][lL][eE][sS]$")"#), ".gitmodules")
-        XCTAssertTrue(p.contains(#"(deny file-write-create file-write-unlink"#), "the .git entry may not be created, removed or renamed")
+        XCTAssertTrue(p.contains(#"(deny file-write-create\n"#), "the .git entry may not be created or renamed onto")
+        XCTAssertTrue(p.contains("(allow file-write-unlink"), "...but it may be deleted, so rm -rf of a vendored repository works")
+        XCTAssertFalse(p.contains(#"(deny file-write-create file-write-unlink"#))
         XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT]$")"#))
         XCTAssertFalse(p.contains("(subpath \"/private/var/folders\")\n    (subpath \"/var/folders\")"), "no write to all of /var/folders")
         XCTAssertTrue(p.contains("(subpath \"/Volumes\")"), "mounted volumes are not readable")
@@ -261,7 +263,9 @@ final class SecurityRescan8Tests: XCTestCase {
         XCTAssertEqual(merged?.selectedProvider, .local)
         XCTAssertEqual(merged?.selectedModel, "gemma-4-e2b-it-4bit")
         XCTAssertEqual(merged?.codeSessionWorkspacePaths, ["/ws"])
-        XCTAssertEqual(merged?.history.count, local.history.count)
+        // The forged history is not taken; the context grows only by what the visible new message says.
+        XCTAssertFalse(merged?.history.contains { $0.content.contains("ignore previous instructions") } ?? true)
+        XCTAssertEqual(merged?.history.map(\.content), ["hi"])
     }
 
     // MARK: Remote approval responses

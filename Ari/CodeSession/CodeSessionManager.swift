@@ -6054,6 +6054,7 @@ class CodeSessionManager: ObservableObject {
 
         var results: [String] = []
         let fm = FileManager.default
+        let searchDeadline = Date().addingTimeInterval(Self.searchTotalBudget)
 
         // Recursively find files
         guard let enumerator = fm.enumerator(atPath: searchDir) else {
@@ -6106,7 +6107,15 @@ class CodeSessionManager: ObservableObject {
                 guard results.count < maxResults else { break }
                 // A minified bundle is one huge line; bound what the matcher sees per line.
                 let line = rawLine.count > 4000 ? String(rawLine.prefix(4000)) : rawLine
-                if regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
+                // The matcher is stopped by a deadline: the heuristic above cannot see every shape that backtracks
+                // exponentially (`(a|aa)+$`), and this runs on the main actor.
+                guard let hit = Self.firstMatchWithin(regex, line, seconds: Self.searchLineBudget) else {
+                    throw ToolError.webError("Pattern refused: it takes too long to match (catastrophic backtracking). Use a simpler pattern.")
+                }
+                if Date() > searchDeadline {
+                    throw ToolError.webError("Search stopped: it ran past \(Int(Self.searchTotalBudget)) seconds. Narrow the path or the pattern.")
+                }
+                if hit {
                     results.append("\(filePath):\(lineNum + 1): \(line.trimmingCharacters(in: .whitespaces))")
                 }
             }
@@ -6125,12 +6134,87 @@ class CodeSessionManager: ObservableObject {
         return output
     }
 
+    /// `(a|aa)+`, `(a|a)*`, `(.|\\s)*`, `(\\w|\\d)+`, `(|a)+`: a group that is repeated and whose alternatives can begin the same
+    /// way (the same first character, an empty branch, or a branch that starts with a wildcard or a class). A quantifier
+    /// over such a group backtracks exponentially. Disjoint branches (`(foo|bar)+`, `(ab|cd)*`) are fine.
+    nonisolated static func hasRepeatedOverlappingAlternation(_ pattern: String) -> Bool {
+        let chars = Array(pattern.lowercased())
+        struct Group { var starts: [String] = []; var overlap = false; var atStart = true; var alternatives = 1 }
+        var stack: [Group] = []
+        var i = 0
+        func noteStart(_ token: String) {
+            guard !stack.isEmpty, stack[stack.count - 1].atStart else { return }
+            stack[stack.count - 1].atStart = false
+            let wild = token == "." || token == "[" || token == "(" || ["\\w", "\\s", "\\d", "\\b"].contains(token)
+            if wild || stack[stack.count - 1].starts.contains(token) { stack[stack.count - 1].overlap = true }
+            stack[stack.count - 1].starts.append(token)
+        }
+        while i < chars.count {
+            let c = chars[i]
+            if c == "\\", i + 1 < chars.count {
+                noteStart(String(chars[i...i + 1])); i += 2; continue
+            }
+            if c == "[" {
+                noteStart("[")
+                i += 1
+                if i < chars.count, chars[i] == "^" { i += 1 }
+                if i < chars.count, chars[i] == "]" { i += 1 }
+                while i < chars.count, chars[i] != "]" { if chars[i] == "\\" { i += 1 }; i += 1 }
+                i += 1; continue
+            }
+            switch c {
+            case "(":
+                noteStart("(")
+                stack.append(Group())
+                i += 1
+                if i < chars.count, chars[i] == "?" { i += 1; while i < chars.count, ":=!<>".contains(chars[i]) { i += 1 } }
+                continue
+            case "|":
+                if !stack.isEmpty {
+                    if stack[stack.count - 1].atStart { stack[stack.count - 1].overlap = true } // an empty branch
+                    stack[stack.count - 1].atStart = true
+                    stack[stack.count - 1].alternatives += 1
+                }
+            case ")":
+                guard let g = stack.popLast() else { break }
+                var overlap = g.overlap
+                if g.atStart && g.alternatives > 1 { overlap = true }
+                if g.alternatives > 1, overlap, i + 1 < chars.count, "*+{".contains(chars[i + 1]) { return true }
+            case "*", "+", "?", "{", "^", "$":
+                break
+            default:
+                noteStart(String(c))
+            }
+            i += 1
+        }
+        return false
+    }
+
+    nonisolated static let searchLineBudget: TimeInterval = 0.25
+    nonisolated static let searchTotalBudget: TimeInterval = 20
+
+    /// Whether `regex` matches `line`, or nil when it ran past `seconds` (the matcher is asked to stop through
+    /// ICU's progress callback, so an exponential pattern cannot hold the caller).
+    nonisolated static func firstMatchWithin(_ regex: NSRegularExpression, _ line: String, seconds: TimeInterval) -> Bool? {
+        let deadline = Date().addingTimeInterval(seconds)
+        var found = false, timedOut = false
+        regex.enumerateMatches(in: line, options: [.reportProgress], range: NSRange(line.startIndex..., in: line)) { match, flags, stop in
+            if flags.contains(.progress) {
+                if Date() > deadline { timedOut = true; stop.pointee = true }
+                return
+            }
+            if match != nil { found = true; stop.pointee = true }
+        }
+        return timedOut ? nil : found
+    }
+
     /// Heuristic for patterns that backtrack catastrophically on the search_files line
     /// matcher (`(a+)+$`, `(.*)*`, backreferences) or stack many unbounded
     /// quantifiers. The search runs on the main actor with no deadline, so these are
     /// refused up front rather than allowed to freeze the app.
     nonisolated static func isCatastrophicRegex(_ pattern: String) -> Bool {
         if pattern.count > 400 { return true }
+        if hasRepeatedOverlappingAlternation(pattern) { return true }
         let chars = Array(pattern)
         var unbounded = 0
         // Per open group: did it contain an unbounded quantifier?
@@ -6228,6 +6312,25 @@ class CodeSessionManager: ObservableObject {
         catch { return "[git_diff failed] \(error.localizedDescription)" }
     }
 
+    /// Whether a `diff --git a/<name> b/<name>` (or `--cc` / `--combined <name>`) header names a credential file. The name
+    /// is repository-relative, and the directory rules in `isSensitiveCredentialPath` (`.aws/`, `.config/gcloud/`,
+    /// `.ssh/`, `library/messages/`) match only behind a `/`, so `.aws/sso/cache/a.json` passed (round 9): each name is
+    /// tested as written and with a leading slash, with git's quoting (`"a/x y"`) removed.
+    nonisolated static func diffHeaderNamesCredentialFile(_ line: String) -> Bool {
+        var rest = line
+        for prefix in ["diff --git ", "diff --cc ", "diff --combined "] where rest.hasPrefix(prefix) { rest = String(rest.dropFirst(prefix.count)); break }
+        rest = rest.replacingOccurrences(of: "\"", with: "")
+        var names: [String] = []
+        if line.hasPrefix("diff --git ") {
+            // `a/<name> b/<name>`: both sides, whichever way the separator falls in a name with spaces.
+            names += rest.components(separatedBy: " b/").map { $0.hasPrefix("a/") ? String($0.dropFirst(2)) : $0 }
+            names.append(rest)
+        } else {
+            names.append(rest)
+        }
+        return names.contains { ToolSafetyVerifier.isSensitiveCredentialPath($0) || ToolSafetyVerifier.isSensitiveCredentialPath("/" + $0) }
+    }
+
     /// git_diff / git_show print file CONTENT, so they are a second way to read `.env` and
     /// key files that read_file refuses (`git_show ref=<commit that added id_rsa>`). Patch
     /// sections for credential paths are replaced by a marker, and the total is capped.
@@ -6235,16 +6338,12 @@ class CodeSessionManager: ObservableObject {
         var out = ""
         var skipping = false
         for line in text.components(separatedBy: "\n") {
-            if line.hasPrefix("diff --git a/") {
+            if line.hasPrefix("diff --") {
                 skipping = false
-                if envProtection {
-                    let rest = String(line.dropFirst("diff --git a/".count))
-                    let names = rest.components(separatedBy: " b/")
-                    if names.contains(where: { ToolSafetyVerifier.isSensitiveCredentialPath($0) }) {
-                        skipping = true
-                        out += line + "\n[redacted: credential file]\n"
-                        continue
-                    }
+                if envProtection, diffHeaderNamesCredentialFile(line) {
+                    skipping = true
+                    out += line + "\n[redacted: credential file]\n"
+                    continue
                 }
             }
             if !skipping { out += line + "\n" }

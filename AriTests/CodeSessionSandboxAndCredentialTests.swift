@@ -84,7 +84,8 @@ final class CodeSessionSandboxTests: XCTestCase {
         XCTAssertEqual(wrapped.arguments[0], "-p")
         XCTAssertEqual(wrapped.arguments[1], WorkspaceSeatbelt.profile(workspaceRoot: "/tmp/it's here"))
         XCTAssertEqual(Array(wrapped.arguments[2...3]), ["/bin/zsh", "-c"], "no login shell inside the profile: it would read the user's rc files")
-        XCTAssertEqual(wrapped.arguments[4], "cd '/tmp/it'\\''s here' || exit 1; echo hi", "single quotes in the path are escaped")
+        XCTAssertTrue(wrapped.arguments[4].hasPrefix("cd '/tmp/it'\\''s here' || exit 1; "), "single quotes in the path are escaped")
+        XCTAssertTrue(wrapped.arguments[4].hasSuffix("; echo hi"))
     }
 }
 

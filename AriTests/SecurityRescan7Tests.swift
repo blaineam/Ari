@@ -170,7 +170,8 @@ final class SecurityRescan7Tests: XCTestCase {
             XCTAssertNil(WorkspaceSeatbelt.sandboxExecURL); return
         }
         XCTAssertTrue(wrapped.hasPrefix("exec '/usr/bin/sandbox-exec' -p '(version 1)") || wrapped.hasPrefix("exec '/usr/local/bin/sandbox-exec' -p '(version 1)"))
-        XCTAssertTrue(wrapped.hasSuffix(" /bin/zsh -c 'echo '\\''a b'\\''; ls'"), "the command is one quoted argument, quotes escaped")
+        XCTAssertTrue(wrapped.hasSuffix("echo '\\''a b'\\''; ls'"), "the command is one quoted argument, quotes escaped")
+        XCTAssertTrue(wrapped.contains(" /bin/zsh -c '"))
         // The profile is one argument too: a workspace name with a quote cannot break out of it.
         XCTAssertFalse(wrapped.contains("-p (version"))
     }

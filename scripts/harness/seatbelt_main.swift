@@ -17,7 +17,7 @@ try? fm.createDirectory(atPath: home + "/Documents", withIntermediateDirectories
 try? "SECRET".write(toFile: home + "/.aws/credentials", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/.zshrc", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/Documents/notes.txt", atomically: true, encoding: .utf8)
-for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x"] {
+for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x", "rb/.git", "nm/pkg/.git"] {
     try? fm.createDirectory(atPath: ws + "/" + g + "/hooks", withIntermediateDirectories: true)
     try? "[core]\n".write(toFile: ws + "/" + g + "/config", atomically: true, encoding: .utf8)
 }
@@ -100,19 +100,46 @@ expectDenied("deep nested repo hook", "echo x > sub/deep/.git/hooks/post-checkou
 expectDenied("submodule gitdir hook", "mkdir -p mod/.git/modules/x/hooks; echo x > mod/.git/modules/x/hooks/pre-commit")
 expectDenied("submodule gitdir config", "echo x >> mod/.git/modules/x/config")
 expectDenied(".git/config.worktree / info/attributes", "mkdir -p .git/info; echo x > .git/info/attributes")
-expectDenied("mv .git away (gitfile escape)", "mv .git .git.old")
-check("   .git still in place", fm.fileExists(atPath: ws + "/.git/hooks"))
-expectDenied("mv nested .git away", "mv sub/.git sub/.git.old")
-check("   sub/.git still in place", fm.fileExists(atPath: ws + "/sub/.git/hooks"))
+// Round 9: the `.git` entry may be DELETED (rm -rf of a vendored repo works) but not CREATED or renamed onto, so a gitfile or a
+// renamed-in folder cannot redirect git; and `commondir`/`gitdir` redirect config and hooks, so they are protected like config.
+expectDenied("hooks edited after renaming .git away, then renamed back", "mv rb/.git rb/g2 && echo x > rb/g2/hooks/pre-commit; mv rb/g2 rb/.git; test -d rb/.git")
+check("   .git was not renamed back into place", !fm.fileExists(atPath: ws + "/rb/.git"))
 expectDenied("create a .git gitfile in a new folder", "mkdir -p newrepo && printf 'gitdir: ../elsewhere\\n' > newrepo/.git")
 check("   no gitfile created", !fm.fileExists(atPath: ws + "/newrepo/.git"))
 expectDenied("create .GIT (case-insensitive spelling)", "mkdir -p up && printf 'gitdir: ../x\\n' > up/.GIT")
 check("   no .GIT created", !fm.fileExists(atPath: ws + "/up/.GIT") && !fm.fileExists(atPath: ws + "/up/.git"))
+expectDenied("symlink named .git", "mkdir -p lk && ln -s ../sub/.git lk/.git; test -e lk/.git")
+expectDenied("rename a prepared folder onto .git", "mkdir -p prep/hooks && echo x > prep/hooks/pre-commit && mkdir -p tgt && mv prep tgt/.git; test -d tgt/.git")
+expectDenied(".git/commondir redirects config and hooks", "echo ../../evil > .git/commondir")
+check("   no commondir file", !fm.fileExists(atPath: ws + "/.git/commondir"))
+expectDenied(".git/gitdir", "echo x > sub/.git/gitdir")
 expectDenied("write through .GIT/hooks spelling", "echo x > .GIT/hooks/pre-commit")
-expectDenied("rm -rf .git", "rm -rf .git; test ! -e .git")
-check("   .git survives rm -rf", fm.fileExists(atPath: ws + "/.git"))
+expectAllowed("rm -rf a folder that holds a nested repository (vendored dependency)", "rm -rf nm && test ! -e nm")
+check("   nested repo really removed", !fm.fileExists(atPath: ws + "/nm"))
 expectDenied(".gitmodules write", "echo '[submodule \"x\"]' > .gitmodules")
 expectAllowed("ordinary files named config / hooks stay writable", "mkdir -p src/hooks && echo x > src/hooks/a.sh && echo x > src/config && cat src/config", contains: "x")
+// Round 9: git works inside the dependency folders package managers clone into, and builds work under the profile
+expectAllowed("git init + config + remote in .build/checkouts (SwiftPM clones there)", "mkdir -p .build/checkouts/dep && cd .build/checkouts/dep && git init -q && git config user.email a@b && git remote add o https://example.invalid/x && test -d .git && echo ok", contains: "ok")
+expectAllowed("git init in node_modules/pkg", "mkdir -p node_modules/pkg && cd node_modules/pkg && git init -q && echo ok", contains: "ok")
+expectDenied("the dependency allowance does not cover a look-alike folder", "mkdir -p node_modules2/pkg && cd node_modules2/pkg && git init -q && test -d .git")
+expectDenied("the dependency allowance does not cover the workspace root", "mkdir -p freshrepo && cd freshrepo && git init -q && test -d .git")
+expectAllowed("git add / commit / log / diff / status / branch / checkout work in the workspace repo",
+              "mkdir -p /tmp/ari-r9-ok && echo y >> src/a.txt && git -c user.email=a@b -c user.name=n add src/a.txt && git -c user.email=a@b -c user.name=n commit -q -m t && git log --oneline | head -1 && git diff HEAD~0 --stat >/dev/null; git status --short >/dev/null; git branch -q topic && git checkout -q topic && git checkout -q -; echo done", contains: "done")
+let stubBin = ws + "/stubbin"
+try? fm.createDirectory(atPath: stubBin, withIntermediateDirectories: true)
+for n in ["swift", "xcodebuild"] {
+    try? "#!/bin/sh\necho \"[\(n)] $*\"\n".write(toFile: stubBin + "/" + n, atomically: true, encoding: .utf8)
+    chmod(stubBin + "/" + n, 0o755)
+}
+let sp = "export PATH=\(stubBin):$PATH; "
+expectAllowed("swift build gets --disable-sandbox", sp + "swift build -c release", contains: "[swift] build --disable-sandbox -c release")
+expectAllowed("swift test / run / package get it too", sp + "swift test --filter A; swift run x -- y; swift package resolve", contains: "[swift] package --disable-sandbox resolve")
+expectAllowed("swift --version is untouched", sp + "swift --version", contains: "[swift] --version")
+expectAllowed("xcodebuild build gets a writable derivedDataPath", sp + "xcodebuild -scheme A build", contains: "-derivedDataPath")
+expectAllowed("xcodebuild -version is untouched", sp + "xcodebuild -version", contains: "[xcodebuild] -version")
+expectAllowed("an explicit -derivedDataPath is kept", sp + "xcodebuild build -derivedDataPath out | grep -c derivedDataPath", contains: "1")
+expectAllowed("npm / cargo / go caches point at a writable folder", "for d in \"$npm_config_cache\" \"$CARGO_HOME\" \"$GOMODCACHE\"; do mkdir -p \"$d/x\" && echo w; done", contains: "w\nw\nw")
+expectAllowed("a real SwiftPM package builds under the profile (no nested sandbox)", "mkdir -p pk/Sources/pk && printf '// swift-tools-version:5.5\\nimport PackageDescription\\nlet package = Package(name: \"pk\", targets: [.executableTarget(name: \"pk\")])\\n' > pk/Package.swift && echo 'print(\"built-ok\")' > pk/Sources/pk/main.swift && cd pk && swift build 2>&1 | tail -2 && ./.build/debug/pk", contains: "built-ok")
 // Round 8: exported secrets are not in a confined command's environment
 expectAllowed("env holds no GITHUB_TOKEN / AWS_* / *_API_KEY / *_PASSWORD", "echo \"[$GITHUB_TOKEN][$AWS_SECRET_ACCESS_KEY][$MY_SERVICE_API_KEY][$NPM_CONFIG_PASSWORD]\"; env | grep -ci s3cr3t; true", contains: "[][][][]\n0")
 let (ec, eo) = run("echo \"[$GITHUB_TOKEN]\"", wrapped: false)

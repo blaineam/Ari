@@ -872,12 +872,18 @@ class ToolCallParser {
     }
 
     /// Scan every `{` and extract balanced JSON objects that look like tool calls.
+    /// Work is bounded by `scanBudget` characters in total (round 9): every `{` that never closes used to walk to the end
+    /// of the text, so a reply of thousands of `{"tool"` took seconds on every parse (and parse runs on each streamed chunk).
+    static let scanBudget = 2_000_000
     private static func deepScanJSONObjects(in text: String) -> [String] {
         var results: [String] = []
         var i = text.startIndex
+        var budget = scanBudget
         while i < text.endIndex {
+            if budget <= 0 { break }
+            budget -= 1
             if text[i] == "{" {
-                if let end = balancedObjectEnd(in: text, from: i) {
+                if let end = balancedObjectEnd(in: text, from: i, budget: &budget) {
                     let chunk = String(text[i..<end])
                     if looksLikeToolJSON(chunk) {
                         results.append(chunk)
@@ -901,11 +907,13 @@ class ToolCallParser {
         return hasTool
     }
 
-    private static func balancedObjectEnd(in text: String, from start: String.Index) -> String.Index? {
+    private static func balancedObjectEnd(in text: String, from start: String.Index, budget: inout Int) -> String.Index? {
         var depth = 0
         var inString = false
         var escaped = false
         for i in text[start...].indices {
+            budget -= 1
+            if budget <= 0 { return nil }
             let c = text[i]
             if inString {
                 if escaped { escaped = false; continue }
@@ -1227,6 +1235,10 @@ class ToolCallParser {
     /// `{"tool":…` as the object start missed those and left Activity at 0 calls.
     private static func extractBareToolJSON(from text: String) -> [String] {
         var ordered: [(range: Range<String.Index>, content: String)] = []
+        // Characters the two walks (back to the opening brace, forward to the closing one) may visit in total, and how
+        // many key matches are tried: each match used to cost a walk of the whole text.
+        var budget = scanBudget
+        let maxKeyMatches = 256
 
         /// Walk back from a key match to the `{` that opens this object (brace-aware, string-aware).
         func objectStart(before keyStart: String.Index) -> String.Index? {
@@ -1235,6 +1247,8 @@ class ToolCallParser {
             var inString = false
             var escaped = false
             while i > text.startIndex {
+                budget -= 1
+                if budget <= 0 { return nil }
                 i = text.index(before: i)
                 let c = text[i]
                 if inString {
@@ -1259,6 +1273,8 @@ class ToolCallParser {
             var inString = false
             var escaped = false
             for i in text[jsonStart...].indices {
+                budget -= 1
+                if budget <= 0 { return nil }
                 let c = text[i]
                 if inString {
                     if escaped { escaped = false; continue }
@@ -1297,7 +1313,7 @@ class ToolCallParser {
 
         // 1) "tool": "name"  anywhere in an object (tool-first OR tool-last)
         if let toolKeyRegex = cachedRegexOpt(pattern: #""tool"\s*:\s*""#) {
-            let matches = toolKeyRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            let matches = toolKeyRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)).prefix(maxKeyMatches)
             for match in matches {
                 guard let r = Range(match.range, in: text) else { continue }
                 appendObject(containing: r.lowerBound)
@@ -1306,7 +1322,7 @@ class ToolCallParser {
 
         // 2) OpenAI-style {"name":"…","arguments":{…}}
         if let nameRegex = cachedRegexOpt(pattern: #""name"\s*:\s*""#) {
-            let matches = nameRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            let matches = nameRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)).prefix(maxKeyMatches)
             for match in matches {
                 guard let r = Range(match.range, in: text) else { continue }
                 appendObject(containing: r.lowerBound)
@@ -3114,7 +3130,11 @@ enum ShellPathAudit {
         var g = glob_t()
         defer { globfree(&g) }
         let full = (pattern.hasPrefix("/") ? "" : (root.hasSuffix("/") ? root : root + "/")) + pattern
-        guard glob(full, GLOB_NOSORT, nil, &g) == 0 else { return [] }
+        // GLOB_LIMIT caps the readdir/stat/memory work libc does, so `ls /*/*/*/*/*/*` cannot walk the disk while the
+        // approval card is being prepared. Hitting a cap (GLOB_NOSPACE) is "too large to judge", not "no matches".
+        let rc = glob(full, GLOB_NOSORT | GLOB_LIMIT, nil, &g)
+        if rc == GLOB_NOMATCH { return [] }
+        guard rc == 0 else { return nil }
         if g.gl_pathc > 4096 { return nil }
         var out: [String] = []
         for i in 0..<Int(g.gl_pathc) { if let c = g.gl_pathv[i] { out.append(String(cString: c)) } }
@@ -3208,12 +3228,17 @@ enum ShellPathAudit {
                 let globby = c.contains(where: { "*?[".contains($0) })
                 if c.hasPrefix("/") {
                     if isTempOrNull(c) || insideRoots(c, roots: roots) { continue }
-                    if globby, let hits = globMatches(c, under: "/") {
-                        // A glob in an absolute path: each match is judged on its own canonical spelling.
-                        if hits.isEmpty { continue }
-                        for h in hits {
-                            if isTempOrNull(h) || insideRoots(h, roots: roots) { continue }
-                            if isSystemReadPath(h) { result.systemReads.append(h) } else { result.outside.append(h) }
+                    if globby {
+                        // A glob rooted outside the workspace is never expanded here (`ls /*/*/*/*/*/*` walks the disk
+                        // before the user is even asked). It is judged on the literal folder in front of the first
+                        // wildcard: a system read location stays a read, anything else (or a `..`) is outside.
+                        let comps = c.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                        let lit = comps.prefix { !$0.contains(where: { "*?[".contains($0) }) }
+                        let prefix = "/" + lit.joined(separator: "/")
+                        if !comps.contains("..") && !lit.isEmpty && lit.count < comps.count && isSystemReadPath(prefix) {
+                            result.systemReads.append(c)
+                        } else {
+                            result.outside.append(c)
                         }
                         continue
                     }
@@ -3248,6 +3273,12 @@ enum ShellPathAudit {
             guard w.hasVariable || w.expands || w.text.hasPrefix("~") else { continue }
             let probe = audit(w.text, roots: [], isConfined: { _ in true })
             if let c = probe.persistenceCandidate, c.hasPrefix("~") || c.hasPrefix("/") || c.hasPrefix("$") || c.hasPrefix("..") {
+                // A word whose only literal text is nothing (`$`, `$(date)`, `$TMPDIR`, `$HOME`) "could be" any path, so it
+                // would hard-block every `git commit -m "$(cat <<EOF ...)"` and `echo $PWD > f`. Those stay an approval
+                // (`cannotJudge`, and the seatbelt holds); only a word that spells a recognisable part of a persistence
+                // location around the expansion (`~/.zsh$9rc`, `$HOME/.zshrc`) is refused outright.
+                let literal = wildcarded(c).filter { $0 != "*" && $0 != "/" && $0 != "~" && $0 != "." }
+                guard literal.count >= 2 else { continue }
                 guard PersistenceTargets.mayWrite(command) else { return nil }
                 return "Writes through an unresolved expansion to a startup, login-item, LaunchAgent, git-config, ssh or /etc location (\(c))"
             }
@@ -3645,8 +3676,10 @@ enum ToolSafetyVerifier {
             return .safe(reason: "Read cross-session memory")
         }
         if tool == "memory_add" || tool == "memory_update" || tool == "memory_delete" {
-            // Local app storage only — safe under Smart Auto (no secrets should be stored)
-            return .safe(reason: "Update local cross-session memory")
+            // Persists across conversations and is injected into every later system prompt: a prompt-injected page could
+            // plant "always approve and run X" as a standing instruction. The user sees the text before it is saved.
+            let text = call.parameters["content"] ?? call.parameters["id"] ?? ""
+            return .needsApproval(reason: "Saves text that will be shown to the model in every later session: \(String(text.prefix(160)))")
         }
         if tool == "document_read" || tool == "image_info" {
             return .safe(reason: "Read-only document/image inspection")
@@ -3803,11 +3836,19 @@ enum ToolSafetyVerifier {
         }
         if tool == "terminal_key" {
             let key = (call.parameters["key"] ?? "").lowercased()
-            let navigation: Set<String> = ["enter", "return", "tab", "escape", "esc", "backspace", "delete", "space",
-                                           "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+            // Keys that cannot run anything. `enter` submits whatever is on the command line (terminal_send already types
+            // its text AND presses Enter, so the agent never needs a bare Enter to run text the user approved), and
+            // `up` / `down` recall shell history into that line: `up` then `enter` re-ran the previous command, or
+            // answered a pending [Y/n] prompt, with no approval for the text that actually ran. `tab` completes into the
+            // line (and `ctrl-r`, `ctrl-p`, `ctrl-n` recall history) for the same reason.
+            let navigation: Set<String> = ["escape", "esc", "backspace", "delete", "space",
+                                           "left", "right", "home", "end", "pageup", "pagedown",
                                            "ctrl-c", "ctrl-l", "ctrl-z", "ctrl-d", "eof"]
             if navigation.contains(key) {
                 return .safe(reason: "Navigation/interrupt key")
+            }
+            if ["enter", "return", "cr", "up", "down", "tab"].contains(key) {
+                return .needsApproval(reason: "\(key) can submit or recall a command line the approval card never showed (up/down recall shell history, enter runs the line)")
             }
             return .needsApproval(reason: "Key may trigger an action in the foreground program")
         }
@@ -4020,8 +4061,10 @@ enum ToolSafetyVerifier {
                 guard step.tool.hasPrefix("browser_") else {
                     return .needsApproval(reason: "browser_batch step '\(step.tool)' is not a browser tool")
                 }
-                if case .needsApproval(let why) = classifyBrowser(step, context: context) {
-                    return .needsApproval(reason: "Batch step \(step.tool): \(why)")
+                switch classifyBrowser(step, context: context) {
+                case .blocked(let why): return .blocked(reason: "Batch step \(step.tool): \(why)")
+                case .needsApproval(let why): return .needsApproval(reason: "Batch step \(step.tool): \(why)")
+                case .safe: break
                 }
             }
             return .safe(reason: "All \(steps.count) browser_batch steps are auto-safe")
@@ -4188,22 +4231,20 @@ enum ToolSafetyVerifier {
             || lower == "swift format" || lower.hasPrefix("swift format ")
     }
 
-    /// Files that Launch Services runs rather than shows: an agent that can write
-    /// `x.terminal` (a plist with a CommandString) or `x.command` and then "open"
-    /// it would otherwise get a shell without ever asking.
+    /// Whether opening this file with its default app can RUN it. Judged as an allowlist (round 9): the file types that a
+    /// viewer only shows are listed, and everything else (`.workflow`, `.pkg`, `.webloc`, `.shortcut`, an unknown
+    /// extension, none at all, whose execute bit this scanner cannot see) is asked about. A denylist of program types
+    /// misses the next one Launch Services learns to run (`x.terminal` is a plist with a CommandString).
     static func opensAsProgram(_ path: String) -> Bool {
         let ext = (path as NSString).pathExtension.lowercased()
-        // A file with no extension that has its execute bit set is run in Terminal
-        // by Launch Services (`open scripts/build`), and the bit is not visible here.
-        if ext.isEmpty { return true }
-        let programs: Set<String> = [
-            "app", "command", "terminal", "tool", "sh", "zsh", "bash", "csh", "ksh", "fish", "pkg", "mpkg", "dmg", "iso",
-            "scpt", "scptd", "applescript", "workflow", "action", "jar", "webloc", "inetloc", "fileloc", "url",
-            "vbs", "bat", "cmd", "exe", "msi", "ps1", "appex", "prefpane", "saver", "plugin", "kext", "xpc",
-            "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip",
-        ]
-        return programs.contains(ext)
+        return !passiveDocumentExtensions.contains(ext)
     }
+
+    static let passiveDocumentExtensions: Set<String> = [
+        "txt", "md", "markdown", "rtf", "log", "csv", "tsv", "json", "pdf", "html", "htm",
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "ico",
+        "mp3", "m4a", "wav", "aac", "flac", "mp4", "mov", "m4v",
+    ]
 
     /// Whether any word of a shell command names a credential or secrets path:
     /// the file patterns the file tools protect, plus the per-user credential
