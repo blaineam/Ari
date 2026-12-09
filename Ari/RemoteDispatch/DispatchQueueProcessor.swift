@@ -956,8 +956,27 @@ class DispatchQueueProcessor: ObservableObject {
         // Round 12: measured from the last write by the executing device, not only from the claim (a long batch kept flapping failed/processing,
         // and the sender then dropped the real result as already handled). A paused prompt waits on purpose and is never reaped.
         if prompt.pauseRequested { return false }
-        let started = max(prompt.startedAt ?? prompt.createdAt, prompt.lastActivityAt ?? .distantPast)
+        // Round 14: a date from a peer's file counts only when it is not in the future (a few minutes of clock skew are clamped to now): a
+        // future-dated `lastActivityAt` made a prompt immortal, because `now - future` never exceeds the timeout.
+        func credible(_ d: Date?) -> Date {
+            guard let d else { return .distantPast }
+            if d > now.addingTimeInterval(5 * 60) { return .distantPast }
+            return min(d, now)
+        }
+        let started = max(credible(prompt.startedAt ?? prompt.createdAt), credible(prompt.lastActivityAt))
         return now.timeIntervalSince(started) > inFlightPromptTimeout
+    }
+
+    /// How often the device executing a prompt re-saves its file while the turn runs (round 14). The reaper measures from the last write, and one
+    /// agent turn (a build, a long web task, a video generation) can outlast `inFlightPromptTimeout`: without a heartbeat the sender's launch
+    /// prune failed a prompt that was still running and dropped its real result.
+    nonisolated static let heartbeatInterval: TimeInterval = 60
+
+    /// Re-save a still-running prompt so its `lastActivityAt` advances. Reads the file first so a cancel written meanwhile is not stomped.
+    private func writeHeartbeat(for id: UUID) {
+        guard let fresh = freshestCopy(of: id), fresh.status == .processing || fresh.status == .assigned,
+              !fresh.cancelRequested, !fresh.pauseRequested else { return }
+        updatePrompt(fresh)
     }
 
     /// Drop finished prompts from the shared directory.
@@ -1517,7 +1536,17 @@ class DispatchQueueProcessor: ObservableObject {
                             _ prompt: QueuedPrompt, _ conversationID: UUID) async -> String? {
         let task = Task { await execute(prompt, conversationID) }
         executionTasks[prompt.id] = task
+        // Round 14: a heartbeat while the turn runs, so no other device reaps it as abandoned.
+        let id = prompt.id
+        let heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(DispatchQueueProcessor.heartbeatInterval * 1_000_000_000))
+                if Task.isCancelled { break }
+                self?.writeHeartbeat(for: id)
+            }
+        }
         let result = await task.value
+        heartbeat.cancel()
         executionTasks.removeValue(forKey: prompt.id)
         return result
     }

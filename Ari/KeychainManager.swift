@@ -215,21 +215,25 @@ public final class KeychainManager {
             if Self.syncCriticalKeys.contains(key) {
                 DispatchDiagnosticLog.log("⚠️ Keychain item '\(key)' could NOT be stored in the iCloud Keychain (status \(status)) and fell back to LOCAL ONLY. Cross-device private conversations and dispatch will not work until this syncs.")
             }
-            query[kSecAttrSynchronizable as String] = false
+            // (Round 14: never on a highly sensitive item: access control plus an explicit synchronizable attribute is errSecParam.)
+            if !Self.highSensitivityKeys.contains(key) { query[kSecAttrSynchronizable as String] = false }
             status = SecItemAdd(query as CFDictionary, nil)
         }
 
         if status != errSecSuccess {
             print("Warning: [KeychainManager] Failed to store \(key): \(status)")
             if let previous {
-                // Put the old value back (same attributes as the new add, the old bytes).
+                // Put the old value back. Round 14: the restore query is built for THIS key's kind of item. It used to reuse the new add's query and, when
+                // that failed, set `kSecAttrSynchronizable = false` on it: an item with an access-control object and an explicit synchronizable attribute is
+                // rejected (errSecParam), so the restore failed for exactly the highly sensitive credential it was written to protect.
                 var restore = query
                 restore[kSecValueData as String] = previous
                 var rs = SecItemAdd(restore as CFDictionary, nil)
-                if rs != errSecSuccess && rs != errSecDuplicateItem {
+                if rs != errSecSuccess && rs != errSecDuplicateItem && !Self.highSensitivityKeys.contains(key) {
                     restore[kSecAttrSynchronizable as String] = false
                     rs = SecItemAdd(restore as CFDictionary, nil)
                 }
+                if rs == errSecDuplicateItem { rs = errSecSuccess }
                 if rs != errSecSuccess { print("Warning: [KeychainManager] Could not restore the previous value of \(key): \(rs)") }
             }
             return false

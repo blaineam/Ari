@@ -1006,6 +1006,8 @@ do {
     }
     let trusted = ctx()
     check9("R14 CONTROL a trusted workspace does not hold terminal_open", ToolSafetyVerifier.gitHoldReason(ToolCall(tool: "terminal_open", parameters: [:]), context: trusted) == nil)
+    for h in ["ai", "cm", "tk", "ws", "bd", "CM", "cm."] { check9("R14 EXPLOIT a single-label name that is a public TLD with an address is not LAN: \(h)", !EndpointValidator.isLocalOrPrivateHost(h)) }
+    for h in ["nas", "mac-studio", "ollama", "localhost", "nas.local"] { check9("R14 CONTROL an ordinary single-label LAN name is still accepted: \(h)", EndpointValidator.isLocalOrPrivateHost(h)) }
     check9("R14 EXPLOIT terminal_open is not a git invocation (cannot acknowledge a git-state report)", !ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "terminal_open", parameters: [:])))
 }
 #endif

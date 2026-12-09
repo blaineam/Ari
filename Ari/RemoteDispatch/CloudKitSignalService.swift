@@ -71,6 +71,48 @@ struct CKContainerBackend: CloudKitSignalBackend {
 
     func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
         -> (records: [CKRecord], token: CKServerChangeToken?) {
+        // Round 14: the zone can hold more changes than one server batch (the cleanup used to be a no-op, so it did); fetch every batch (bounded) and
+        // return the token of the LAST one, instead of routing only the oldest batch and advancing past the rest.
+        var records: [CKRecord] = []
+        var current = token
+        var finalToken = token
+        for _ in 0..<20 {
+            let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: current)
+            records.append(contentsOf: changes.modificationResultsByID.compactMap { _, result -> CKRecord? in
+                guard case .success(let modification) = result else { return nil }
+                return modification.record
+            })
+            finalToken = changes.changeToken
+            current = changes.changeToken
+            if !changes.moreComing { break }
+        }
+        return (records, finalToken)
+    }
+
+    func recordIDs(matching query: CKQuery, in zoneID: CKRecordZone.ID, limit: Int) async throws -> [CKRecord.ID]
+    /// Delete records; returns how many individual deletions failed.
+    func delete(recordIDs: [CKRecord.ID]) async throws -> Int
+}
+
+/// Production backend: the container's private database.
+struct CKContainerBackend: CloudKitSignalBackend {
+    let container: CKContainer
+    private var database: CKDatabase { container.privateCloudDatabase }
+
+    func accountStatus() async throws -> CKAccountStatus { try await container.accountStatus() }
+    func save(zone: CKRecordZone) async throws { _ = try await database.save(zone) }
+    func save(subscription: CKSubscription) async throws { _ = try await database.save(subscription) }
+    func save(record: CKRecord) async throws { _ = try await database.save(record) }
+    func deleteRecord(withID id: CKRecord.ID) async throws { _ = try await database.deleteRecord(withID: id) }
+
+    func changedZoneIDs(since token: CKServerChangeToken?) async throws
+        -> (zoneIDs: [CKRecordZone.ID], token: CKServerChangeToken?) {
+        let changes = try await database.databaseChanges(since: token)
+        return (changes.modifications.map(\.zoneID), changes.changeToken)
+    }
+
+    func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
+        -> (records: [CKRecord], token: CKServerChangeToken?) {
         let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
         let records: [CKRecord] = changes.modificationResultsByID.compactMap { _, result in
             guard case .success(let modification) = result else { return nil }
@@ -89,9 +131,15 @@ struct CKContainerBackend: CloudKitSignalBackend {
         }
     }
 
+    /// Round 14: the number of FAILED results. `modifyRecords` returns one entry per record, succeeded or failed, so counting the dictionary made the
+    /// round 12 cleanup loop believe every page failed and stop after the first 100.
+    static func failureCount<S: Sequence>(_ results: S) -> Int where S.Element == Result<Void, Error> {
+        results.reduce(0) { n, r in if case .failure = r { return n + 1 } else { return n } }
+    }
+
     func delete(recordIDs: [CKRecord.ID]) async throws -> Int {
-        let (_, deleteErrors) = try await database.modifyRecords(saving: [], deleting: recordIDs)
-        return deleteErrors.count
+        let (_, deleteResults) = try await database.modifyRecords(saving: [], deleting: recordIDs)
+        return CKContainerBackend.failureCount(deleteResults.values)
     }
 }
 

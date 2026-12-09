@@ -44,6 +44,11 @@ public final class Qwen4Tokenizer: Tokenizer, @unchecked Sendable {
         #"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+"#
 
     private static let reservedSpecialTokens = 276
+    /// Number of base (non-special) tokens in the checkpoint's `tiktoken.model`; also the exclusive upper bound of a valid rank.
+    static let baseVocabularySize = 248_044
+    /// A pre-tokenized piece longer than this is merged in chunks: `bpe` is quadratic in the piece length, and one 100k-letter run in a tool result
+    /// or a paste ran for minutes.
+    static let maxBPEPieceBytes = 256
     private static let imStart = "<|im_start|>"
     private static let imEnd = "<|im_end|>"
 
@@ -69,14 +74,19 @@ public final class Qwen4Tokenizer: Tokenizer, @unchecked Sendable {
             guard parts.count == 2, let data = Data(base64Encoded: String(parts[0])),
                 let rank = Int(parts[1])
             else { continue }
+            // The rank comes from a file in a downloaded model folder: a huge one asked for tens of GB (`AA== 99999999999`) and a negative one
+            // trapped on the subscript. Only ranks inside the expected vocabulary are accepted.
+            guard rank >= 0, rank < Self.baseVocabularySize else {
+                throw Qwen4TokenizerError.badVocabulary("rank \(rank) is outside 0..<\(Self.baseVocabularySize)")
+            }
             ranks[data] = rank
             if rank >= bytesById.count {
                 bytesById.append(contentsOf: [Data](repeating: Data(), count: rank - bytesById.count + 1))
             }
             bytesById[rank] = data
         }
-        guard ranks.count == 248_044 else {
-            throw Qwen4TokenizerError.badVocabulary("expected 248044 base tokens, found \(ranks.count)")
+        guard ranks.count == Self.baseVocabularySize else {
+            throw Qwen4TokenizerError.badVocabulary("expected \(Self.baseVocabularySize) base tokens, found \(ranks.count)")
         }
         self.ranks = ranks
 
@@ -110,6 +120,16 @@ public final class Qwen4Tokenizer: Tokenizer, @unchecked Sendable {
     /// tiktoken's byte-pair merge for one pre-tokenized piece.
     private func bpe(_ piece: Data) -> [Int] {
         if let rank = ranks[piece] { return [rank] }
+        if piece.count > Self.maxBPEPieceBytes {
+            var out = [Int]()
+            var start = piece.startIndex
+            while start < piece.endIndex {
+                let end = piece.index(start, offsetBy: Self.maxBPEPieceBytes, limitedBy: piece.endIndex) ?? piece.endIndex
+                out.append(contentsOf: bpe(Data(piece[start ..< end])))
+                start = end
+            }
+            return out
+        }
         var parts: [Data] = piece.map { Data([$0]) }
         while parts.count > 1 {
             var bestRank = Int.max
@@ -189,10 +209,12 @@ public final class Qwen4Tokenizer: Tokenizer, @unchecked Sendable {
         default: effort = "high"
         }
 
-        let im = specialByName[Self.imStart]!
-        let ie = specialByName[Self.imEnd]!
-        let thinkOpen = specialByName["<think>"]!
-        let thinkClose = specialByName["</think>"]!
+        // A tokenizer_config.json that is missing, unreadable or lacks `added_tokens_decoder` leaves these unnamed; throw instead of crashing.
+        guard let im = specialByName[Self.imStart], let ie = specialByName[Self.imEnd],
+            let thinkOpen = specialByName["<think>"], let thinkClose = specialByName["</think>"]
+        else {
+            throw Qwen4TokenizerError.badVocabulary("tokenizer_config.json does not name the chat special tokens")
+        }
         let newline = encode(text: "\n", addSpecialTokens: false)
 
         var ids = [Int]()

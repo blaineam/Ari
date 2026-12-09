@@ -104,10 +104,23 @@ OUT="${ARI_SHOTS_OUT:-screenshots/mac}"   # ARI_SHOTS_OUT: capture elsewhere (te
 for __d in "$DD" "$SHOTS_HOME" "$WORK" /tmp/ari-shots-adhoc; do
   if [[ -L "$__d" ]] || { [[ -e "$__d" ]] && [[ ! -O "$__d" ]]; }; then echo "refusing: $__d is a symlink or not owned by you" >&2; exit 1; fi
 done
-__out_abs="$(cd "$(dirname "$OUT")" 2>/dev/null && pwd -P)/$(basename "$OUT")"
+# Round 14: canonicalise OUT itself (`ARI_SHOTS_OUT=.` used to compare as "<repo>/." and pass, and `rm -rf` then wiped the checkout), then allow only a
+# STRICT child of the repository (the default `screenshots/mac`) or a folder under a temporary directory. `$HOME`, `$HOME/Documents`, "/" and the repo itself fail.
 __repo_abs="$(pwd -P)"
-if [[ -z "$OUT" || "$__out_abs" == "/" || "$__out_abs" == "$HOME" || "$__out_abs" == "$HOME/" || "$__out_abs" == "$__repo_abs" || "$__repo_abs" == "$__out_abs"/* ]]; then
-  echo "refusing: ARI_SHOTS_OUT=$OUT is empty, the root, the home folder, or contains the repository" >&2; exit 1
+if [[ -z "$OUT" ]]; then echo "refusing: ARI_SHOTS_OUT is empty" >&2; exit 1; fi
+if [[ -d "$OUT" ]]; then
+  __out_abs="$(cd "$OUT" && pwd -P)"
+else
+  __parent_abs="$(cd "$(dirname "$OUT")" 2>/dev/null && pwd -P)" || { echo "refusing: the parent of ARI_SHOTS_OUT=$OUT does not exist" >&2; exit 1; }
+  __base="$(basename "$OUT")"
+  [[ "$__base" == "." || "$__base" == ".." || -z "$__base" ]] && { echo "refusing: ARI_SHOTS_OUT=$OUT" >&2; exit 1; }
+  __out_abs="${__parent_abs%/}/$__base"
+fi
+__out_ok=0
+[[ "$__out_abs" == "$__repo_abs"/* ]] && __out_ok=1
+for __t in /private/tmp /private/var/folders; do [[ "$__out_abs" == "$__t"/* ]] && __out_ok=1; done
+if [[ "$__out_abs" == "/" || "$__out_abs" == "$HOME" || "$__out_abs" == "$__repo_abs" || "$__repo_abs" == "$__out_abs"/* || $__out_ok -ne 1 ]]; then
+  echo "refusing: ARI_SHOTS_OUT=$OUT ($__out_abs) must be a folder inside the repository or under a temporary directory" >&2; exit 1
 fi
 MONKR="docs/appstore-screenshots/Ari-mac.monkr"
 ALL_SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision)

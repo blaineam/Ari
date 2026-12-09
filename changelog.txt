@@ -3,6 +3,33 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 14: git that runs without you watching is now pinned to the
+  repository you trusted, and a few more ways around the trust were closed.
+  - The "Diff since here" snapshot runs git only when the project folder itself
+    has a .git folder (or a normal .git file), and tells git exactly which
+    repository to use, so it can no longer pick up a repository from a parent
+    folder, a folder that merely looks like one, or a nested repository or
+    submodule. Behaviour you will notice: a project that is a subfolder of a
+    larger repository has no per-turn diffs (open the repository root), and a
+    shell git status / git diff asks first in a repository with submodules.
+  - A folder whose git files (config, includes, hooks, attributes, .git itself)
+    are symbolic links is never trusted, because the link target can be a file the
+    agent edits after you approve. A folder that looks like a git directory with
+    no .git is no longer treated as "no repository".
+  - Opening a terminal tab, or typing into one, now asks in a folder git is not
+    trusted in (your shell prompt may run git by itself). Approve All never trusts
+    a folder, and the git card names the folder it would trust.
+  - Fixed: a git-lfs filter is exempt only when it is exactly the one git lfs
+    install writes; a repository with thousands of subfolders no longer loses
+    per-turn diffs; a hostile include list no longer freezes the app for seconds.
+  - Fixed along the way: CloudKit signal cleanup deleted only the first 100 (it
+    miscounted successes as failures), and a busy zone is now read in full;
+    a long agent turn is no longer failed by another device while it runs; a
+    damaged Qwen tokenizer file or a huge pasted word can no longer crash or
+    stall the app; plain http to a one-word name that is a real internet domain
+    (cm, tk, ws, bd, ai) needs https; screenshot script refuses an output folder
+    that is the repository or outside it; a failed Keychain update puts back the
+    old highly sensitive value.
 * Security round 13: git in a project folder is now a decision you make. Rounds 10
   to 12 each found another way a repository folder that arrives from somewhere
   (a clone, a sync, a download, a shared project) could make git run a program;

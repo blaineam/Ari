@@ -142,6 +142,10 @@ enum EndpointValidator {
         ".ts.net"        // Tailscale MagicDNS — a private authenticated overlay
     ]
 
+    /// Single-label names that are also top-level domains with an address at the apex. Not exhaustive; a LAN machine should use `.local`, a
+    /// private suffix or an address if it must be named like one of these.
+    static let publicTopLevelDomainsWithAddress: Set<String> = ["ai", "bd", "cm", "tk", "ws"]
+
     /// True for hosts that can only be on the user's own network:
     /// `localhost`, single-label LAN hostnames, the private-name suffixes
     /// above, RFC1918 IPv4 (10/8, 172.16/12, 192.168/16), loopback (127/8),
@@ -191,7 +195,9 @@ enum EndpointValidator {
         // the local resolver — LAN DNS, mDNS, or the hosts file. Public DNS has
         // no addresses at that level, so this cannot reach the open internet,
         // and it is exactly what people type for a machine on their own desk.
-        if !host.contains(".") && !host.contains(":") { return true }
+        // Round 14: ... except a single label that IS a public top-level domain with an address of its own (`cm`, `tk`, `ws` and `bd` publish an A
+        // record at the apex, measured; `ai` is named by the review), which `http://cm/v1` would reach in plaintext on a resolver with no search domain.
+        if !host.contains(".") && !host.contains(":") { return !publicTopLevelDomainsWithAddress.contains(host) }
 
         // The private IPv4 ranges, on bytes.
         func privateV4(_ a: Int, _ b: Int) -> Bool {
