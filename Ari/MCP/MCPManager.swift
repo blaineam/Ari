@@ -48,8 +48,9 @@ class MCPManager: ObservableObject {
                 Task { await client.disconnect() }
                 clients.removeValue(forKey: config.id)
             }
-            // Remove auth token from Keychain
+            // Remove auth token and secret-bearing headers from Keychain
             KeychainManager.shared.delete(forKey: KeychainManager.mcpAuthTokenPrefix + config.id.uuidString)
+            KeychainManager.shared.delete(forKey: KeychainManager.mcpHeadersPrefix + config.id.uuidString)
         }
         servers.remove(atOffsets: offsets)
         saveServers()
@@ -61,8 +62,9 @@ class MCPManager: ObservableObject {
             Task { await client.disconnect() }
             clients.removeValue(forKey: config.id)
         }
-        // Remove auth token from Keychain
+        // Remove auth token and secret-bearing headers from Keychain
         KeychainManager.shared.delete(forKey: KeychainManager.mcpAuthTokenPrefix + config.id.uuidString)
+        KeychainManager.shared.delete(forKey: KeychainManager.mcpHeadersPrefix + config.id.uuidString)
         servers.removeAll { $0.id == config.id }
         saveServers()
         refreshAllTools()
@@ -70,6 +72,9 @@ class MCPManager: ObservableObject {
 
     func updateServer(_ config: MCPServerConfig) {
         if let index = servers.firstIndex(where: { $0.id == config.id }) {
+            if config.customHeaders?.isEmpty != false {
+                KeychainManager.shared.delete(forKey: KeychainManager.mcpHeadersPrefix + config.id.uuidString)
+            }
             servers[index] = config
             saveServers()
         }
@@ -186,6 +191,32 @@ class MCPManager: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Custom headers are where people put `X-API-Key`, `Cookie` or a gateway token, so
+    /// they live in the Keychain with the auth token and never in UserDefaults (which is
+    /// a plain plist any backup, sync or other process can read). If the Keychain refuses
+    /// the write the headers stay in the plist rather than being lost.
+    nonisolated static func persistedHeaders(_ headers: [String: String]?, serverID: UUID, store: KeychainManager = .shared) -> [String: String]? {
+        let key = KeychainManager.mcpHeadersPrefix + serverID.uuidString
+        // Nothing to store is not a reason to delete: a Keychain that was locked at launch
+        // read as "no headers", and the next save must not wipe what is really there.
+        // An explicit clear goes through `updateServer`.
+        guard let headers, !headers.isEmpty else { return nil }
+        guard let data = try? JSONEncoder().encode(headers), let json = String(data: data, encoding: .utf8),
+              store.setString(json, forKey: key) else {
+            return headers   // could not be moved to the Keychain: keep it where it was
+        }
+        return nil
+    }
+
+    nonisolated static func restoredHeaders(_ plistHeaders: [String: String]?, serverID: UUID, store: KeychainManager = .shared) -> [String: String]? {
+        if let json = store.getString(forKey: KeychainManager.mcpHeadersPrefix + serverID.uuidString),
+           let data = json.data(using: .utf8),
+           let headers = try? JSONDecoder().decode([String: String].self, from: data) {
+            return headers
+        }
+        return plistHeaders   // a config saved before headers moved to the Keychain
+    }
+
     private func saveServers() {
         // Save auth tokens to Keychain separately — never persist them in UserDefaults
         for server in servers {
@@ -197,11 +228,12 @@ class MCPManager: ObservableObject {
             }
         }
 
-        // Strip auth tokens before writing to UserDefaults
+        // Strip auth tokens and headers before writing to UserDefaults
         let encoder = JSONEncoder()
         var stripped = servers
         for i in stripped.indices {
             stripped[i].authToken = nil
+            stripped[i].customHeaders = Self.persistedHeaders(stripped[i].customHeaders, serverID: stripped[i].id)
         }
         if let data = try? encoder.encode(stripped) {
             UserDefaults.standard.set(data, forKey: storageKey)
@@ -212,12 +244,18 @@ class MCPManager: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
         let decoder = JSONDecoder()
         if var loaded = try? decoder.decode([MCPServerConfig].self, from: data) {
-            // Restore auth tokens from Keychain
+            var hadPlaintextHeaders = false
+            // Restore auth tokens and headers from Keychain
             for i in loaded.indices {
                 let keychainKey = KeychainManager.mcpAuthTokenPrefix + loaded[i].id.uuidString
                 loaded[i].authToken = KeychainManager.shared.getString(forKey: keychainKey)
+                if loaded[i].customHeaders?.isEmpty == false { hadPlaintextHeaders = true }
+                loaded[i].customHeaders = Self.restoredHeaders(loaded[i].customHeaders, serverID: loaded[i].id)
             }
             servers = loaded
+            // Configs saved by an older build carry their headers in the plist: rewrite
+            // it now so the plaintext copy is gone after the first launch.
+            if hadPlaintextHeaders { saveServers() }
         }
     }
 }

@@ -451,6 +451,8 @@ extension KeychainManager {
 
     // MCP auth tokens (prefix — actual key is prefix + server UUID)
     public static let mcpAuthTokenPrefix = "ari-mcp-auth-"
+    // MCP custom headers (JSON object; prefix + server UUID)
+    public static let mcpHeadersPrefix = "ari-mcp-headers-"
 
     // Migration flag
     public static let migrationCompletedKey = "ari-keychain-migration-v1"
