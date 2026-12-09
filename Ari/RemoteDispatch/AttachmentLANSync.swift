@@ -202,25 +202,26 @@ enum AttachmentReferences {
         guard filename.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
             return false
         }
-        // A file Launch Services RUNS rather than shows (`x.terminal` carries a CommandString, `.command`,
-        // `.fileloc`, `.inetloc`, `.dmg`, `.pkg`, `.app`): a peer could install one under a name a message points
-        // at, and one tap on the broken-image placeholder would open it.
-        guard !hasProgramExtension(filename) else { return false }
         return true
     }
 
-    private static let programExtensions: Set<String> = [
-        "app", "command", "terminal", "tool", "sh", "zsh", "bash", "csh", "ksh", "fish", "pkg", "mpkg", "dmg", "iso",
-        "scpt", "scptd", "applescript", "workflow", "action", "jar", "webloc", "inetloc", "fileloc", "url",
-        "vbs", "bat", "cmd", "exe", "msi", "ps1", "appex", "prefpane", "saver", "plugin", "kext", "xpc",
-        "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip", "py", "rb", "pl", "js",
-        "html", "htm", "svg", "xhtml", "webarchive", "plist", "dylib", "so", "bundle", "framework",
+    /// Extensions Launch Services RUNS rather than shows (`x.terminal` carries a CommandString, `.command`,
+    /// `.fileloc`, `.inetloc`, `.dmg`, `.pkg`, `.app`). Never installed from a peer into any attachment folder.
+    private static let launchRunsExtensions: Set<String> = [
+        "app", "command", "terminal", "tool", "pkg", "mpkg", "dmg", "iso", "scpt", "scptd", "applescript", "workflow",
+        "action", "webloc", "inetloc", "fileloc", "url", "appex", "prefpane", "saver", "plugin", "kext", "xpc",
+        "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip", "exe", "msi", "bat", "cmd", "vbs",
+    ]
+    /// Further extensions a media folder never holds (scripts, pages, property lists).
+    private static let scriptExtensions: Set<String> = [
+        "sh", "zsh", "bash", "csh", "ksh", "fish", "py", "rb", "pl", "js", "jar", "ps1", "html", "htm", "svg", "xhtml",
+        "webarchive", "plist", "dylib", "so", "bundle", "framework",
     ]
 
-    static func hasProgramExtension(_ filename: String) -> Bool {
+    static func hasProgramExtension(_ filename: String, strict: Bool = true) -> Bool {
         // Every dot-separated part counts: `x.terminal.png` is a PNG, but `x.png.terminal` is not.
         let parts = filename.lowercased().split(separator: ".").dropFirst().map(String.init)
-        return parts.contains { programExtensions.contains($0) }
+        return parts.contains { launchRunsExtensions.contains($0) || (strict && scriptExtensions.contains($0)) }
     }
 
     /// Whether a file may be handed to the system opener for a preview: an image, movie or audio file by its
@@ -451,6 +452,10 @@ enum AttachmentInstaller {
     static func destination(base: URL, directory: String, filename: String) -> URL? {
         guard let known = AttachmentDirectory(rawValue: directory) else { return nil }
         guard AttachmentReferences.isTransferable(filename) else { return nil }
+        // Image and video folders hold media only; documents may be scripts and pages (the user's own files) but
+        // never something Launch Services runs.
+        let documents = known == .attachedDocuments || known == .privateAttachedDocuments
+        guard !AttachmentReferences.hasProgramExtension(filename, strict: !documents) else { return nil }
         return base
             .appendingPathComponent(known.rawValue, isDirectory: true)
             .appendingPathComponent(filename, isDirectory: false)
