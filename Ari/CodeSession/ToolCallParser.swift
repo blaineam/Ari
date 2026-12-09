@@ -2987,21 +2987,67 @@ enum ShellPathAudit {
         var readOnlyOK: Bool { cannotJudge == nil && outside.isEmpty }
     }
 
+    /// The real spelling of a path, for judging it: symlinks resolved on the longest existing prefix
+    /// (`/tmp/lnk/x` where `lnk` points into the home folder), the `/System/Volumes/Data` firmlink
+    /// removed (`/System/Volumes/Data/Users/me` IS `/Users/me`), `..` collapsed. A lexical prefix
+    /// test on the typed spelling is how `cat /System/Volumes/Data/Users/me/Documents/x` read the
+    /// home folder through the "system" allowlist.
+    static func canonical(_ path: String) -> String {
+        var p = URL(fileURLWithPath: path).standardized.path
+        func dropFirmlink(_ q: String) -> String {
+            let low = q.lowercased()
+            if low == "/system/volumes/data" { return "/" }
+            if low.hasPrefix("/system/volumes/data/") { return String(q.dropFirst("/system/volumes/data".count)) }
+            return q
+        }
+        p = dropFirmlink(p)
+        // Resolve the longest existing prefix, then re-append the rest.
+        var existing = p
+        var rest: [String] = []
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        while existing != "/" && !existing.isEmpty {
+            if realpath(existing, &buf) != nil { break }
+            rest.insert((existing as NSString).lastPathComponent, at: 0)
+            existing = (existing as NSString).deletingLastPathComponent
+        }
+        var base = existing
+        if realpath(existing.isEmpty ? "/" : existing, &buf) != nil { base = String(cString: buf) }
+        base = dropFirmlink(base)
+        var out = base
+        for part in rest { out = (out == "/" ? "" : out) + "/" + part }
+        return URL(fileURLWithPath: out).standardized.path
+    }
+
     /// System locations a read-only command may read without asking (compilers, man pages, SDKs).
+    /// An explicit list, judged on the canonical path: not all of `/System` (its `Volumes/Data` is the whole
+    /// data volume), not `/usr/local/{var,etc}` or `/opt/homebrew/{var,etc}` (service data and configs).
     static func isSystemReadPath(_ path: String) -> Bool {
-        let p = URL(fileURLWithPath: path).standardized.path.lowercased()
-        let roots = ["/usr", "/bin", "/sbin", "/system", "/library/developer", "/applications/xcode.app", "/opt/homebrew",
+        let p = canonical(path).lowercased()
+        let roots = ["/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec", "/usr/include", "/usr/share",
+                     "/usr/local/bin", "/usr/local/include", "/usr/local/lib", "/usr/local/share", "/usr/local/cellar",
+                     "/usr/local/opt", "/bin", "/sbin",
+                     "/system/library", "/system/applications", "/system/cryptexes",
+                     "/library/developer", "/applications/xcode.app",
+                     "/opt/homebrew/bin", "/opt/homebrew/lib", "/opt/homebrew/include", "/opt/homebrew/share",
+                     "/opt/homebrew/cellar", "/opt/homebrew/opt",
                      "/private/etc/paths", "/etc/paths"]
         return roots.contains { p == $0 || p.hasPrefix($0 + "/") }
     }
 
-    private static let tempRoots = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp", "/private/var/tmp"]
-
+    /// Temp spaces that count as inside the workspace: `/tmp` and `/var/tmp` and this app's own temp folder, judged on
+    /// the canonical path. `/var/folders` as a whole holds every other app's temp and cache files.
     static func isTempOrNull(_ path: String) -> Bool {
         let p = URL(fileURLWithPath: path).standardized.path
         if p == "/dev/null" || p == "/dev/stdout" || p == "/dev/stderr" || p == "/dev/stdin" || p.hasPrefix("/dev/fd/") { return true }
-        return tempRoots.contains { p == $0 || p.hasPrefix($0 + "/") }
+        let c = canonical(path).lowercased()
+        var roots = ["/private/tmp", "/private/var/tmp"]
+        let own = canonical(NSTemporaryDirectory()).lowercased()
+        if own.count > 12 { roots.append(own) }
+        return roots.contains { c == $0 || c.hasPrefix($0 + "/") }
     }
+
+    /// Names that hold secrets: a `$GITHUB_TOKEN` in an argument is printed to the model without a file ever being named.
+    static let secretVariablePattern = #"(?i)(KEY|TOKEN|SECRET|PASS|CRED|AUTH|SESSION|PRIVATE|COOKIE|BEARER|LOGIN)"#
 
     /// Variables whose value is a folder: a bare `$HOME` argument is the home folder.
     private static let folderVariables: Set<String> = [
@@ -3031,13 +3077,27 @@ enum ShellPathAudit {
         t.hasPrefix("/") || t.hasPrefix("~") || t.hasPrefix("$") || t.hasPrefix(".") || t.contains("/") || t.contains("..")
     }
 
-    /// Whether this absolute path is inside one of the workspace roots (lexically, `..` collapsed).
+    /// Whether this absolute path is inside one of the workspace roots, judged on the canonical
+    /// spelling of both (symlinks and the data-volume firmlink resolved).
     private static func insideRoots(_ path: String, roots: [String]) -> Bool {
-        let p = URL(fileURLWithPath: path).standardized.path
+        let p = canonical(path).lowercased()
         return roots.contains { r in
-            let root = URL(fileURLWithPath: r).standardized.path
+            let root = canonical(r).lowercased()
             return p == root || p.hasPrefix(root.hasSuffix("/") ? root : root + "/")
         }
+    }
+
+    /// The files a glob word names under a workspace root (`*`, `lnk*/x`): each match is judged on its own. Nil when the
+    /// expansion is too large to judge.
+    private static func globMatches(_ pattern: String, under root: String) -> [String]? {
+        var g = glob_t()
+        defer { globfree(&g) }
+        let full = (pattern.hasPrefix("/") ? "" : (root.hasSuffix("/") ? root : root + "/")) + pattern
+        guard glob(full, GLOB_NOSORT, nil, &g) == 0 else { return [] }
+        if g.gl_pathc > 4096 { return nil }
+        var out: [String] = []
+        for i in 0..<Int(g.gl_pathc) { if let c = g.gl_pathv[i] { out.append(String(cString: c)) } }
+        return out
     }
 
     /// Lexical depth check for a relative path: false when `..` climbs above the starting folder.
@@ -3059,17 +3119,38 @@ enum ShellPathAudit {
         }
         for w in words {
             var candidates: [String] = []
-            if w.text.hasPrefix("-") {
-                // A flag: only an inline value (`--file=/etc/x`, `-I/usr/include`, `-o=~/x`) is a path.
+            var isFlag = false
+            if w.text.hasPrefix("-"), w.text.count > 1 {
+                isFlag = true
+                // A flag: a value attached to it is a path. `--file=/etc/x`, `-I/usr/include`, and every
+                // other short flag too (`rg -f/Users/me/notes.txt`, `grep -rf../x`): each tail of the word that
+                // starts like a path is judged, whatever the flag letter.
                 if let eq = w.text.firstIndex(of: "=") { candidates.append(String(w.text[w.text.index(after: eq)...])) }
-                else if w.text.hasPrefix("-I") || w.text.hasPrefix("-L") || w.text.hasPrefix("-F") || w.text.hasPrefix("-o") || w.text.hasPrefix("-C") {
-                    candidates.append(String(w.text.dropFirst(2)))
+                if !w.text.hasPrefix("--") {
+                    let chars = Array(w.text)
+                    for i in 1..<chars.count where "/~$.".contains(chars[i]) {
+                        candidates.append(String(chars[i...]))
+                    }
                 }
             } else {
                 candidates.append(w.text)
                 if let eq = w.text.firstIndex(of: "="), !w.text.hasPrefix("=") {
                     candidates.append(String(w.text[w.text.index(after: eq)...]))
                 }
+            }
+            // A variable that holds a secret, or any complex parameter expansion (`${(P)name}`), is read out by
+            // `echo $GITHUB_TOKEN` without a file being named.
+            if w.hasVariable, result.cannotJudge == nil {
+                var name: String?
+                if let re = try? NSRegularExpression(pattern: #"\$\{?([A-Za-z_][A-Za-z0-9_]*)"#) {
+                    for m in re.matches(in: w.text, range: NSRange(w.text.startIndex..., in: w.text)) {
+                        if let r = Range(m.range(at: 1), in: w.text) {
+                            let n = String(w.text[r])
+                            if n == "_V" || n.range(of: secretVariablePattern, options: .regularExpression) != nil { name = n; break }
+                        }
+                    }
+                }
+                if let name { result.cannotJudge = "Variable $\(name == "_V" ? "{...}" : name) may hold a secret or an indirect value" }
             }
             for c in candidates where !c.isEmpty {
                 let expanded = hasExpansion(ShellWords.Word(text: c, expands: w.expands, hasVariable: w.hasVariable))
@@ -3094,7 +3175,10 @@ enum ShellPathAudit {
                     }
                     continue
                 }
-                guard looksLikePath(c) else { continue }
+                // A bare word that is not a path (`status`, `lnk`) can still name a workspace entry that is a symlink
+                // out of it: every word of a command, not only the ones that look like paths, is checked.
+                let pathLike = looksLikePath(c)
+                if !pathLike && (isFlag || c.contains(where: { $0.isWhitespace || "|^$()+".contains($0) })) { continue }
                 if c == "." || c == "./" { continue }
                 if c.hasPrefix("~") {
                     result.outside.append(c)
@@ -3103,13 +3187,33 @@ enum ShellPathAudit {
                 let globby = c.contains(where: { "*?[".contains($0) })
                 if c.hasPrefix("/") {
                     if isTempOrNull(c) || insideRoots(c, roots: roots) { continue }
+                    if globby, let hits = globMatches(c, under: "/") {
+                        // A glob in an absolute path: each match is judged on its own canonical spelling.
+                        if hits.isEmpty { continue }
+                        for h in hits {
+                            if isTempOrNull(h) || insideRoots(h, roots: roots) { continue }
+                            if isSystemReadPath(h) { result.systemReads.append(h) } else { result.outside.append(h) }
+                        }
+                        continue
+                    }
                     if isSystemReadPath(c) { result.systemReads.append(c) } else { result.outside.append(c) }
                     continue
                 }
                 // Relative.
                 if !staysBelow(c) { result.outside.append(c); continue }
                 if c.contains("..") && globby { result.outside.append(c); continue }
-                if !globby, !isConfined(c) { result.outside.append(c) }
+                if !globby, !isConfined(c) { result.outside.append(c); continue }
+                // The session's own check cannot see a symlink that a glob or a bare word steps through; resolve
+                // against every workspace root and judge the real location.
+                for root in roots {
+                    if globby {
+                        guard let hits = globMatches(c, under: root) else { result.outside.append(c); break }
+                        if hits.contains(where: { !insideRoots($0, roots: roots) && !isTempOrNull($0) }) { result.outside.append(c); break }
+                    } else {
+                        let full = (root.hasSuffix("/") ? root : root + "/") + c
+                        if !insideRoots(full, roots: roots) && !isTempOrNull(full) { result.outside.append(c); break }
+                    }
+                }
             }
         }
         return result
@@ -3496,7 +3600,7 @@ enum ToolSafetyVerifier {
         // `cat ~/Documents/*` and `cat ~/.aw$9s/credentials` name no protected file literally.
         guard pathAudit(command, context: context).readOnlyOK else { return false }
         guard let segments = shellSegments(command) else { return false }
-        return segments.allSatisfy { isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }
+        return segments.allSatisfy { isTrivialShellSegment($0, context: context) || context.isSafeReadOnlyCommand($0) }
     }
 
     /// The path audit with the session's workspace roots and confinement check.
@@ -3662,7 +3766,16 @@ enum ToolSafetyVerifier {
             }
             // The Terminal tab is the user's own shell and is not confined by the seatbelt: only a
             // read-only command that stays in the workspace is typed into it without asking.
-            if isReadOnlyShellCommand(text, context: context) {
+            // The static check is not the boundary here, so it is applied narrowly: ONE simple command (no `cd`,
+            // `pushd`, `;`, `&&`, pipe or second line, where the folder a later word resolves from is not tracked) whose
+            // every path word resolves (symlinks and firmlinks followed) inside a workspace. The context is judged as an
+            // unconfined shell whatever mode the session is in.
+            var unconfined = context
+            unconfined.shellConfined = false
+            if let segs = shellSegments(text), segs.count == 1,
+               let first = ShellWords.split(segs[0])?.first?.text,
+               !["cd", "pushd", "popd", "builtin", "command", "exec", "source", ".", "eval", "env"].contains(first),
+               isReadOnlyShellCommand(text, context: unconfined) {
                 return .safe(reason: "Read-only command typed into the terminal")
             }
             return .needsApproval(reason: "The terminal is an unconfined shell: \(String(text.prefix(80)))")
@@ -3717,7 +3830,7 @@ enum ToolSafetyVerifier {
             // whitelisted first word must not carry a dangerous second one.
             guard let segments = shellSegments(cmd) else { return nil }
             if segments.count > 1 {
-                for segment in segments where !isTrivialShellSegment(segment) {
+                for segment in segments where !isTrivialShellSegment(segment, context: context) {
                     if case .safe = classifyShell(segment, context: context, full: true) { continue }
                     if context.isDangerousBinary(shellBinary(segment)) { return nil }
                     if !context.isWhitelistedBinary(shellBinary(segment))
@@ -3778,7 +3891,7 @@ enum ToolSafetyVerifier {
             return .needsApproval(reason: "Command uses substitution, redirection or grouping that cannot be checked")
         }
         if segments.count != 1 || segments[0] != cmd {
-            for segment in segments where !isTrivialShellSegment(segment) {
+            for segment in segments where !isTrivialShellSegment(segment, context: context) {
                 if case .safe = classifyShell(segment, context: context, full: full) { continue }
                 return .needsApproval(reason: "Part of the command needs review: \(String(segment.prefix(80)))")
             }
@@ -4246,12 +4359,20 @@ enum ToolSafetyVerifier {
         return false
     }
 
-    /// Segments that change nothing: `cd` only moves the tracked working
-    /// directory (confinement is enforced separately), `true`/`:` do nothing.
-    static func isTrivialShellSegment(_ segment: String) -> Bool {
-        let first = segment.trimmingCharacters(in: .whitespaces)
-        return first == "true" || first == ":" || first == "cd" || first.hasPrefix("cd ")
-            && !first.contains("$") && !first.contains("`")
+    /// Segments that change nothing: `true`/`:`, and `cd <one relative operand>` that resolves (symlinks
+    /// followed) inside a workspace, when the shell really runs confined. A bare `cd` goes HOME, `cd -`, `cd -P`,
+    /// `cd ''`, `pushd` and `popd` go anywhere, and in an UNCONFINED shell (the Terminal tab, Extended mode) the
+    /// words that follow a `cd` are resolved from a folder this scanner does not track (`cd lnk && cat secret`
+    /// where `lnk` leaves the workspace), so there a `cd` is a command like any other.
+    static func isTrivialShellSegment(_ segment: String, context: ToolSafetyContext) -> Bool {
+        let t = segment.trimmingCharacters(in: .whitespaces)
+        if t == "true" || t == ":" { return true }
+        guard let words = ShellWords.split(t), words.first?.text == "cd" else { return false }
+        guard context.shellConfined, words.count == 2 else { return false }
+        let w = words[1]
+        guard !w.expands, !w.hasVariable, !w.text.isEmpty, !w.text.hasPrefix("-"), !w.text.hasPrefix("/"),
+              !w.text.hasPrefix("~"), !w.text.contains("\0") else { return false }
+        return context.isPathConfined(w.text)
     }
 
     /// Splits a command into the simple commands the shell would run, on

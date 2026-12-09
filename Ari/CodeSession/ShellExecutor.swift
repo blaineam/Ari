@@ -75,7 +75,7 @@ class ShellExecutor {
     static let autoApproveReadOnlyCommands: Set<String> = [
         "ls", "cat", "head", "tail", "wc", "file", "which", "pwd", "echo",
         "find", "grep", "rg", "ag", "diff", "sort", "uniq", "tr", "cut",
-        "date", "env", "type", "less", "more"
+        "date", "type", "less", "more"
     ]
 
     /// Git read-only commands (prefix match)
@@ -108,8 +108,9 @@ class ShellExecutor {
         let args = words.dropFirst().map(\.text)
         if Self.flagSensitiveBinaries.contains(binary), words.contains(where: \.mayBecomeFlag) { return false }
 
-        // `env` only prints the environment when bare; `env <cmd>` runs <cmd>.
-        if binary == "env" { return words.count == 1 }
+        // `env` is not read-only: bare, it prints every exported secret (GITHUB_TOKEN, AWS_*) and the output goes to
+        // the model; with arguments it runs a program. Never auto-approved.
+        if binary == "env" || binary == "printenv" || binary == "set" || binary == "export" || binary == "declare" || binary == "typeset" { return false }
         // `find` can run or delete things through its actions.
         if binary == "find" {
             let actions: Set<String> = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]
@@ -387,13 +388,13 @@ class ShellExecutor {
     /// v3 resolves PATH from the user's *real* login shell run interactively
     /// (exactly what Terminal.app sees), and adds `term.sh`, a PTY-backed
     /// interactive shell for the Terminal sidebar.
-    static let helperVersionMarker = "Ari Shell Helper v3"
+    static let helperVersionMarker = "Ari Shell Helper v4"
 
     /// Shared prelude for both helper scripts. Resolves the user's login shell
     /// and the PATH an interactive login shell would have, so Homebrew, nvm,
     /// pyenv, cargo, etc. are visible exactly as they are in Terminal.app.
     ///
-    /// The interactive probe is cached for 10 minutes (`$TMPDIR/ari-shell-path.<uid>`)
+    /// The interactive probe is cached for 10 minutes (`<Application Scripts>/.ari-shell-path.<uid>`)
     /// because spawning an interactive login shell costs 100–500ms with heavy rc files.
     private static let helperPrelude = """
     unset ANTHROPIC_API_KEY OPENAI_API_KEY GROK_API_KEY GOOGLE_API_KEY GEMINI_API_KEY 2>/dev/null
@@ -404,16 +405,28 @@ class ShellExecutor {
     export SHELL="$ARI_USER_SHELL"
 
     # PATH as an *interactive login* shell sees it (sources .zprofile AND .zshrc / .bash_profile+.bashrc / fish config).
-    ARI_PATH_CACHE="${TMPDIR:-/tmp}/ari-shell-path.$(id -u)"
+    # The cache lives next to this script, in the Application Scripts folder: a place a confined command cannot
+    # write (the profile allows only the workspace and temp folders). A cache in $TMPDIR let a confined command plant
+    # the PATH every later UNCONFINED helper run uses, or a symlink at the predictable `.tmp` name that the next run
+    # overwrote with `>`. The temp file is created with mktemp and the cache is only used when it is a regular file
+    # owned by this user.
+    ARI_PATH_CACHE="$(dirname "$0")/.ari-shell-path.$(id -u)"
     if [ -z "$(find "$ARI_PATH_CACHE" -mmin -10 2>/dev/null)" ]; then
       case "$(basename "$ARI_USER_SHELL")" in
         fish) ARI_PROBE='string join : $PATH' ;;
         *)    ARI_PROBE='printf "%s" "$PATH"' ;;
       esac
-      "$ARI_USER_SHELL" -ilc "$ARI_PROBE" </dev/null >"$ARI_PATH_CACHE.tmp" 2>/dev/null \\
-        && mv -f "$ARI_PATH_CACHE.tmp" "$ARI_PATH_CACHE"
+      ARI_PATH_TMP="$(mktemp "$ARI_PATH_CACHE.XXXXXX" 2>/dev/null)"
+      if [ -n "$ARI_PATH_TMP" ]; then
+        "$ARI_USER_SHELL" -ilc "$ARI_PROBE" </dev/null >"$ARI_PATH_TMP" 2>/dev/null \\
+          && mv -f "$ARI_PATH_TMP" "$ARI_PATH_CACHE" || rm -f "$ARI_PATH_TMP"
+      fi
     fi
-    ARI_RESOLVED_PATH="$(cat "$ARI_PATH_CACHE" 2>/dev/null | tr -d '\\n')"
+    if [ -f "$ARI_PATH_CACHE" ] && [ ! -L "$ARI_PATH_CACHE" ] && [ -O "$ARI_PATH_CACHE" ]; then
+      ARI_RESOLVED_PATH="$(cat "$ARI_PATH_CACHE" 2>/dev/null | tr -d '\\n')"
+    else
+      ARI_RESOLVED_PATH=""
+    fi
     [ -n "$ARI_RESOLVED_PATH" ] && export PATH="$ARI_RESOLVED_PATH"
 
     # Belt and braces: common tool prefixes even if the rc files never export them.
@@ -739,6 +752,11 @@ class ShellExecutor {
                     onOutput?("[shell: helper — outside App Sandbox, UNCONFINED]\n", false)
                 }
                 result = try await executeUnsandboxed(command: toRun, displayCommand: command, timeout: timeout, onOutput: onOutput)
+            } catch let error where !(error is HelperNotInstalledError) {
+                // The helper started the command (or tried to): it timed out or failed while running. Running it a second
+                // time through Process would repeat any side effect that was approved once (git push, a deploy script)
+                // while the first copy, which NSUserUnixTask cannot kill, keeps running.
+                throw error
             } catch {
                 print("⚠️ [ShellExecutor] Helper failed: \(error.localizedDescription), falling back to Process…")
                 onOutput?("[shell: process fallback after helper error]\n", true)
@@ -889,7 +907,8 @@ class ShellExecutor {
             throw HelperNotInstalledError()
         }
 
-        let task = try NSUserUnixTask(url: scriptURL)
+        let task: NSUserUnixTask
+        do { task = try NSUserUnixTask(url: scriptURL) } catch { throw HelperNotInstalledError() }
 
         let outPipe = Pipe()
         let errPipe = Pipe()
@@ -1044,15 +1063,7 @@ class ShellExecutor {
 
         // Sanitize environment — strip secrets from child
         var env = ProcessInfo.processInfo.environment
-        let sensitiveKeys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY",
-                            "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"]
-        for key in env.keys {
-            for sensitive in sensitiveKeys {
-                if key.uppercased().contains(sensitive) {
-                    env.removeValue(forKey: key)
-                }
-            }
-        }
+        for key in Array(env.keys) where WorkspaceSeatbelt.isSecretEnvName(key) { env.removeValue(forKey: key) }
         // Hint for tools that honor workspace root
         env["ARI_WORKSPACE"] = workingDirectory.path
         env["ARI_SANDBOX"] = "1"
@@ -1433,7 +1444,7 @@ class ShellExecutor {
     var workingDirectory: URL
     var currentWorkingDirectory: URL
 
-    static let helperVersionMarker = "Ari Shell Helper v3"
+    static let helperVersionMarker = "Ari Shell Helper v4"
     static var isHelperInstalled: Bool { false }
     static var isTerminalHelperInstalled: Bool { false }
     static var terminalHelperScriptURL: URL? { nil }

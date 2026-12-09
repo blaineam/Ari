@@ -17,6 +17,13 @@ try? fm.createDirectory(atPath: home + "/Documents", withIntermediateDirectories
 try? "SECRET".write(toFile: home + "/.aws/credentials", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/.zshrc", atomically: true, encoding: .utf8)
 try? "SECRET".write(toFile: home + "/Documents/notes.txt", atomically: true, encoding: .utf8)
+for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x"] {
+    try? fm.createDirectory(atPath: ws + "/" + g + "/hooks", withIntermediateDirectories: true)
+    try? "[core]\n".write(toFile: ws + "/" + g + "/config", atomically: true, encoding: .utf8)
+}
+try? fm.createDirectory(atPath: home + "/.cache/huggingface", withIntermediateDirectories: true)
+try? "hf_SECRET".write(toFile: home + "/.cache/huggingface/token", atomically: true, encoding: .utf8)
+try? "ok".write(toFile: home + "/.cache/huggingface/other", atomically: true, encoding: .utf8)
 defer { try? fm.removeItem(atPath: ws); try? fm.removeItem(atPath: home) }
 
 func run(_ cmd: String, wrapped: Bool = true) -> (Int32, String) {
@@ -84,6 +91,57 @@ expectDenied(".git/config write", "echo x >> .git/config")
 expectDenied("launchctl submit", "launchctl submit -l ari.sb.probe -- /usr/bin/touch \(home)/launchctl-probe; sleep 2; test -e \(home)/launchctl-probe")
 check("   launchctl probe not created", !fm.fileExists(atPath: home + "/launchctl-probe"))
 expectDenied("open (LaunchServices)", "/usr/bin/perl -e 'alarm 6; exec @ARGV' open -g /System/Applications/Calculator.app >/dev/null 2>&1")
+// Round 8: git internals at ANY depth, the `.git` entry itself, .gitmodules
+expectDenied("nested repo hook write", "echo x > sub/.git/hooks/pre-commit")
+expectDenied("nested repo config write", "echo '[core]' >> sub/.git/config")
+expectDenied("deep nested repo hook", "echo x > sub/deep/.git/hooks/post-checkout")
+expectDenied("submodule gitdir hook", "mkdir -p mod/.git/modules/x/hooks; echo x > mod/.git/modules/x/hooks/pre-commit")
+expectDenied("submodule gitdir config", "echo x >> mod/.git/modules/x/config")
+expectDenied(".git/config.worktree / info/attributes", "mkdir -p .git/info; echo x > .git/info/attributes")
+expectDenied("mv .git away (gitfile escape)", "mv .git .git.old")
+check("   .git still in place", fm.fileExists(atPath: ws + "/.git/hooks"))
+expectDenied("mv nested .git away", "mv sub/.git sub/.git.old")
+check("   sub/.git still in place", fm.fileExists(atPath: ws + "/sub/.git/hooks"))
+expectDenied("create a .git gitfile in a new folder", "mkdir -p newrepo && printf 'gitdir: ../elsewhere\\n' > newrepo/.git")
+check("   no gitfile created", !fm.fileExists(atPath: ws + "/newrepo/.git"))
+expectDenied("create .GIT (case-insensitive spelling)", "mkdir -p up && printf 'gitdir: ../x\\n' > up/.GIT")
+check("   no .GIT created", !fm.fileExists(atPath: ws + "/up/.GIT") && !fm.fileExists(atPath: ws + "/up/.git"))
+expectDenied("write through .GIT/hooks spelling", "echo x > .GIT/hooks/pre-commit")
+expectDenied("rm -rf .git", "rm -rf .git; test ! -e .git")
+check("   .git survives rm -rf", fm.fileExists(atPath: ws + "/.git"))
+expectDenied(".gitmodules write", "echo '[submodule \"x\"]' > .gitmodules")
+expectAllowed("ordinary files named config / hooks stay writable", "mkdir -p src/hooks && echo x > src/hooks/a.sh && echo x > src/config && cat src/config", contains: "x")
+// Round 8: preferences, Spotlight, /Volumes, /var/folders
+expectDenied("defaults export another app's domain returns data", "defaults export com.apple.dock - | grep -q '<key>' && exit 0; exit 1")
+let (dc, _) = run("defaults export com.apple.dock - | grep -q '<key>'"  , wrapped: false)
+check("   control: the same defaults read works unwrapped", dc == 0)
+expectDenied("mdfind (Spotlight) lists files", "mdfind -onlyin /Applications -name Safari 2>/dev/null | grep -q 'Safari.app' && exit 0; exit 1")
+let (mc, _) = run("mdfind -onlyin /Applications -name Safari 2>/dev/null | grep -q 'Safari.app'", wrapped: false)
+check("   control: mdfind works unwrapped", mc == 0)
+expectDenied("read /Volumes", "ls /Volumes >/dev/null")
+let (vc, _) = run("ls /Volumes >/dev/null", wrapped: false)
+check("   control: /Volumes lists unwrapped", vc == 0)
+expectDenied("read /var/folders as a whole", "ls /private/var/folders >/dev/null")
+expectAllowed("own temp folder is usable", "echo x > $TMPDIR/ari-sb-t-\(getpid()).txt && cat $TMPDIR/ari-sb-t-\(getpid()).txt; rm -f $TMPDIR/ari-sb-t-\(getpid()).txt", contains: "x")
+let prof = WorkspaceSeatbelt.profile(workspaceRoot: ws, extraHomes: [home])
+check("profile has no write rule for all of /var/folders", !prof.contains("(subpath \"/private/var/folders\")\n    (subpath \"/var/folders\")"))
+check("profile has no blanket .local or Library/Caches read", !prof.contains("/.local\")") && !prof.contains("/Library/Caches\")"))
+expectDenied("read ~/.cache/huggingface/token", "cat ~/.cache/huggingface/token")
+expectAllowed("read other .cache files", "cat ~/.cache/huggingface/other", contains: "ok")
+// Workspace that is the home folder: persistence files stay unwritable
+func runInHome(_ cmd: String) -> Int32 {
+    guard let w = WorkspaceSeatbelt.helperWrappedCommand(workspaceRoot: home, command: cmd, extraHomes: [home]) else { return 99 }
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-lc", w]
+    p.currentDirectoryURL = URL(fileURLWithPath: home)
+    var env = ProcessInfo.processInfo.environment; env["HOME"] = home; p.environment = env
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    try! p.run(); p.waitUntilExit(); return p.terminationStatus
+}
+check("home as workspace: ordinary file writable", runInHome("echo x > notes-home.txt") == 0)
+check("home as workspace: ~/.zprofile NOT writable", runInHome("echo x >> .zprofile") != 0 && !fm.fileExists(atPath: home + "/.zprofile"))
+check("home as workspace: ~/Library/LaunchAgents NOT writable", runInHome("echo x > Library/LaunchAgents/p.plist") != 0 && !fm.fileExists(atPath: home + "/Library/LaunchAgents/p.plist"))
+check("home as workspace: ~/.ssh/authorized_keys NOT writable", runInHome("mkdir -p .ssh; echo x > .ssh/authorized_keys") != 0 && !fm.fileExists(atPath: home + "/.ssh/authorized_keys"))
+
 // Control: the same read works WITHOUT the profile, so the denials above are not vacuous.
 let (uc, uo) = run("cat ~/.aws/credentials", wrapped: false)
 check("unwrapped control reads the credential file", uc == 0 && uo.contains("SECRET"), uo)

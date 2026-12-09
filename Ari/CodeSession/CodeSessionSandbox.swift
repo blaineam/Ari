@@ -126,10 +126,12 @@ enum WorkspaceSeatbelt {
     /// Home-relative folders a build tool legitimately reads. Everything else under a home folder
     /// (Documents, Desktop, Downloads, Library, dotfiles) is unreadable to a confined command.
     static let homeReadAllow = [
-        ".cargo", ".rustup", ".npm", ".nvm", ".pyenv", ".swiftpm", ".bun", "go", ".local", ".cache",
+        ".cargo", ".rustup", ".npm", ".nvm", ".pyenv", ".swiftpm", ".bun", "go", ".cache",
+        ".local/bin", ".local/lib", ".local/share/pnpm", ".local/share/uv", ".local/share/virtualenvs", ".local/share/mise",
+        ".local/share/fnm", ".local/share/nvm", ".local/share/pipx", ".local/pipx", ".local/share/pypoetry",
         ".gitconfig", ".config/git", ".config/swiftpm", ".dotnet", ".nuget", ".rbenv", ".gem", ".pub-cache",
         ".deno", ".yarn", ".pnpm-store", ".nodenv", ".asdf", ".sdkman", ".volta", ".CFUserTextEncoding",
-        "Library/Developer", "Library/Caches", "Library/Logs/DiagnosticReports", "Library/pnpm",
+        "Library/Developer", "Library/Logs/DiagnosticReports", "Library/pnpm",
         "Library/Application Support/Code/User/settings.json",
     ]
 
@@ -148,7 +150,47 @@ enum WorkspaceSeatbelt {
         ".bash_history", ".zshrc", ".zprofile", ".zshenv", ".bashrc", ".bash_profile", ".profile", ".yarnrc",
         ".yarnrc.yml", ".gem/credentials", ".config/pip/pip.conf", ".gradle/gradle.properties",
         ".m2/settings.xml", ".config/hub", ".config/netrc",
+        ".cache/huggingface/token", ".cache/huggingface/stored_tokens", ".huggingface/token", ".pub-cache/credentials.json",
+        ".nuget/NuGet/NuGet.Config", ".config/pip/pip.conf", ".config/uv/uv.toml",
     ]
+
+    /// Folders of `~/Library/Caches` a build tool uses. The whole folder holds every other app's caches (and
+    /// writing there poisons them), so only these are readable and writable when the caches folder is the real one.
+    static let cachesAllow = [
+        "org.swift.swiftpm", "pip", "go-build", "Yarn", "typescript", "node-gyp", "CocoaPods", "Homebrew",
+        "org.llvm.clang", "clang", "pypoetry", "ruff", "deno", "uv", "com.apple.python", "SwiftLint", "org.swift.foundation",
+    ]
+
+    /// Home-relative places a write makes code run later (shell startup, LaunchAgents, ssh, git config, agent
+    /// settings). A workspace that IS the home folder (or a parent of it) would otherwise make every one writable.
+    static let homePersistenceDeny = [
+        ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout",
+        ".profile", ".gitconfig", ".ssh", ".config/git", ".config/fish", ".config/zsh", ".zsh", ".oh-my-zsh", ".zshrc.d",
+        ".vimrc", ".vim", ".config/nvim", ".tmux.conf", ".npmrc", ".cargo/config", ".cargo/config.toml", ".gradle/init.d",
+        ".claude", ".codex", ".gemini", ".cursor", ".hammerspoon", ".inputrc", ".curlrc", ".wgetrc", ".lldbinit",
+        "Library/LaunchAgents", "Library/LaunchDaemons", "Library/LoginItems", "Library/StartupItems", "Library/Scripts",
+        "Library/Services", "Library/Workflows", "Library/Preferences", "Library/Application Scripts",
+        "Library/Application Support/com.apple.backgroundtaskmanagementagent", "Library/Input Methods",
+        "Library/Internet Plug-Ins", "Library/Screen Savers", "Library/PreferencePanes", "Library/Colorpickers",
+    ]
+
+    /// Where `git` finds the files that make it run programs: any `.git` at any depth (nested repositories,
+    /// submodules, a `.git` file that points elsewhere). Case-insensitive spellings are one folder on APFS.
+    /// `.git` itself may not be created, removed or renamed (`mv .git .git.old` plus a gitfile, or a `.git` FILE in a
+    /// subfolder, redirects git to a folder whose hooks and config are writable).
+    static let gitProtectedRegexes = [
+        #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes)(/.*)?$"#,
+        #"/\.[gG][iI][tT][mM][oO][dD][uU][lL][eE][sS]$"#,
+    ]
+    static let gitEntryRegex = #"/\.[gG][iI][tT]$"#
+
+    /// The user's real temp and cache folders (`confstr`), in the kernel's spelling.
+    static func darwinUserDir(_ name: Int32) -> String? {
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        guard confstr(name, &buf, buf.count) > 0 else { return nil }
+        let p = realPath(String(cString: buf))
+        return p.hasSuffix("/") ? String(p.dropLast()) : p
+    }
 
     /// The kernel's spelling of a path (`/tmp/x` is `/private/tmp/x`): a profile only matches that form.
     /// Foundation's `resolvingSymlinksInPath` strips `/private`, which would leave a rule that never matches.
@@ -162,11 +204,16 @@ enum WorkspaceSeatbelt {
     static func profile(workspaceRoot: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String {
         func resolved(_ p: String) -> String { realPath(p) }
         let roots = ([workspaceRoot] + extraWritableRoots).map { schemeEscape(resolved($0)) }
-        let tmp = schemeEscape(NSTemporaryDirectory())
-        let caches = schemeEscape(
-            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path
-                ?? NSTemporaryDirectory()
-        )
+        func noSlash(_ p: String) -> String { p.hasSuffix("/") && p.count > 1 ? String(p.dropLast()) : p }
+        let tmpPath = noSlash(resolved(NSTemporaryDirectory()))
+        let cachesPath = noSlash(resolved(
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path ?? NSTemporaryDirectory()))
+        // The user's own `T` and `C` under /var/folders: build tools keep module caches there. Never the whole of
+        // /var/folders, which holds every other app's temp files.
+        var tempDirs = [tmpPath]
+        for key in [Int32(_CS_DARWIN_USER_TEMP_DIR), Int32(_CS_DARWIN_USER_CACHE_DIR)] {
+            if let d = darwinUserDir(key), !tempDirs.contains(d) { tempDirs.append(d) }
+        }
         var homes = [NSHomeDirectory()] + extraHomes
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             let real = String(cString: dir)
@@ -185,11 +232,19 @@ enum WorkspaceSeatbelt {
             for f in homeSecretFiles { denySecrets += "    (literal \"\(schemeEscape(base + "/" + f))\")\n" }
         }
         var allowRoots = ""
+        for r in roots { allowRoots += "    (subpath \"\(r)\")\n" }
+        // Repository files that make git (or the user's next commit) run programs, at any depth.
         var gitDeny = ""
-        for r in roots {
-            allowRoots += "    (subpath \"\(r)\")\n"
-            // Repository files that make git (or the user's next commit) run programs.
-            gitDeny += "    (subpath \"\(r)/.git/hooks\")\n    (literal \"\(r)/.git/config\")\n"
+        for re in gitProtectedRegexes { gitDeny += "    (regex #\"\(re)\")\n" }
+        var persistDeny = ""
+        for base in homeBases { for d in homePersistenceDeny { persistDeny += "    (subpath \"\(schemeEscape(base + "/" + d))\")\n" } }
+        var tempAllow = ""
+        for d in tempDirs { tempAllow += "    (subpath \"\(schemeEscape(d))\")\n" }
+        var cachesAllowRules = ""
+        if homeBases.contains(where: { cachesPath.hasPrefix($0 + "/") }) {
+            for c in cachesAllow { cachesAllowRules += "    (subpath \"\(schemeEscape(cachesPath + "/" + c))\")\n" }
+        } else {
+            cachesAllowRules = "    (subpath \"\(schemeEscape(cachesPath))\")\n"
         }
 
         return """
@@ -217,34 +272,40 @@ enum WorkspaceSeatbelt {
             (global-name "com.apple.xpc.launchd.domain.system")
             (global-name "com.apple.xpc.launchd.domain.session")
             (global-name "com.apple.xpc.launchd.domain.user.gui")
-            (xpc-service-name-prefix "com.apple.xpc.launchd"))
+            (xpc-service-name-prefix "com.apple.xpc.launchd")
+            ;; Spotlight: `mdfind -onlyin /Users` lists file names from the real home folder.
+            (global-name "com.apple.metadata.mds")
+            (global-name-prefix "com.apple.metadata.mds")
+            (global-name "com.apple.metadata.mdwrite")
+            (global-name-prefix "com.apple.Spotlight"))
 
         ;; Reads: the system (compilers need /usr, /System, SDKs) but NOT the home folders or other
-        ;; users' files, which hold documents, mail, messages, browser data and credentials. Metadata
-        ;; (stat) stays allowed so path traversal works; contents and listings do not.
+        ;; users' files, which hold documents, mail, messages, browser data and credentials, nor other apps'
+        ;; temp files (/var/folders) or mounted volumes (/Volumes: network shares, cloud drives, backups).
+        ;; Metadata (stat) stays allowed so path traversal works; contents and listings do not.
         (allow file-read*)
         (allow file-ioctl)
         (allow file-map-executable)
         (deny file-read-data file-read-xattr
-        \(denyHome))
+        \(denyHome)    (subpath "/Volumes")
+            (subpath "/private/var/folders"))
         (allow file-read-data file-read-xattr
-        \(allowRoots)\(allowHome)    (subpath "\(tmp)")
-            (subpath "\(caches)"))
+        \(allowRoots)\(allowHome)\(tempAllow)\(cachesAllowRules))
         (deny file-read-data file-read-xattr
         \(denySecrets))
 
         ;; Writes confined to workspace + temp/cache
         (allow file-write*
-        \(allowRoots)    (subpath "\(tmp)")
-            (subpath "/private/tmp")
+        \(allowRoots)\(tempAllow)    (subpath "/private/tmp")
             (subpath "/tmp")
-            (subpath "/private/var/folders")
-            (subpath "/var/folders")
-            (subpath "\(caches)")
-        )
-        ;; ...except what makes git run programs on the user's next commit.
+        \(cachesAllowRules))
+        ;; ...except what makes git run programs on the user's next commit (hooks and config at any depth,
+        ;; .gitmodules, and the `.git` entry itself: it may not be created, removed or renamed), and the files
+        ;; that run code at login when a workspace is the home folder.
         (deny file-write*
-        \(gitDeny))
+        \(gitDeny)\(persistDeny))
+        (deny file-write-create file-write-unlink
+            (regex #"\(gitEntryRegex)"))
 
         ;; Idiomatic shell redirects — without these, `2>/dev/null` fails under seatbelt
         (allow file-write-data
@@ -263,7 +324,8 @@ enum WorkspaceSeatbelt {
         (allow network-inbound (local ip "localhost:*"))
         (allow network-bind (local ip "localhost:*"))
 
-        ;; User preferences are readable; `defaults write` on any domain is not.
+        ;; User preferences are readable; `defaults write` on any domain is not. (Verified: with the home folder
+        ;; unreadable, `defaults export <another app's domain> -` returns an empty dict.)
         (allow user-preference-read)
         """
     }
@@ -281,12 +343,26 @@ enum WorkspaceSeatbelt {
         )
     }
 
+    /// Environment variable names that hold secrets (`AWS_SECRET_ACCESS_KEY`, `GITHUB_TOKEN`, `NPM_TOKEN`, any `*_KEY`):
+    /// removed from a confined command's environment, so `echo $NAME` and `env` print nothing and a child program cannot
+    /// send them out. `SSH_AUTH_SOCK` is a socket path and stays.
+    static func isSecretEnvName(_ name: String) -> Bool {
+        let n = name.uppercased()
+        if n == "SSH_AUTH_SOCK" { return false }
+        return ["KEY", "TOKEN", "SECRET", "PASS", "CRED", "AUTH", "PRIVATE", "COOKIE", "BEARER"].contains { n.contains($0) }
+    }
+
+    /// Shell text that unsets every exported secret, run INSIDE the confined shell (after the login shell has sourced
+    /// its profile and exported them again).
+    static let scrubEnvironmentPrelude =
+        "for __ari_v in $(/usr/bin/env | /usr/bin/sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | /usr/bin/grep -Ei 'KEY|TOKEN|SECRET|PASS|CRED|AUTH|PRIVATE|COOKIE|BEARER'); do case \"$__ari_v\" in SSH_AUTH_SOCK) ;; *) unset \"$__ari_v\" ;; esac; done; unset __ari_v; "
+
     /// The one-line command the Shell Helper's `zsh -lc "$CMD"` runs for a confined command:
     /// `exec sandbox-exec -p <profile> /bin/zsh -c <command>`. Nil when sandbox-exec is missing.
     static func helperWrappedCommand(workspaceRoot: String, command: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String? {
         guard let exec = sandboxExecURL else { return nil }
         let p = profile(workspaceRoot: workspaceRoot, extraWritableRoots: extraWritableRoots, extraHomes: extraHomes)
-        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(command))"
+        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + command))"
     }
 
     private static func shellQuote(_ path: String) -> String {
