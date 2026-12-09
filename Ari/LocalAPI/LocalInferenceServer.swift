@@ -242,10 +242,15 @@ final class LocalInferenceServer: ObservableObject {
             params.prohibitedInterfaceTypes = [.cellular, .wifi, .wiredEthernet, .other]
         }
         params.includePeerToPeer = false
-        params.allowLocalEndpointReuse = true
-
+        // No SO_REUSEADDR: with it another local process that sets it too could bind 127.0.0.1:<port> (a more
+        // specific address than this wildcard listener) and harvest every client's bearer token. A bind
+        // failure is reported rather than shared. Without the tailnet option the listener is also bound to the
+        // loopback address itself, not just restricted to the loopback interface.
         let endpointPort = NWEndpoint.Port(rawValue: wanted) ?? .any
-        let listener = try NWListener(using: params, on: endpointPort)
+        if !allowTailnet {
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: endpointPort)
+        }
+        let listener = allowTailnet ? try NWListener(using: params, on: endpointPort) : try NWListener(using: params)
         self.listener = listener
 
         listener.stateUpdateHandler = { [weak self] state in

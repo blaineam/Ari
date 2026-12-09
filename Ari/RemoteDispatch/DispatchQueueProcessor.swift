@@ -1753,6 +1753,9 @@ class DispatchQueueProcessor: ObservableObject {
         updatePrompt(prompt)
     }
 
+    /// Most template rows one queue file may run.
+    static let maxTemplateRows = 500
+
     private func processTemplate(_ prompt: inout QueuedPrompt) async {
         guard let variables = prompt.templateVariables,
               let values = prompt.templateValues,
@@ -1766,10 +1769,13 @@ class DispatchQueueProcessor: ObservableObject {
         }
 
         prompt.status = .processing
-        let total = values.count
+        // The value rows come from a queue file another device wrote: one row is one model turn (and one prompt
+        // file written to iCloud), so a million rows must not run a million turns. Same bound as repeat/retry.
+        let rows = Array(values.prefix(Self.maxTemplateRows))
+        let total = rows.count
         prompt.repeatCount = total
 
-        for (index, valueSet) in values.enumerated() {
+        for (index, valueSet) in rows.enumerated() {
             // Check for cancel/pause between iterations. Cheap now — this used
             // to evict and re-download the shared queue file on every single
             // iteration, so a 20-permutation template paid up to a minute of

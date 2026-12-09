@@ -119,7 +119,7 @@ final class BrowserPolicyTests: XCTestCase {
 
     @MainActor
     func testSubresourcePolicyBlocksEverythingThenUnblocksLoopbackAndCDNsOnly() async throws {
-        let json = SandboxedBrowserManager.subresourcePolicyRulesJSON(userHosts: ["Assets.MyCDN.test", "bad host!", "x/../y", ""])
+        let json = SandboxedBrowserManager.subresourcePolicyRulesJSON(userHosts: ["Assets.MyCDN.test", "bad host!", "x/../y", ""], loopbackPorts: [49321])
         let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
         func filter(_ r: [String: Any]) -> String { ((r["trigger"] as? [String: Any])?["url-filter"] as? String) ?? "" }
         func action(_ r: [String: Any]) -> String { ((r["action"] as? [String: Any])?["type"] as? String) ?? "" }
@@ -127,8 +127,11 @@ final class BrowserPolicyTests: XCTestCase {
         XCTAssertEqual(rules.prefix(2).map(filter), ["^https?://", "^wss?://"])
         XCTAssertTrue(rules.dropFirst(2).allSatisfy { action($0) == "ignore-previous-rules" })
         let filters = rules.map(filter)
-        XCTAssertTrue(filters.contains("^https?://localhost$"))
-        XCTAssertTrue(filters.contains("^https?://127\\.0\\.0\\.1:[0-9]+[/?#]"))
+        // Loopback is un-blocked only on the trusted port (round 7): never `:[0-9]+` for every service.
+        XCTAssertTrue(filters.contains("^https?://127\\.0\\.0\\.1:49321[/?#]"))
+        XCTAssertTrue(filters.contains("^wss?://localhost:49321$"))
+        XCTAssertFalse(filters.contains { $0.contains("[0-9]+") }, "no rule may open every loopback port")
+        XCTAssertFalse(filters.contains("^https?://localhost$"), "portless loopback is port 80")
         XCTAssertTrue(filters.contains("^https?://assets\\.mycdn\\.test[/?#]"))
         XCTAssertTrue(filters.contains("^https?://[^/@?#:]*\\.unpkg\\.com$"))
         XCTAssertFalse(filters.contains { $0.contains("bad") || $0.contains("..") })
@@ -138,6 +141,20 @@ final class BrowserPolicyTests: XCTestCase {
         let compiled = try await WKContentRuleListStore.default()
             .compileContentRuleList(forIdentifier: "ari.tests.subresourcePolicy", encodedContentRuleList: json)
         XCTAssertNotNil(compiled)
+    }
+
+    @MainActor
+    func testOpenWebStillBlocksLoopbackAndLANSubresources() throws {
+        let json = SandboxedBrowserManager.subresourcePolicyRulesJSON(userHosts: [], loopbackPorts: [49321], openWeb: true)
+        let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+        func filter(_ r: [String: Any]) -> String { ((r["trigger"] as? [String: Any])?["url-filter"] as? String) ?? "" }
+        func action(_ r: [String: Any]) -> String { ((r["action"] as? [String: Any])?["type"] as? String) ?? "" }
+        let blocked = rules.filter { action($0) == "block" }.map(filter)
+        XCTAssertFalse(blocked.contains("^https?://"), "Open Web must not block the public web")
+        XCTAssertTrue(blocked.contains("^https?://127\\.0\\.0\\.1"))
+        XCTAssertTrue(blocked.contains("^wss?://localhost"))
+        XCTAssertTrue(blocked.contains("^https?://192\\.168\\."))
+        XCTAssertTrue(rules.map(filter).contains("^https?://127\\.0\\.0\\.1:49321[/?#]"))
     }
 
     func testSafePublicHTTPSURL() {

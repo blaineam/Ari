@@ -31,9 +31,17 @@ enum LoopbackPorts {
     nonisolated(unsafe) private static var served = 0
     nonisolated(unsafe) private static var approved = Set<Int>()
 
-    static func setServed(_ port: Int) { lock.lock(); served = port; lock.unlock() }
-    static func approve(_ port: Int) { lock.lock(); approved.insert(port); lock.unlock() }
-    static func resetApproved() { lock.lock(); approved.removeAll(); lock.unlock() }
+    static let changed = Notification.Name("Ari.loopbackPortsChanged")
+
+    static func setServed(_ port: Int) { lock.lock(); served = port; lock.unlock(); NotificationCenter.default.post(name: changed, object: nil) }
+    static func approve(_ port: Int) { lock.lock(); approved.insert(port); lock.unlock(); NotificationCenter.default.post(name: changed, object: nil) }
+    static func resetApproved() { lock.lock(); approved.removeAll(); lock.unlock(); NotificationCenter.default.post(name: changed, object: nil) }
+
+    /// The loopback ports a page may reach: the preview server's and the ones the person opened.
+    static var trustedPorts: [Int] {
+        lock.lock(); defer { lock.unlock() }
+        return (served != 0 ? [served] : []) + approved.sorted()
+    }
 
     static func port(of url: URL) -> Int {
         url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
@@ -155,7 +163,9 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// chosen to browse the public web and navigation policy alone applies.
     /// A failed compile leaves the navigation policy as the only control.
     func applySubresourcePolicy() {
-        let json = openWebBrowsingEnabled ? nil : Self.subresourcePolicyRulesJSON(userHosts: Self.userTrustedCDNHosts())
+        // Always installed: with Open Web on, public pages load but loopback/LAN services stay blocked.
+        let json: String? = Self.subresourcePolicyRulesJSON(userHosts: Self.userTrustedCDNHosts(),
+                                                           loopbackPorts: LoopbackPorts.trustedPorts, openWeb: openWebBrowsingEnabled)
         guard json != appliedPolicyJSON else { return }
         appliedPolicyJSON = json
         if let old = policyList {
@@ -223,6 +233,10 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         self.contentController = userContent
         super.init()
         applySubresourcePolicy()
+        // The trusted loopback ports change when the preview server (re)starts or a port is opened.
+        NotificationCenter.default.addObserver(forName: LoopbackPorts.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applySubresourcePolicy() }
+        }
 
         // WebKit can report didFinish a beat before it publishes the document
         // title, so pageTitle read there is empty for fast pages. Track the
@@ -368,20 +382,45 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// from a CDN) could post workspace data to any host while "Open Web" is off.
     /// Block every http(s)/ws(s) URL, then un-block loopback and trusted CDNs.
     /// url-filter has no alternation or grouping, so one rule per host.
-    nonisolated static func subresourcePolicyRulesJSON(userHosts: [String]) -> String {
+    nonisolated static func subresourcePolicyRulesJSON(userHosts: [String], loopbackPorts: [Int] = [], openWeb: Bool = false) -> String {
         func escape(_ host: String) -> String { host.replacingOccurrences(of: ".", with: "\\.") }
         func rule(_ filter: String, _ action: String) -> [String: Any] {
             ["trigger": ["url-filter": filter], "action": ["type": action]]
         }
-        var rules: [[String: Any]] = [rule("^https?://", "block"), rule("^wss?://", "block")]
-        // The host must END at a boundary (`/ ? #` or end of URL, a port only for
-        // loopback), so `127.0.0.1.evil.com` and `unpkg.com:x@evil.com` stay blocked.
+        let loopbackHosts = ["127\\.0\\.0\\.1", "localhost", "\\[::1\\]"]
+        var rules: [[String: Any]] = []
+        if openWeb {
+            // Open Web: public pages may load, but never the services on this machine or network.
+            // A page the agent opens must not `fetch('http://127.0.0.1:11434/api/tags')` (Ollama allows
+            // loopback origins) or open a WebSocket to a dev server or the Node inspector.
+            for scheme in ["^https?://", "^wss?://"] {
+                for host in loopbackHosts { rules.append(rule(scheme + host, "block")) }
+                for prefix in ["10\\.", "192\\.168\\.", "169\\.254\\.", "0\\.0\\.0\\.0", "100\\.6[4-9]\\.", "100\\.[7-9][0-9]\\.", "100\\.1[0-2][0-9]\\."]
+                    + (16...31).map({ "172\\.\($0)\\." }) {
+                    rules.append(rule(scheme + prefix, "block"))
+                }
+                rules.append(rule(scheme + "[^/?#]*\\.local[/?#:]", "block"))
+                rules.append(rule(scheme + "[^/?#]*\\.ts\\.net[/?#:]", "block"))
+            }
+        } else {
+            rules = [rule("^https?://", "block"), rule("^wss?://", "block")]
+        }
+        // Loopback is reachable only on a trusted port: the preview server's own, or one the person opened.
+        // (Every other port is a local service a page must not talk to.) WebSockets only on those ports too.
+        // The host must END at a boundary (`/ ? #` or end of URL, a port only for loopback), so
+        // `127.0.0.1.evil.com` and `unpkg.com:x@evil.com` stay blocked.
         for scheme in ["^https?://", "^wss?://"] {
-            for host in ["127\\.0\\.0\\.1", "localhost", "\\[::1\\]"] {
-                for tail in [":[0-9]+[/?#]", ":[0-9]+$", "[/?#]", "$"] {
-                    rules.append(rule(scheme + host + tail, "ignore-previous-rules"))
+            for host in loopbackHosts {
+                for port in Set(loopbackPorts).sorted() where port > 0 && port < 65536 {
+                    for tail in ["[/?#]", "$"] {
+                        rules.append(rule("\(scheme)\(host):\(port)\(tail)", "ignore-previous-rules"))
+                    }
                 }
             }
+        }
+        if openWeb {
+            let data = (try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])) ?? Data("[]".utf8)
+            return String(decoding: data, as: UTF8.self)
         }
         for host in builtinTrustedCDNHosts + userHosts {
             let h = host.lowercased().trimmingCharacters(in: .whitespaces)

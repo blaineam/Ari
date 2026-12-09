@@ -281,6 +281,16 @@ final class LocalHTTPServer: ObservableObject {
             || s == "id_rsa" || s == "id_ed25519" || s == "id_ecdsa" || s == "credentials.json" || s == "secrets.json"
     }
 
+    /// Whole-path protection for a root-relative path (`/.config/gh/hosts.yml`).
+    nonisolated static func isProtectedPath(_ rel: String) -> Bool {
+        let p = rel.hasPrefix("/") ? rel : "/" + rel
+        if ToolSafetyVerifier.isSensitiveCredentialPath(p) || ToolSafetyVerifier.isSensitiveCredentialPath(p + "/") { return true }
+        let parts = p.split(separator: "/").map(String.init)
+        if parts.contains(where: { isProtectedSegment($0) }) { return true }
+        // Hidden folders (`.config`, `.cache`, `.vscode`): never part of a site, often holding settings and tokens.
+        return parts.dropLast().contains { $0.hasPrefix(".") && $0 != ".well-known" }
+    }
+
     @MainActor
     private func serve(path: String, headOnly: Bool, rangeHeader: String?, conn: NWConnection) {
         guard let root = rootDirectory else {
@@ -316,6 +326,16 @@ final class LocalHTTPServer: ObservableObject {
         // not a protected NAME in the request.
         if realPath.count > realRoot.count,
            realPath.dropFirst(realRoot.count).split(separator: "/").contains(where: { Self.isProtectedSegment(String($0)) }) {
+            send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn)
+            return
+        }
+
+        // The credential-path rules the file tools use (full path, not a leaf name): `.config/gh/hosts.yml`,
+        // `.config/gcloud/*`, `service-account-prod.json`, `.htpasswd`, `*.kdbx`. Applied to the request and to
+        // where it really resolves, independent of the env-protection toggle; a hidden folder is never served.
+        let requestedRel = "/" + decoded
+        let realRel = "/" + String(realPath.dropFirst(realRoot.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if Self.isProtectedPath(requestedRel) || Self.isProtectedPath(realRel) {
             send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn)
             return
         }
@@ -361,6 +381,12 @@ final class LocalHTTPServer: ObservableObject {
         // No Range → 200 with the whole file (still advertise Accept-Ranges so
         // browsers know they CAN re-request with Range for seeking).
         guard let rangeHeader = rangeHeader else {
+            // A whole large file is not read into memory on the main actor: past the cap the client gets the first
+            // slice as 206 and asks for the rest with Range (browsers and <video> do).
+            if totalSize > Self.maxResponseBytes {
+                serveRange(url: url, start: 0, end: Self.maxResponseBytes - 1, totalSize: totalSize, mime: mime, headOnly: headOnly, baseHeaders: baseHeaders, conn: conn)
+                return
+            }
             guard let data = try? Data(contentsOf: url) else {
                 send(status: 500, contentType: "text/plain", body: Data("Read failed".utf8), on: conn)
                 return
@@ -419,6 +445,16 @@ final class LocalHTTPServer: ObservableObject {
             sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
         }
 
+        serveRange(url: url, start: start, end: min(end, start + Self.maxResponseBytes - 1), totalSize: totalSize, mime: mime,
+                   headOnly: headOnly, baseHeaders: baseHeaders, conn: conn)
+    }
+
+    /// Largest body one response carries (`Range: bytes=0-` on a multi-GB file is answered with this much and a 206).
+    nonisolated static let maxResponseBytes: Int64 = 8 * 1024 * 1024
+
+    @MainActor
+    private func serveRange(url: URL, start: Int64, end: Int64, totalSize: Int64, mime: String, headOnly: Bool,
+                            baseHeaders: [String: String], conn: NWConnection) {
         let length = end - start + 1
         // Stream the slice via FileHandle so a 5 GB MP4 doesn't allocate 5 GB
         // of RAM just to send the requested 256 KB chunk.
