@@ -197,6 +197,9 @@ final class ConversationSnapshotManager: ObservableObject {
            !head.isEmpty {
             return .git(treeish: head)
         }
+        if !WorkspaceTrust.mayRunGitUnattended(root: WorkspaceSeatbelt.realPath(url.path)) {
+            return .unsupported(reason: "Per-turn diffs are off for this folder: git has not been trusted here (approve a git command in this folder once to trust it).")
+        }
         return .unsupported(reason: "Not a git repository. Run `git init` here to enable per-turn diffs.")
     }
 }
@@ -208,67 +211,13 @@ final class ConversationSnapshotManager: ObservableObject {
 /// access to via security-scoped bookmarks (which the workspace flow already does).
 /// When Feature D's libgit2 integration lands, replace this with in-process calls.
 private enum Git {
-    /// Run `git <args>` in `cwd`. Returns stdout on success (even when empty), nil
-    /// when the binary couldn't be spawned or exited non-zero.
+    /// Run `git <args>` in `cwd`. Returns stdout on success (even when empty), nil when the workspace is not trusted for git (round 13: this
+    /// runs on every user message with nobody watching, so a folder that arrived with its own `.git` never gets a git process from here until
+    /// the person has trusted it), the binary couldn't be spawned or it exited non-zero.
     static func run(_ args: [String], in cwd: URL, timeout: TimeInterval = 15) async -> String? {
         await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-                // The workspace may be a repository the user just cloned: its
-                // own config must not be able to run programs (fsmonitor,
-                // hooks) when we only want a diff or a stash.
-                process.arguments = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"] + args
-                process.currentDirectoryURL = cwd
-
-                // Strip ANY env vars that might leak across into git's behavior in surprising ways.
-                var env = ProcessInfo.processInfo.environment
-                for sensitive in ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY",
-                                  "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"] {
-                    for k in env.keys where k.uppercased().contains(sensitive) {
-                        env.removeValue(forKey: k)
-                    }
-                }
-                // Force English output so we can grep stderr stably if needed.
-                env["LANG"] = "C"
-                env["LC_ALL"] = "C"
-                // Don't paginate / launch editors.
-                env["GIT_PAGER"] = "cat"
-                env["GIT_EDITOR"] = ":"
-                process.environment = env
-
-                let stdoutPipe = Pipe()
-                let stderrPipe = Pipe()
-                process.standardOutput = stdoutPipe
-                process.standardError = stderrPipe
-
-                // Watchdog
-                var timedOut = false
-                let timer = DispatchWorkItem {
-                    if process.isRunning {
-                        timedOut = true
-                        process.terminate()
-                    }
-                }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
-
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    timer.cancel()
-
-                    let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                    let out = String(data: outData, encoding: .utf8) ?? ""
-
-                    if timedOut || process.terminationStatus != 0 {
-                        continuation.resume(returning: nil)
-                    } else {
-                        continuation.resume(returning: out)
-                    }
-                } catch {
-                    timer.cancel()
-                    continuation.resume(returning: nil)
-                }
+                continuation.resume(returning: UnattendedGit.run(args, in: cwd, timeout: timeout))
             }
         }
     }

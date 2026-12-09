@@ -134,6 +134,8 @@ class ShellExecutor {
                 // repository's own config. A folder that arrived with a `.git` of that kind (archive, shared drive) makes even
                 // these reads a program launch, so they are held for approval there.
                 if GitIntegrity.discoveredConfigRunsPrograms(directory: currentWorkingDirectory.path, root: workingDirectory.path) { return false }
+                // Round 13 (workspace trust): the parser above is defence in depth; the decision is whether a person trusted this folder's git layout.
+                if !WorkspaceTrust.isTrusted(root: WorkspaceSeatbelt.realPath(workingDirectory.path)) { return false }
                 // Round 11: `git show HEAD:.env` / `git show :.env` / `git show <rev>:keys/id_rsa` print the committed blob raw (no
                 // `diff --git` header for the output filter to recognise), so the credential check is on the `<rev>:<path>` operand.
                 if args.contains(where: { Self.gitRevisionPathNamesCredential($0) }) { return false }

@@ -70,6 +70,17 @@ func expectAllowed(_ name: String, _ cmd: String, contains: String? = nil) {
     check(name + " allowed", c == 0 && (contains == nil || o.contains(contains!)), "exit \(c): \(o.prefix(300))")
 }
 
+// Round 13: what "rm -rf of a vendored repository" really does now (round 12 removed the unlink allowance for git internals).
+#if ROUND13_API
+try? fm.createDirectory(atPath: ws + "/vend/src", withIntermediateDirectories: true)
+try? fm.createDirectory(atPath: ws + "/vend/.git", withIntermediateDirectories: true)
+try? "[core]\n".write(toFile: ws + "/vend/.git/config", atomically: true, encoding: .utf8)
+try? "x".write(toFile: ws + "/vend/src/a.txt", atomically: true, encoding: .utf8)
+expectDenied("round 13: rm -rf of a vendored repository's .git (its config cannot be removed)", "rm -rf vend/.git && test ! -e vend/.git")
+check("   the vendored .git/config is still there", fm.fileExists(atPath: ws + "/vend/.git/config"))
+expectAllowed("round 13 control: rm -rf of the vendored repository's ordinary files", "rm -rf vend/src && test ! -e vend/src && echo gone", contains: "gone")
+#endif
+
 // Allowed
 expectAllowed("workspace write", "echo x > \(ws)/out.txt && cat \(ws)/out.txt", contains: "x")
 expectAllowed("workspace read", "cat src/a.txt", contains: "hello")
@@ -214,7 +225,16 @@ do {
     expectDenied("round 12 exploit: mv .build/repositories ./r2", "mv .build/repositories ./r2")
     expectDenied("round 12 exploit: mv .build b2 (then edit the clone there and move the folder back)", "mv .build b2 && test -d b2/repositories")
     check("   .build is still .build, with its clone", fm.fileExists(atPath: ws + "/.build/repositories/Foo-abc/config") && !fm.fileExists(atPath: ws + "/b2"))
+    #if ROUND13_API
+    // Round 13: the protection is anchored to SwiftPM's own folders (the round-12 regex matched `repositories/<x>/hooks` at ANY depth).
+    expectAllowed("round 13 control: src/repositories/<entity>/hooks/useX.ts and repositories/<name>/settings/*.json are ordinary project files", "mkdir -p src/repositories/user/hooks src/repositories/user/settings && echo x > src/repositories/user/hooks/useUser.ts && echo '{}' > src/repositories/user/settings/a.json && cat src/repositories/user/hooks/useUser.ts", contains: "x")
+    expectDenied("round 13 exploit: a look-alike layout cannot get a clone config anywhere (the layout it needs to be moved onto SourcePackages)", "mkdir -p lay2/repositories/Evil-9 && echo '[remote \"o\"]' > lay2/repositories/Evil-9/config")
+    expectDenied("round 13 exploit: ... nor a hook (any letter case)", "mkdir -p lay3/repositories/Evil-9/hooks && echo x > lay3/repositories/Evil-9/hooks/Pre-Auto-GC")
+    expectAllowed("round 13 control: ... but an ordinary file in a hooks folder there", "mkdir -p lay4/repositories/E/hooks && echo ok > lay4/repositories/E/hooks/useThing.ts && cat lay4/repositories/E/hooks/useThing.ts", contains: "ok")
+    expectDenied("round 13 exploit: a config written directly under a fresh .build/repositories/<x>", "mkdir -p .build/repositories/Evil-10/hooks && echo x > .build/repositories/Evil-10/hooks/pre-auto-gc")
+    #else
     expectDenied("round 12 exploit: a folder moved INTO a clone-less look-alike layout cannot get a config or hook", "mkdir -p lay/repositories/Evil-9 && echo '[remote \"o\"]' > lay/repositories/Evil-9/config")
+    #endif
     expectAllowed("round 12 control: a project folder that merely has a `repositories` folder with ordinary files stays writable", "mkdir -p src/repositories && echo x > src/repositories/UserRepository.ts && mv src/repositories/UserRepository.ts src/repositories/Users.ts && rm -rf src/repositories && echo ok", contains: "ok")
     expectAllowed("round 12 control: a fresh package's .build with no dependencies: contents are deletable, the folder stays", "mkdir -p fresh/.build/debug && echo x > fresh/.build/debug/a && rm -rf fresh/.build/debug && test -d fresh/.build && echo ok", contains: "ok")
     check("   no uploadpack landed in the clone", ((try? String(contentsOfFile: ws + "/.build/repositories/Foo-abc/config", encoding: .utf8)) ?? "").contains("uploadpack") == false)

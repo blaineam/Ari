@@ -9,6 +9,10 @@ import ImageIO
 #endif
 var failures = 0
 var total = 0
+#if ARI_TEST_HOOKS
+WorkspaceTrust.usesMemoryStore = true
+WorkspaceTrust.forceTrustedForTests = true   // the older corpora judge the verifier's other rules; run_trust.sh uses the real decision
+#endif
 let executor = ShellExecutor(workingDirectory: URL(fileURLWithPath: "/private/tmp/ari-ws"))
 
 func ctx(envProtection: Bool = true, confined: Bool = true) -> ToolSafetyContext {
@@ -926,6 +930,64 @@ do {
     GitIntegrity.acknowledge(generations: GitIntegrity.untrustedGenerations(roots: [root]))
     check9("R12 CONTROL the card that showed the current report acknowledges it", GitIntegrity.untrustedReason(roots: [root]) == nil)
     GitIntegrity.acknowledge(roots: [other])
+}
+#endif
+
+#if ROUND12_API
+// ---- Round 13: findings 1.6 and 1.7 of the eighth review (compiles against the round 12 tree too, so the same corpus can be shown to fail there)
+do {
+    var c = ctx(); c.gitStateUntrusted = "x/.git: a new git repository appeared"
+    for e in ["if true; then git status; fi", "while true; do git log; done", "! git status", "env -S 'git status'", "env --split-string='git status'", "busybox git status",
+              "bash <<< 'git status'", "alias g=git\ng status"] {
+        let call = ToolCall(tool: "run_command", parameters: ["command": e])
+        check9("R13 EXPLOIT the git hold sees git in: \(e.debugDescription)", ToolSafetyVerifier.isGitCall(call) && ToolSafetyVerifier.gitHoldReason(call, context: c) != nil)
+    }
+    for e in ["echo $(date) git", "(echo git)", "ls git $(pwd)", "echo `date` git", "cat <<EOF\ngit\nEOF"] {
+        check9("R13 EXPLOIT a command that cannot be taken apart and only mentions git does not acknowledge: \(e.debugDescription)", !ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+    for e in ["git status", "cd a && git log", "env X=1 git diff"] {
+        check9("R13 CONTROL a plain git command still acknowledges: \(e)", ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+}
+#endif
+#if ROUND13_API
+// ---- Round 13: workspace trust hold, strict acknowledgement, control-flow evasions
+do {
+    var c = ctx(); c.gitTrustUntrusted = "Git has not been trusted in this folder yet"
+    let shellGit = ["git status", "git diff", "git log --oneline", "env X=1 git diff", "'git' log", "if true; then git status; fi", "while true; do git log; done",
+                    "! git status", "env -S 'git status'", "env --split-string='git status'", "busybox git status", "bash <<< 'git status'",
+                    "alias g=git\ng status", "echo $(git status)", "cd sub && git status", "true || git diff"]
+    for e in shellGit {
+        let call = ToolCall(tool: "run_command", parameters: ["command": e])
+        check9("R13 EXPLOIT isGitCall sees git in: \(e.debugDescription)", ToolSafetyVerifier.isGitCall(call))
+        for m in CodeSessionAutoMode.allCases {
+            check9("R13 EXPLOIT [\(m)] an untrusted workspace holds: \(e.debugDescription)", ToolSafetyVerifier.gitHoldReason(call, context: c) != nil && askedV(ToolSafetyVerifier.evaluate(call, mode: m, context: c)))
+        }
+    }
+    let t = ToolCall(tool: "terminal_send", parameters: ["text": "git status"])
+    check9("R13 EXPLOIT terminal_send git status is held in an untrusted workspace", ToolSafetyVerifier.gitHoldReason(t, context: c) != nil)
+    for e in ["ls -la", "swift build", "echo hello", "cat README.md", "npm install"] {
+        let call = ToolCall(tool: "run_command", parameters: ["command": e])
+        check9("R13 CONTROL a command without git is not held by trust: \(e)", ToolSafetyVerifier.gitHoldReason(call, context: c) == nil)
+    }
+    for tl in ["git_status", "git_diff", "git_log", "git_commit"] {
+        check9("R13 CONTROL \(tl) (libgit2, in-process) is not held by trust", ToolSafetyVerifier.gitHoldReason(ToolCall(tool: tl, parameters: [:]), context: c) == nil)
+    }
+    let trusted = ctx()
+    check9("R13 CONTROL a trusted workspace does not hold shell git", ToolSafetyVerifier.gitHoldReason(ToolCall(tool: "run_command", parameters: ["command": "git status"]), context: trusted) == nil)
+    // Acknowledgement/trust needs a plain command word `git`.
+    for e in ["echo $(date) git", "(echo git)", "ls git $(pwd)", "echo `date` git", "cat <<EOF\ngit\nEOF", "echo git", "true; echo git"] {
+        check9("R13 EXPLOIT a command that cannot be taken apart and mentions git does not acknowledge/trust: \(e.debugDescription)", !ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+    for e in ["echo $(date) git", "(echo git)", "ls git $(pwd)", "echo `date` git"] {
+        check9("R13 CONTROL ... but the hold still sees it: \(e.debugDescription)", ToolSafetyVerifier.isGitCall(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+    // The executor's own read-only list defers to trust.
+    WorkspaceTrust.forceTrustedForTests = false
+    check9("R13 EXPLOIT an untrusted workspace: `git status` is not auto-approved read-only", !executor.isSafeReadOnlyCommand("git status") && !executor.isSafeReadOnlyCommand("git log --oneline"))
+    check9("R13 CONTROL an untrusted workspace: `ls` is still read-only", executor.isSafeReadOnlyCommand("ls -la"))
+    WorkspaceTrust.forceTrustedForTests = true
+    check9("R13 CONTROL a trusted workspace: `git status` is read-only", executor.isSafeReadOnlyCommand("git status"))
 }
 #endif
 

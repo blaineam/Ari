@@ -206,10 +206,21 @@ enum WorkspaceSeatbelt {
     static let bareLayoutRegex = #"/(\.build|SourcePackages)/repositories/.+"#
     /// Round 12: a bare clone is also protected by WHAT it is, wherever it ends up. `mv .build b2` (the folder itself may be renamed) and
     /// then `echo ... >> b2/repositories/<x>/config`, then `mv b2 .build`, would otherwise get a configured bare repository back under the
-    /// name SwiftPM reads. Its `config`, `hooks`, `commondir`, `gitdir` can never be written, renamed onto or removed under any
-    /// `repositories/<name>/`, and nothing directly below `repositories/` can be unlinked (moved out). Consequence: `rm -rf .build` of a
-    /// package that resolved dependencies fails in the confined shell (the Terminal tab or the unconfined helper deletes it).
-    static let bareProtectedRegex = #"/repositories/[^/]+/(hooks|config|config\.worktree|commondir|gitdir)(/.*)?$"#
+    /// name SwiftPM reads. Round 13 narrowed it: the round-12 rule matched EVERYTHING below `repositories/<name>/(hooks|config|...)` at any
+    /// depth and broke ordinary project layouts (`src/repositories/<entity>/hooks/useX.ts`). Now only the entries git itself reads are
+    /// protected, wherever they are: the files `config`, `config.worktree`, `commondir`, `gitdir` directly in `repositories/<name>/` and the
+    /// entries in `repositories/<name>/hooks/` whose name has no extension (git's hook names are `pre-commit`, `post-checkout`, `update`, ...; a source file has an extension; the folder name folds case on APFS). They can never be created,
+    /// written or renamed onto (removal stays possible: replacing one needs a create, and the SwiftPM locations are covered by `bareLayoutRegex`). Anything else named
+    /// `hooks` or `config` below `repositories/` (`useUser.ts`, `config/a.json` in a folder that already exists) is an ordinary project file.
+    /// Consequence: a NEW folder named exactly `config` directly inside `<anything>/repositories/<name>/` cannot be created by a confined command.
+    /// `name` with every letter as `[xX]` (the profile's regexes are case-sensitive; the file system is not).
+    static func caseFolded(_ name: String) -> String {
+        var out = ""
+        for c in name { if c.isLetter { out += "[\(c.lowercased())\(c.uppercased())]" } else if c == "." { out += "\\." } else { out.append(c) } }
+        return out
+    }
+    static let bareProtectedRegex = "/repositories/[^/]+/(" + ["config", "config.worktree", "commondir", "gitdir"].map(caseFolded).joined(separator: "|") + ")$"
+    static let bareHookRegex = "/repositories/[^/]+/" + caseFolded("hooks") + "/[^/.]+$"
     /// SwiftPM's own folders cannot be moved or removed as entries either (round 12): `mv .build b2` followed by `mv b2/repositories/<x> ./fb5`,
     /// an edit of `fb5/config` and the moves back would otherwise rebuild `.build` around a configured bare clone. Consequence: `rm -rf .build`
     /// deletes what is inside that it may and then fails on the empty `.build` itself (exit 1); the folder is still usable by `swift build`.
@@ -348,8 +359,9 @@ enum WorkspaceSeatbelt {
         ;; SwiftPM's bare clones (`.build/repositories/*`): a confined command may delete them but not create or change anything there.
         (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid
             (regex #"\(bareLayoutRegex)"))
-        (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid file-write-unlink
-            (regex #"\(bareProtectedRegex)"))
+        (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid
+            (regex #"\(bareProtectedRegex)")
+            (regex #"\(bareHookRegex)"))
         (deny file-write-unlink
             (regex #"\(bareEntryRegex)")
             (regex #"\(bareLayoutRegex)"))
@@ -627,10 +639,11 @@ enum GitIntegrity {
     /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to report a changed config and to hold the auto-approved
     /// read-only git commands in a workspace whose repository config does this (a project folder that arrived with its own `.git`).
     /// `core.editor` is not listed (a read does not open an editor); `core.pager` and `gpg.program` count unless they name an ordinary pager or gpg.
-    static func entriesRunPrograms(_ entries: [ConfigEntry]) -> Bool {
+    static func entriesRunPrograms(_ entries: [ConfigEntry], ignoring: Set<String> = []) -> Bool {
         for e in entries {
             let sec = e.section
             let key = e.key
+            if ignoring.contains(key) { continue }   // a setting the caller overrides on its own command line (`-c core.fsmonitor=false`)
             let value = e.value.lowercased()
             switch key {
             case "fsmonitor": if !["true", "false", "yes", "no", "on", "off", "1", "0", ""].contains(value) { return true }
@@ -674,9 +687,34 @@ enum GitIntegrity {
         func take() -> Bool { files += 1; return files <= GitIntegrity.maxConfigFiles && Date() < deadline }
     }
 
-    /// A config file, following `[include] path` and `[includeIf] path` (relative to the including file) three levels deep.
-    /// A missing file is a file git skips; a file over the size cap, an unreadable one, invalid syntax or an exhausted budget runs programs.
-    static func configFileRunsPrograms(_ path: String, depth: Int = 0, budget: ConfigBudget? = nil) -> Bool {
+    /// The home directory git itself expands `~/` against: the account's real home (`getpwuid`), not `NSHomeDirectory()`, which inside the App
+    /// Sandbox is the app container (round 13).
+    static func realHome() -> String {
+        if let pw = getpwuid(getuid()), let d = pw.pointee.pw_dir { return String(cString: d) }
+        return ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+    }
+
+    /// An include path as git resolves it, or nil when it cannot be resolved the way git would (`%(` runtime-prefix forms, `~` alone, `~user`
+    /// for an unknown user): the caller then fails CLOSED. `~/x` is the real home, `~user/x` that user's home (round 13), a relative path is
+    /// relative to the including file.
+    static func resolveInclude(_ raw: String, includingFile: String) -> String? {
+        if raw.isEmpty || raw.contains("%(") || raw.contains("\0") { return nil }
+        if raw.hasPrefix("~") {
+            guard let slash = raw.firstIndex(of: "/") else { return nil }
+            let user = String(raw[raw.index(after: raw.startIndex)..<slash])
+            let rest = String(raw[slash...])
+            if user.isEmpty { return realHome() + rest }
+            guard let pw = getpwnam(user), let d = pw.pointee.pw_dir else { return nil }
+            return String(cString: d) + rest
+        }
+        if raw.hasPrefix("/") { return raw }
+        return (includingFile as NSString).deletingLastPathComponent + "/" + raw
+    }
+
+    /// A config file, following `[include] path` and `[includeIf] path` three levels deep.
+    /// A missing file is a file git skips; a file over the size cap, an unreadable one, invalid syntax, an include path that cannot be resolved
+    /// or an exhausted budget runs programs.
+    static func configFileRunsPrograms(_ path: String, depth: Int = 0, budget: ConfigBudget? = nil, ignoring: Set<String> = []) -> Bool {
         let budget = budget ?? ConfigBudget()
         guard depth < 3 else { return true }
         var st = stat()
@@ -684,48 +722,93 @@ enum GitIntegrity {
         guard (st.st_mode & S_IFMT) == S_IFREG else { return true }
         guard budget.take() else { return true }
         guard st.st_size <= off_t(maxConfigBytes) else { return true }
-        guard let d = FileManager.default.contents(atPath: path), d.count <= maxConfigBytes, let t = String(data: d, encoding: .utf8),
+        guard let d = readBounded(path, limit: maxConfigBytes), let t = String(data: d, encoding: .utf8),
               let entries = parseConfig(t) else { return true }
-        if entriesRunPrograms(entries) { return true }
+        if entriesRunPrograms(entries, ignoring: ignoring) { return true }
         for e in entries where e.section.hasPrefix("include") && e.key == "path" {
-            var inc = e.value
-            if inc.hasPrefix("~/") { inc = NSHomeDirectory() + "/" + inc.dropFirst(2) }
-            if !inc.hasPrefix("/") { inc = (path as NSString).deletingLastPathComponent + "/" + inc }
-            if configFileRunsPrograms(inc, depth: depth + 1, budget: budget) { return true }
+            guard let inc = resolveInclude(e.value, includingFile: path) else { return true }
+            if configFileRunsPrograms(inc, depth: depth + 1, budget: budget, ignoring: ignoring) { return true }
         }
         return false
     }
 
-    /// The git directory a `.git` entry stands for: the folder itself, or the target of a `gitdir: <path>` file.
-    static func gitDirectory(forEntry entry: String) -> String? {
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: entry, isDirectory: &isDir) else { return nil }
-        if isDir.boolValue { return entry }
+    /// At most `limit` bytes of a regular file, nil when it is not one, cannot be read, or is longer (never reads past the cap: a sparse 40 GB file costs nothing).
+    static func readBounded(_ path: String, limit: Int) -> Data? {
+        let fd = open(path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
         var st = stat()
-        guard stat(entry, &st) == 0, st.st_size <= 4096,
-              let d = FileManager.default.contents(atPath: entry), let t = String(data: d, encoding: .utf8),
-              t.hasPrefix("gitdir:") else { return nil }
-        var g = t.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size <= off_t(limit) else { return nil }
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 16384)
+        while out.count <= limit {
+            let n = read(fd, &buf, buf.count)
+            if n < 0 { return nil }
+            if n == 0 { break }
+            out.append(buf, count: n)
+        }
+        return out.count <= limit ? out : nil
+    }
+
+    enum GitEntry: Equatable {
+        case absent
+        case directory(String)
+        /// A `.git` file naming this git directory.
+        case gitfile(String)
+        /// A `.git` that exists but cannot be understood (oversize, unreadable, not UTF-8, no `gitdir:` line, not a regular file or folder). Git may still
+        /// accept some of these (round 13: a gitfile padded with trailing newlines), so callers treat it as running programs.
+        case unreadable
+    }
+
+    /// Largest gitfile read. Git accepts trailing newline padding, so the cap is generous; beyond it the entry is `unreadable` (fail closed).
+    static let maxGitfileBytes = 64 * 1024
+
+    static func gitEntry(_ entry: String) -> GitEntry {
+        var st = stat()
+        guard lstat(entry, &st) == 0 else { return .absent }
+        var isDir: ObjCBool = false
+        if (st.st_mode & S_IFMT) == S_IFLNK {
+            guard FileManager.default.fileExists(atPath: entry, isDirectory: &isDir) else { return .unreadable }
+            if isDir.boolValue { return .directory(entry) }
+        } else if (st.st_mode & S_IFMT) == S_IFDIR {
+            return .directory(entry)
+        }
+        guard let d = readBounded(entry, limit: maxGitfileBytes), let t = String(data: d, encoding: .utf8), t.hasPrefix("gitdir:") else { return .unreadable }
+        var g = String(t.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if g.isEmpty { return .unreadable }
         if !g.hasPrefix("/") { g = (entry as NSString).deletingLastPathComponent + "/" + g }
-        return g
+        return .gitfile(g)
+    }
+
+    /// The git directory a `.git` entry stands for: the folder itself, or the target of a `gitdir: <path>` file; nil when absent or unreadable.
+    static func gitDirectory(forEntry entry: String) -> String? {
+        switch gitEntry(entry) {
+        case .directory(let d), .gitfile(let d): return d
+        default: return nil
+        }
     }
 
     /// Whether the repository configs git will discover from `directory` (up to `root`), and from the immediate subfolders of `root`
     /// (`cd evilrepo && git diff` keeps the executor's folder at the root), run programs. Gitfiles, `commondir` and includes are followed.
     /// One time/fan-out budget covers the whole call; a root with more than 300 subfolders counts as running programs (round 12: the
     /// round-11 scan looked at the first 300 in directory order, so a repository after them was never examined).
-    static func discoveredConfigRunsPrograms(directory: String, root: String) -> Bool {
+    static func discoveredConfigRunsPrograms(directory: String, root: String, ignoring: Set<String> = []) -> Bool {
         let budget = ConfigBudget()
         func repoRunsPrograms(_ dir: String) -> Bool {
-            guard let gd = gitDirectory(forEntry: dir + "/.git") else { return false }
+            let gd: String
+            switch gitEntry(dir + "/.git") {
+            case .absent: return false
+            case .unreadable: return true          // round 13: fail closed (a padded or oversize gitfile is still a gitfile to git)
+            case .directory(let d), .gitfile(let d): gd = d
+            }
             budget.files = 0   // the fan-out cap is per repository; the time budget is shared by the whole call
-            if configFileRunsPrograms(gd + "/config", budget: budget) || configFileRunsPrograms(gd + "/config.worktree", budget: budget) { return true }
+            if configFileRunsPrograms(gd + "/config", budget: budget, ignoring: ignoring) || configFileRunsPrograms(gd + "/config.worktree", budget: budget, ignoring: ignoring) { return true }
             var st = stat()
             if stat(gd + "/commondir", &st) == 0 {
-                guard st.st_size <= 4096, let c = FileManager.default.contents(atPath: gd + "/commondir"), let t = String(data: c, encoding: .utf8) else { return true }
+                guard let c = readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) else { return true }
                 var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !common.hasPrefix("/") { common = gd + "/" + common }
-                if configFileRunsPrograms(common + "/config", budget: budget) { return true }
+                if configFileRunsPrograms(common + "/config", budget: budget, ignoring: ignoring) { return true }
             }
             return false
         }
@@ -747,18 +830,47 @@ enum GitIntegrity {
 
     // MARK: Snapshot and scan
 
+    /// Stable (not per-process) 64-bit FNV-1a of some bytes.
+    static func stableHash(_ d: Data) -> UInt64 {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in d { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        return h
+    }
+
+    /// `lstat` signature of a path: type, size, mode, inode, modification and CHANGE time in nanoseconds (the change time cannot be set back with
+    /// `touch -r`). Never reads the file. "-" when absent.
+    static func statSignature(_ path: String) -> String {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return "-" }
+        return "\(st.st_mode):\(st.st_size):\(st.st_ino):\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec):\(st.st_ctimespec.tv_sec).\(st.st_ctimespec.tv_nsec)"
+    }
+
+    /// A file's signature for change detection (round 13): STAT FIRST. A small regular file is hashed by content; anything larger than the config cap,
+    /// or not a regular file, is identified by its stat signature and never read (round 12 read the whole file: a sparse 40 GB `config` stalled the
+    /// app and exhausted memory on every command).
+    private static func fileSignature(_ path: String) -> String {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return "-" }
+        guard (st.st_mode & S_IFMT) == S_IFREG, st.st_size <= off_t(maxConfigBytes), let d = readBounded(path, limit: maxConfigBytes) else { return "stat:" + statSignature(path) }
+        return String(stableHash(d), radix: 16)
+    }
+
+    static let maxHookFiles = 64
+
     private static func fingerprint(gitDir: String) -> String {
         let fm = FileManager.default
         var parts: [String] = []
         for name in ["config", "config.worktree", "commondir", "gitdir"] {
-            if let d = fm.contents(atPath: gitDir + "/" + name) { parts.append(name + "=" + String(d.hashValue)) }
+            let sig = fileSignature(gitDir + "/" + name)
+            if sig != "-" { parts.append(name + "=" + sig) }
         }
         if let hooks = try? fm.contentsOfDirectory(atPath: gitDir + "/hooks") {
-            // Round 12: a hook is fingerprinted by CONTENT, not by name (editing an existing hook changed nothing before).
+            // Round 12: a hook is fingerprinted by CONTENT, not by name. Round 13: at most `maxHookFiles` are looked at (more is itself a change), each by stat first.
             let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasPrefix(".") }.sorted()
-            if !live.isEmpty { parts.append("hooks=" + live.map { $0 + ":" + String((fm.contents(atPath: gitDir + "/hooks/" + $0)?.hashValue) ?? 0) }.joined(separator: ",")) }
+            if !live.isEmpty { parts.append("hooks=\(live.count):" + live.prefix(maxHookFiles).map { $0 + ":" + fileSignature(gitDir + "/hooks/" + $0) }.joined(separator: ",")) }
         }
-        if let d = fm.contents(atPath: gitDir + "/info/attributes") { parts.append("attr=" + String(d.hashValue)) }
+        let attr = fileSignature(gitDir + "/info/attributes")
+        if attr != "-" { parts.append("attr=" + attr) }
         return parts.joined(separator: ";")
     }
 
@@ -798,7 +910,7 @@ enum GitIntegrity {
                     var st = stat()
                     guard lstat(full, &st) == 0 else { continue }
                     if (st.st_mode & S_IFMT) == S_IFDIR { snap.repos[full] = fingerprint(gitDir: full) }
-                    else { snap.repos[full] = "gitfile:" + (fm.contents(atPath: full).map { String($0.hashValue) } ?? "?") }
+                    else { snap.repos[full] = "gitfile:" + fileSignature(full) }
                     continue
                 }
                 guard isRealDirectory(full) else { continue }
@@ -906,6 +1018,244 @@ enum GitIntegrity {
         return s
     }
 }
+
+// MARK: - Workspace trust (round 13)
+
+/// An explicit, per-folder decision whether git may run programs there.
+///
+/// Rounds 10 to 12 each found another way a repository folder that ARRIVED (clone, sync, download, shared project) makes git run a program,
+/// because the code tried to PARSE `.git/config`, `.gitattributes` and gitfiles to predict whether git would execute something, and git has more
+/// ways than any parser lists (clean/smudge filters, includes, `~user` paths, padded gitfiles, aliases). The parser stays as defence in depth;
+/// the primary control is now a decision a person made:
+///
+///  * A workspace is TRUSTED when its git layout is exactly the one the person trusted (`trust(root:fingerprint:)`, recorded when the person
+///    approves the git card shown for it in this app), or when it holds no git repository at all. The layout is a cheap, size-capped
+///    fingerprint of the few files git reads before it runs anything: every discoverable `.git` entry (the first one found walking up from the
+///    folder, and those of its immediate subfolders), gitfile targets, `config`, `config.worktree`, `commondir`, `gitdir`, `info/attributes`,
+///    the hooks, the work tree's `.gitattributes` and every `[include]` target. Any change (size, modification or change time, inode) revokes trust.
+///  * In an UNTRUSTED workspace Ari never starts an unconfined git process, and a shell command that runs git asks first. The `git_*` tools use
+///    libgit2 in-process (no filters, fsmonitor, hooks or aliases exist there) and are unaffected.
+///  * Trust is granted only by the person approving the card in this app: never by a remote or bulk approval, a Shortcut, an iCloud dispatch or a peer.
+enum WorkspaceTrust {
+    /// Cap on the subfolders listed for nested repositories (a folder with more cannot be vouched for and stays untrusted).
+    static let maxSubfolders = 5_000
+    static let maxSeconds: TimeInterval = 0.3
+    static let storeKey = "WorkspaceTrust_Fingerprints_v1"
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var memory: [String: String] = [:]
+    /// Tests keep the decisions in memory instead of UserDefaults.
+    nonisolated(unsafe) static var usesMemoryStore = false
+
+    private static func load() -> [String: String] {
+        usesMemoryStore ? memory : (UserDefaults.standard.dictionary(forKey: storeKey) as? [String: String] ?? [:])
+    }
+    private static func save(_ d: [String: String]) {
+        if usesMemoryStore { memory = d } else { UserDefaults.standard.set(d, forKey: storeKey) }
+    }
+
+    /// Everything git could pick up as a repository for commands run in `root`: the first `.git` found from `root` upward, and the `.git` of each immediate
+    /// subfolder (`cd evilrepo && git status` keeps the executor's folder at the root). Nil when the folder has too many subfolders to look at in time.
+    static func repositoryEntries(root: String) -> [String]? {
+        var found: [String] = []
+        var dir = root
+        for _ in 0..<64 {
+            var st = stat()
+            if lstat(dir + "/.git", &st) == 0 { found.append(dir + "/.git"); break }
+            let parent = (dir as NSString).deletingLastPathComponent
+            if parent == dir || parent.isEmpty { break }
+            dir = parent
+        }
+        let start = Date()
+        if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
+            let candidates = kids.filter { !GitIntegrity.skippedFolders.contains($0) && $0.lowercased() != ".git" }
+            if candidates.count > maxSubfolders { return nil }
+            for k in candidates.sorted() {
+                if Date().timeIntervalSince(start) > maxSeconds { return nil }
+                var st = stat()
+                if lstat(root + "/" + k + "/.git", &st) == 0 { found.append(root + "/" + k + "/.git") }
+            }
+        }
+        return found
+    }
+
+    /// Signature of one git directory: the files git reads before it runs anything, with `[include]` targets.
+    private static func gitDirectorySignature(_ gd: String, depth: Int = 0) -> String {
+        var parts: [String] = []
+        for name in ["config", "config.worktree", "commondir", "gitdir", "info/attributes", "info/exclude"] {
+            parts.append(name + "=" + GitIntegrity.statSignature(gd + "/" + name))
+        }
+        if let hooks = try? FileManager.default.contentsOfDirectory(atPath: gd + "/hooks") {
+            let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasPrefix(".") }.sorted()
+            parts.append("hooks=\(live.count):" + live.prefix(GitIntegrity.maxHookFiles).map { $0 + ":" + GitIntegrity.statSignature(gd + "/hooks/" + $0) }.joined(separator: ","))
+        }
+        for cfg in [gd + "/config", gd + "/config.worktree"] { parts.append(contentsOf: includeSignatures(of: cfg, depth: 0)) }
+        if depth == 0, let c = GitIntegrity.readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) {
+            var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !common.hasPrefix("/") { common = gd + "/" + common }
+            parts.append("common{" + gitDirectorySignature(common, depth: 1) + "}")
+        }
+        return parts.joined(separator: ";")
+    }
+
+    private static func includeSignatures(of cfg: String, depth: Int) -> [String] {
+        guard depth < 3, let d = GitIntegrity.readBounded(cfg, limit: GitIntegrity.maxConfigBytes), let t = String(data: d, encoding: .utf8),
+              let entries = GitIntegrity.parseConfig(t) else { return [] }
+        var out: [String] = []
+        for e in entries.filter({ $0.section.hasPrefix("include") && $0.key == "path" }).prefix(GitIntegrity.maxConfigFiles) {
+            guard let inc = GitIntegrity.resolveInclude(e.value, includingFile: cfg) else { out.append("include?" + e.value); continue }
+            out.append("inc:" + inc + "=" + GitIntegrity.statSignature(inc))
+            out.append(contentsOf: includeSignatures(of: inc, depth: depth + 1))
+        }
+        return out
+    }
+
+    /// The layout fingerprint of the git state `root` would use: "norepo" when there is none, "overflow" when it cannot be looked at in bounds.
+    static func fingerprint(root: String) -> String {
+        guard let entries = repositoryEntries(root: root) else { return "overflow" }
+        if entries.isEmpty { return "norepo" }
+        var parts: [String] = []
+        for entry in entries.sorted() {
+            let workTree = (entry as NSString).deletingLastPathComponent
+            // A `.git` FOLDER's own stat is not part of it: its modification time changes with every index lock git takes.
+            var p = entry + "|attr=" + GitIntegrity.statSignature(workTree + "/.gitattributes")
+            switch GitIntegrity.gitEntry(entry) {
+            case .absent: p += "|absent"
+            case .unreadable: p += "|unreadable|" + GitIntegrity.statSignature(entry)
+            case .directory(let g): p += "|dir|" + gitDirectorySignature(g)
+            case .gitfile(let g): p += "|file>" + g + "|" + GitIntegrity.statSignature(entry) + "|" + gitDirectorySignature(g)
+            }
+            parts.append(p)
+        }
+        // A short stable digest keeps what is stored small; the layout itself is not secret.
+        return String(GitIntegrity.stableHash(Data(parts.joined(separator: "\n").utf8)), radix: 16) + ":\(parts.count)"
+    }
+
+    enum State: Equatable {
+        case trusted
+        /// Not trusted, with the card text and the fingerprint a card would show.
+        case untrusted(reason: String, fingerprint: String)
+    }
+
+    static func state(root: String) -> State {
+        let fp = fingerprint(root: root)
+        if fp == "norepo" { return .trusted }
+        lock.lock(); let stored = load()[root]; lock.unlock()
+        if fp == "overflow" {
+            return .untrusted(reason: "This folder has too many subfolders to check for git repositories, so it cannot be trusted for git commands", fingerprint: fp)
+        }
+        if stored == fp { return .trusted }
+        var why = stored == nil
+            ? "Git has not been trusted in this folder yet: a repository's own settings, filters and hooks can run programs on your Mac"
+            : "The git settings, hooks or attributes in this folder changed since you trusted it"
+        if GitIntegrity.discoveredConfigRunsPrograms(directory: root, root: root) { why += "; its configuration here DOES name programs to run, so look at it before you approve" }
+        return .untrusted(reason: why, fingerprint: fp)
+    }
+
+    /// The reason git must ask under any of `roots`, or nil when every root is trusted.
+    static func untrustedReason(roots: [String]) -> String? {
+        for r in roots {
+            #if ARI_TEST_HOOKS
+            if let f = forceTrustedForTests, f { continue }
+            #endif
+            if case .untrusted(let why, _) = state(root: r) { return why }
+        }
+        return nil
+    }
+
+    /// The fingerprints a card built now shows, for the untrusted roots only.
+    static func untrustedFingerprints(roots: [String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for r in roots { if case .untrusted(_, let fp) = state(root: r) { out[r] = fp } }
+        return out
+    }
+
+    /// The person approved a card that showed `fingerprints`: trust exactly those layouts. A folder whose layout changed since stays untrusted.
+    static func trust(fingerprints: [String: String]) {
+        lock.lock(); var d = load()
+        for (root, fp) in fingerprints where fp != "overflow" && fp != "norepo" { d[root] = fp }
+        save(d); lock.unlock()
+    }
+
+    static func revoke(root: String) {
+        lock.lock(); var d = load(); d[root] = nil; save(d); lock.unlock()
+    }
+
+    #if ARI_TEST_HOOKS
+    /// Harness only (the app never defines ARI_TEST_HOOKS): lets the older exploit corpora, which rewrite `.git/config` hundreds of times, keep
+    /// judging the verifier's other rules. The round 13 harness leaves it nil and uses the real decision.
+    nonisolated(unsafe) static var forceTrustedForTests: Bool? = nil
+    #endif
+
+    static func isTrusted(root: String) -> Bool {
+        #if ARI_TEST_HOOKS
+        if let f = forceTrustedForTests { return f }
+        #endif
+        return state(root: root) == .trusted
+    }
+
+    /// Settings the unattended invocation overrides on its own command line, so a repository setting for them is not a reason to refuse.
+    static let neutralizedKeys: Set<String> = ["fsmonitor", "hookspath", "pager"]
+
+    /// Whether Ari may start a git process in `root` with nobody watching (the per-message snapshot): the folder is trusted AND, as defence in depth,
+    /// its configuration names no program other than the ones the invocation switches off.
+    static func mayRunGitUnattended(root: String) -> Bool {
+        guard isTrusted(root: root) else { return false }
+        return !GitIntegrity.discoveredConfigRunsPrograms(directory: root, root: root, ignoring: neutralizedKeys)
+    }
+}
+
+#if os(macOS)
+/// The one place Ari starts `/usr/bin/git` outside the confined shell: unattended, so it refuses unless `WorkspaceTrust.mayRunGitUnattended`.
+/// Whatever the repository's config or attributes say, the hardened invocation switches off the settings that name programs; a clean/smudge
+/// filter (which the command line cannot disable) is what trust and the configuration check guard.
+enum UnattendedGit {
+    static let hardenedArguments = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
+                                    "-c", "core.pager=cat", "-c", "diff.external=", "-c", "protocol.ext.allow=never", "--no-pager"]
+
+    static func environment(from base: [String: String]) -> [String: String] {
+        var env = base
+        for sensitive in ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY", "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"] {
+            for k in env.keys where k.uppercased().contains(sensitive) { env.removeValue(forKey: k) }
+        }
+        for k in env.keys where k.hasPrefix("GIT_") { env.removeValue(forKey: k) }   // GIT_DIR, GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND, GIT_CONFIG_*...
+        env["LANG"] = "C"; env["LC_ALL"] = "C"
+        env["GIT_PAGER"] = "cat"; env["GIT_EDITOR"] = ":"
+        env["GIT_CONFIG_NOSYSTEM"] = "1"; env["GIT_CONFIG_GLOBAL"] = "/dev/null"; env["GIT_ATTR_NOSYSTEM"] = "1"
+        env["GIT_OPTIONAL_LOCKS"] = "0"; env["GIT_TERMINAL_PROMPT"] = "0"
+        return env
+    }
+
+    /// Runs `git <args>` in the workspace folder `cwd`. Nil when the folder is not trusted for unattended git, git could not start, it timed out
+    /// or it exited non-zero. Synchronous; call from a background queue.
+    static func run(_ args: [String], in cwd: URL, timeout: TimeInterval = 15) -> String? {
+        guard WorkspaceTrust.mayRunGitUnattended(root: WorkspaceSeatbelt.realPath(cwd.path)) else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = hardenedArguments + args
+        process.currentDirectoryURL = cwd
+        process.environment = environment(from: ProcessInfo.processInfo.environment)
+        let stdoutPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        var timedOut = false
+        let timer = DispatchWorkItem { if process.isRunning { timedOut = true; process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+        do {
+            try process.run()
+            let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            timer.cancel()
+            if timedOut || process.terminationStatus != 0 { return nil }
+            return String(data: data, encoding: .utf8) ?? ""
+        } catch {
+            timer.cancel()
+            return nil
+        }
+    }
+}
+#endif
 
 // MARK: - Bounded host checks for page navigations (round 10)
 
