@@ -1027,7 +1027,13 @@ struct CodeSessionView: View {
                     Text("Files to patch:")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    ForEach(changes.compactMap { $0["path"] as? String }, id: \.self) { path in
+                    // Renames and deletes are spelled out with their destination.
+                    ForEach(changes.compactMap { change -> String? in
+                        guard let path = change["path"] as? String else { return nil }
+                        let type = (change["type"] as? String) ?? "edit"
+                        if let np = change["new_path"] as? String { return "\(type): \(path) → \(np)" }
+                        return type == "edit" ? path : "\(type): \(path)"
+                    }, id: \.self) { path in
                         HStack(spacing: 4) {
                             Image(systemName: "pencil.circle.fill")
                                 .font(.caption2)

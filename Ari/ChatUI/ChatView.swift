@@ -8172,6 +8172,15 @@ struct ChatView: View {
         return nil
     }
 
+    /// A real file URL from a dropped item, never a bare string: text dragged out of a web
+    /// page (which the page controls) such as `/Users/me/.ssh` must not become a workspace.
+    static func extractFileURLStrict(from item: NSSecureCoding?) -> URL? {
+        if let url = item as? URL { return url.isFileURL ? url : nil }
+        if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL { return url }
+        if let s = item as? String, s.hasPrefix("file://"), let url = URL(string: s), url.isFileURL { return url }
+        return nil
+    }
+
     private func handleDroppedItems(_ providers: [NSItemProvider]) -> Bool {
         print("📥 Handling dropped items: \(providers.count)")
 
@@ -8208,8 +8217,11 @@ struct ChatView: View {
                 }
                 // Throw in any unrecognized registered identifier as a last
                 // resort — covers exotic Finder type advertisements.
+                // Only identifiers that are file or folder types: a page can register text.
                 for raw in provider.registeredTypeIdentifiers where !ids.contains(raw) {
-                    ids.append(raw)
+                    if let t = UTType(raw), t.conforms(to: .fileURL) || t.conforms(to: .folder) || t.conforms(to: .directory) {
+                        ids.append(raw)
+                    }
                 }
                 return ids
             }()
@@ -8225,8 +8237,13 @@ struct ChatView: View {
                         print("📁 Provider \(index + 1) loadItem(\(typeIdentifier)) error: \(error.localizedDescription)")
                         return
                     }
-                    guard let url = Self.extractURL(from: item) else {
-                        print("📁 Provider \(index + 1) loadItem(\(typeIdentifier)) returned non-URL item: \(type(of: item as Any))")
+                    guard let url = Self.extractFileURLStrict(from: item) else {
+                        print("📁 Provider \(index + 1) loadItem(\(typeIdentifier)) returned non-file-URL item: \(type(of: item as Any))")
+                        return
+                    }
+                    // Same protected-folder list as the ari:// link and remote workspaces.
+                    guard !CodeSessionManager.isProtectedHandoffLocation(url) else {
+                        print("📁 Refused dropped folder in a protected location: \(url.path)")
                         return
                     }
                     let accessing = url.startAccessingSecurityScopedResource()
@@ -9185,11 +9202,13 @@ struct ChatView: View {
             // with "(~N KB) — already attached..." so a space terminates).
             if let endRange = after.firstIndex(where: { $0.isWhitespace }) {
                 let filename = String(after[..<endRange])
-                if !filename.isEmpty { results.append(filename) }
+                // The text is tool output (web pages, repo files): a name such as
+                // `../../Pictures/passport.png` must not walk out of GeneratedImages.
+                if AttachmentReferences.isTransferable(filename) { results.append(filename) }
                 remaining = after[endRange...]
             } else {
                 let filename = String(after).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !filename.isEmpty { results.append(filename) }
+                if AttachmentReferences.isTransferable(filename) { results.append(filename) }
                 break
             }
         }
@@ -9361,13 +9380,13 @@ struct ChatView: View {
 
                 // If this is a remote dispatch execution, also notify the dispatcher device
                 if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
-                    RemoteApprovalManager.shared.postApprovalRequest(
+                    let postedID = RemoteApprovalManager.shared.postApprovalRequest(
                         conversationID: conversationID,
                         sourceDeviceID: sourceDeviceID,
                         toolCalls: pendingCalls
                     )
                     // Start polling for remote response
-                    startRemoteApprovalPolling(codeSession: codeSession)
+                    startRemoteApprovalPolling(codeSession: codeSession, postedID: postedID)
                 }
             }
         }
@@ -9379,7 +9398,7 @@ struct ChatView: View {
 
     /// Poll iCloud for a remote approval response and act on it when received.
     /// Called on Mac when tool calls need approval during a remote dispatch execution.
-    private func startRemoteApprovalPolling(codeSession: CodeSessionManager) {
+    private func startRemoteApprovalPolling(codeSession: CodeSessionManager, postedID: UUID) {
         Task {
             // Poll every 3 seconds for up to 5 minutes
             for _ in 0..<100 {
@@ -9397,6 +9416,17 @@ struct ChatView: View {
                           let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data),
                           request.executorDeviceID == DeviceIdentification.deviceID,
                           let response = request.response else { continue }
+
+                    // Only the request THIS wait posted, still fresh, naming exactly the calls
+                    // pending now. Anything else (an old file, one another device dropped
+                    // into the container) must not approve whatever is waiting.
+                    let applies = await MainActor.run {
+                        RemoteApprovalManager.responseApplies(
+                            request, postedID: postedID, conversationID: codeSession.activeConversationID,
+                            executorDeviceID: DeviceIdentification.deviceID,
+                            pending: codeSession.pendingToolCalls.filter { $0.status == .pending })
+                    }
+                    guard applies else { continue }
 
                     // Got a response — act on it
                     await MainActor.run {
@@ -9650,12 +9680,12 @@ struct ChatView: View {
 
                     // If this is a remote dispatch execution, also notify the dispatcher device
                     if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
-                        RemoteApprovalManager.shared.postApprovalRequest(
+                        let postedID = RemoteApprovalManager.shared.postApprovalRequest(
                             conversationID: conversationID,
                             sourceDeviceID: sourceDeviceID,
                             toolCalls: pendingCalls
                         )
-                        startRemoteApprovalPolling(codeSession: codeSession)
+                        startRemoteApprovalPolling(codeSession: codeSession, postedID: postedID)
                     }
                 }
                 return  // Approval handler restarts the loop when user approves

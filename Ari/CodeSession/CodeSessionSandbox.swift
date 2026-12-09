@@ -104,11 +104,26 @@ enum WorkspaceSeatbelt {
             FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path
                 ?? NSTemporaryDirectory()
         )
-        // App container / Application Support for tool caches
-        let appSupport = schemeEscape(
-            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
-                ?? NSTemporaryDirectory()
-        )
+        // Credential stores a confined command must not read (its output goes to the model
+        // provider, and with network allowed it could be sent anywhere). Both the sandbox
+        // container's home and the real one.
+        var homes = [NSHomeDirectory()]
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            let real = String(cString: dir)
+            if !homes.contains(real) { homes.append(real) }
+        }
+        let secretDirs = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gcloud", ".config/gh",
+                          ".config/op", ".config/rclone", ".oci", ".password-store", ".cargo/credentials.toml",
+                          "Library/Keychains", "Library/Messages", "Library/Mail", "Library/Safari", "Library/Cookies",
+                          "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
+                          "Library/Application Support/com.apple.TCC", "Library/Application Support/AddressBook"]
+        let secretFiles = [".netrc", ".pgpass", ".git-credentials", ".claude.json", ".npmrc", ".pypirc"]
+        var denyRead = ""
+        for home in homes {
+            let base = URL(fileURLWithPath: home).resolvingSymlinksInPath().path
+            for d in secretDirs { denyRead += "    (subpath \"\(schemeEscape(base + "/" + d))\")\n" }
+            for f in secretFiles { denyRead += "    (literal \"\(schemeEscape(base + "/" + f))\")\n" }
+        }
 
         return """
         (version 1)
@@ -120,12 +135,22 @@ enum WorkspaceSeatbelt {
         (allow sysctl-read)
         (allow system-socket)
         (allow mach-lookup)
-        (allow mach-register)
+        ;; No Launch Services or Apple events: `open x.command`, `osascript` and `launchctl submit`
+        ;; hand work to a process that runs OUTSIDE this profile.
+        (deny mach-lookup
+            (global-name "com.apple.coreservices.launchservicesd")
+            (global-name "com.apple.lsd.open")
+            (global-name "com.apple.lsd.mapdb")
+            (global-name "com.apple.coreservices.appleevents")
+            (global-name "com.apple.CoreServices.coreservicesd")
+            (global-name "com.apple.pasteboard.1"))
 
         ;; Broad reads — compilers and tools need /usr, /System, SDKs
         (allow file-read*)
         (allow file-ioctl)
         (allow file-map-executable)
+        (deny file-read*
+        \(denyRead))
 
         ;; Writes confined to workspace + temp/cache
         (allow file-write*
@@ -136,7 +161,6 @@ enum WorkspaceSeatbelt {
             (subpath "/private/var/folders")
             (subpath "/var/folders")
             (subpath "\(caches)")
-            (subpath "\(appSupport)")
         )
 
         ;; Idiomatic shell redirects — without these, `2>/dev/null` fails under seatbelt
@@ -153,9 +177,8 @@ enum WorkspaceSeatbelt {
         ;; Network for package managers / API tools (still on-device process)
         (allow network*)
 
-        ;; User preferences (some CLIs read/write defaults)
+        ;; User preferences are readable; `defaults write` on any domain is not.
         (allow user-preference-read)
-        (allow user-preference-write)
         """
     }
 

@@ -1298,22 +1298,27 @@ class ChatModel: ObservableObject {
         // the `.zip` path is exercised only by the hermetic macOS unit tests.
         return nil
         #else
+        // Stream the entry to a pipe instead of extracting to disk: the zip sits in the iCloud
+        // container (a peer controls it), so a zip bomb must hit a byte cap rather than fill
+        // the disk, and a symlink entry is just a short string, never followed.
+        let maxBytes = 512 * 1024 * 1024
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        proc.arguments = ["-o", "-q", zipURL.path, "-d", tmpDir.path]
-        do { try proc.run(); proc.waitUntilExit() } catch { return nil }
-        guard proc.terminationStatus == 0,
-              let names = try? fm.contentsOfDirectory(atPath: tmpDir.path) else { return nil }
-        // Pick the first regular file (the encrypted blob).
-        for name in names {
-            let url = tmpDir.appendingPathComponent(name)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
-               let data = try? Data(contentsOf: url) {
-                return data
-            }
+        proc.arguments = ["-p", "-q", zipURL.path]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return nil }
+        var out = Data()
+        var overflow = false
+        while true {
+            guard let chunk = try? pipe.fileHandleForReading.read(upToCount: 1 << 20), !chunk.isEmpty else { break }
+            out.append(chunk)
+            if out.count > maxBytes { overflow = true; proc.terminate(); break }
         }
-        return nil
+        proc.waitUntilExit()
+        guard !overflow, proc.terminationStatus == 0, !out.isEmpty else { return nil }
+        return out
         #endif
     }
 

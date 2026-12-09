@@ -3177,19 +3177,14 @@ enum ToolSafetyVerifier {
             return nil
 
         case "patch":
-            if context.envProtection,
-               let changesJSON = call.parameters["changes"],
-               let data = changesJSON.data(using: .utf8),
-               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                let paths = changes.compactMap { $0["path"] as? String }
-                if let hit = paths.first(where: isSensitiveCredentialPath) {
-                    return "Patch touches protected credential path (\(hit))"
-                }
+            // path AND new_path: a rename writes to its destination.
+            guard let targets = patchTargets(call) else {
+                return "Patch changes are not well-formed JSON; they must be reviewed"
             }
-            if let changesJSON = call.parameters["changes"],
-               let data = changesJSON.data(using: .utf8),
-               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-               let hit = changes.compactMap({ $0["path"] as? String }).first(where: PersistenceTargets.pathIsPersistence) {
+            if context.envProtection, let hit = targets.paths.first(where: isSensitiveCredentialPath) {
+                return "Patch touches protected credential path (\(hit))"
+            }
+            if let hit = targets.paths.first(where: PersistenceTargets.pathIsPersistence) {
                 return "Patch writes to a startup, LaunchAgent, git-config or ssh location (\(hit))"
             }
             return nil
@@ -3207,6 +3202,33 @@ enum ToolSafetyVerifier {
     static func holdsWriteForReview(_ path: String) -> Bool {
         touchesGitInternals(path) || CodeSessionManager.isExecutableToolConfig(path)
             || PersistenceTargets.relativeWriteNeedsReview(path)
+    }
+
+    /// Every path a `patch` call names (each change's `path` AND its `new_path`) and
+    /// whether any change is a delete, rename or move. nil when the changes are not
+    /// well-formed JSON objects with a string `path`: such a patch is never judged
+    /// safe, because the executor's lenient parser could read it differently.
+    /// A rename's destination is a write like any other (`notes.txt` -> `build.rs`),
+    /// so every gate has to look at `new_path` as well as `path`.
+    static func patchTargets(_ call: ToolCall) -> (paths: [String], structural: Bool)? {
+        guard let json = call.parameters["changes"], let data = json.data(using: .utf8),
+              let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        var paths: [String] = []
+        var structural = false
+        for change in changes {
+            guard let path = change["path"] as? String else { return nil }
+            paths.append(path)
+            if let np = change["new_path"] {
+                guard let nps = np as? String else { return nil }
+                paths.append(nps)
+                structural = true
+            }
+            if let type = change["type"] {
+                guard let ts = type as? String else { return nil }
+                if ts != "edit" { structural = true }
+            }
+        }
+        return (paths, structural)
     }
 
     private static func baselineOffMode(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
@@ -3360,15 +3382,11 @@ enum ToolSafetyVerifier {
             return .needsApproval(reason: "Undo path not confined to workspace")
         }
         if tool == "patch" {
-            if let changesJSON = call.parameters["changes"],
-               let data = changesJSON.data(using: .utf8),
-               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                let paths = changes.compactMap { $0["path"] as? String }
-                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) && !holdsWriteForReview($0) }) {
-                    return .safe(reason: "Patch confined to workspace (\(paths.count) files)")
-                }
+            if let targets = patchTargets(call), !targets.structural, !targets.paths.isEmpty,
+               targets.paths.allSatisfy({ context.isPathConfined($0) && !holdsWriteForReview($0) }) {
+                return .safe(reason: "Patch confined to workspace (\(targets.paths.count) files)")
             }
-            return .needsApproval(reason: "Patch includes paths outside workspace")
+            return .needsApproval(reason: "Patch deletes or renames a file, or includes paths outside the workspace")
         }
 
         // Shell

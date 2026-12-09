@@ -132,9 +132,7 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         let box = recordingRunner { self.result($0) }
         let table: [(file: String, tool: String, needle: String)] = [
             ("a.go", "gofmt", "gofmt -w "), ("a.rs", "rustfmt", "rustfmt "), ("a.py", "ruff/black", "ruff format "),
-            ("a.ts", "prettier", "npx prettier --write "), ("a.json", "prettier", "npx prettier"),
-            ("a.swift", "swiftformat", "swiftformat "), ("a.rb", "rubocop", "rubocop --auto-correct "),
-            ("a.sh", "shfmt", "shfmt -w "),
+            ("a.swift", "swiftformat", "swiftformat "), ("a.sh", "shfmt", "shfmt -w "),
         ]
         for row in table {
             box.commands.removeAll()
@@ -149,6 +147,17 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         let plain = try await run("write_file", ["path": "notes.txt", "content": "x\n"])
         XCTAssertFalse(plain.contains("Formatted"))
         XCTAssertTrue(box.commands.isEmpty, "no formatter for .txt")
+    }
+
+    /// prettier (`npx` runs the project's node_modules and `.prettierrc.js` plugins) and rubocop
+    /// (`require:` in `.rubocop.yml`) execute project code, so they never run unattended.
+    func testFormatterNeverRunsToolsThatExecuteProjectCode() async throws {
+        m.autoFormat = true; m.autoDiagnostics = false
+        let box = recordingRunner { self.result($0) }
+        for file in ["a.ts", "a.tsx", "a.js", "a.json", "a.md", "a.css", "a.yaml", "a.rb"] {
+            _ = try await run("write_file", ["path": file, "content": "x\n"])
+        }
+        XCTAssertTrue(box.commands.isEmpty, "no project-executing formatter: \(box.commands)")
     }
 
     /// The file's path goes into a shell line; a legal file name carries shell syntax.
@@ -206,8 +215,7 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         m.autoFormat = false; m.autoDiagnostics = true
         let box = recordingRunner { self.result($0, out: "") }
         let table: [(file: String, needle: String)] = [
-            ("a.swift", "swiftc -typecheck "), ("a.ts", "npx tsc --noEmit"), ("a.tsx", "npx tsc --noEmit"),
-            ("a.py", "python3 -m py_compile "), ("a.go", "go vet ./..."), ("a.rs", "cargo check"),
+            ("a.swift", "swiftc -typecheck "), ("a.py", "python3 -I -m py_compile "),
         ]
         for row in table {
             box.commands.removeAll()
@@ -219,14 +227,21 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         let md = try await run("write_file", ["path": "n.md", "content": "x\n"])
         XCTAssertFalse(md.contains("Diagnostics"))
         XCTAssertTrue(box.commands.isEmpty)
+        // `cargo check`, `swift build`, `npx tsc` and `go vet ./...` run the repository's own
+        // build scripts, plugins and node_modules: never unattended.
+        for file in ["a.ts", "a.tsx", "a.go", "a.rs"] {
+            _ = try await run("write_file", ["path": file, "content": "x\n"])
+        }
+        XCTAssertTrue(box.commands.isEmpty, "no project-executing diagnostics: \(box.commands)")
     }
 
-    func testDiagnosticsPrefersSwiftPackageBuildAndTruncatesOutput() async throws {
+    func testDiagnosticsTypecheckTheSingleFileEvenInAPackageAndTruncateOutput() async throws {
         m.autoFormat = false; m.autoDiagnostics = true
         try put("Package.swift", "// pkg\n")
         let box = recordingRunner { self.result($0, exit: 1, out: String(repeating: "e", count: 3000)) }
         let out = try await run("write_file", ["path": "Sources/a.swift", "content": "x\n"])
-        XCTAssertTrue(box.commands[0].contains("swift build 2>&1 | tail -20"), box.commands[0])
+        XCTAssertTrue(box.commands[0].contains("swiftc -typecheck "), box.commands[0])
+        XCTAssertFalse(box.commands[0].contains("swift build"), "a Package.swift (plugins, macros) is never built unattended")
         let block = try XCTUnwrap(out.range(of: "[Diagnostics]\n"))
         let body = out[block.upperBound...].replacingOccurrences(of: "\n[End Diagnostics]", with: "")
         XCTAssertEqual(body.count, 2000, "diagnostic output is capped at 2000 characters")

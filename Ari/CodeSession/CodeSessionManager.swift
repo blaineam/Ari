@@ -169,10 +169,21 @@ class CodeSessionManager: ObservableObject {
     func answerQuestion(_ answers: [String]) {
         guard let q = pendingQuestion else { return }
         pendingQuestion = nil
-        let answersDict = q.questions.enumerated().map { (i, qa) in
-            "\"\(qa.text.prefix(80))\": \"\(answers.indices.contains(i) ? answers[i] : "")\""
-        }.joined(separator: ", ")
-        q.continuation.resume(returning: "{\(answersDict)}")
+        q.continuation.resume(returning: Self.answersJSON(questions: q.questions.map { String($0.text.prefix(80)) }, answers: answers))
+    }
+
+    /// `{"<question>": "<answer>", ...}` with every string JSON-escaped (a typed answer or
+    /// a question quoting plan.md can no longer forge quotes or keys). Order is preserved.
+    nonisolated static func answersJSON(questions: [String], answers: [String]) -> String {
+        func lit(_ s: String) -> String {
+            guard let d = try? JSONSerialization.data(withJSONObject: [s], options: []),
+                  let t = String(data: d, encoding: .utf8) else { return "\"\"" }
+            return String(t.dropFirst().dropLast())   // strip the [ ] of the wrapper array
+        }
+        let pairs = questions.enumerated().map { (i, q) in
+            "\(lit(q)): \(lit(answers.indices.contains(i) ? answers[i] : ""))"
+        }
+        return "{" + pairs.joined(separator: ", ") + "}"
     }
 
     /// Session token/cost metrics
@@ -614,6 +625,28 @@ class CodeSessionManager: ObservableObject {
         }
     }
 
+    /// A peer-supplied workspace path, made canonical: absolute, no NUL, `..` removed and
+    /// symlinks resolved, then refused when it is a protected location (checked on both the
+    /// lexical and the resolved form). Every comparison with a browsable root or bookmark
+    /// uses this URL, never the raw string, so `<root>/../.ssh` and a symlink inside a
+    /// root cannot reach outside what the user granted.
+    nonisolated static func resolvedPeerWorkspaceURL(_ path: String) -> URL? {
+        guard path.hasPrefix("/"), !path.contains("\0") else { return nil }
+        let lexical = URL(fileURLWithPath: path).standardizedFileURL
+        let resolved = lexical.resolvingSymlinksInPath().standardizedFileURL
+        guard !isProtectedHandoffLocation(lexical), !isProtectedHandoffLocation(resolved) else { return nil }
+        return resolved
+    }
+
+    /// True when `path` is `root` or lies inside it, compared by whole path components
+    /// (`/a/bc` is not inside `/a/b`) after both are canonicalised.
+    nonisolated static func path(_ path: String, isInside root: String) -> Bool {
+        let p = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+        let r = URL(fileURLWithPath: root).standardizedFileURL.resolvingSymlinksInPath().path
+        if r == "/" { return true }
+        return p == r || p.hasPrefix(r + "/")
+    }
+
     /// Activate a temporary code session for specific workspace paths (used by remote dispatch).
     /// Caller should use saveCurrentState() first to preserve existing state.
     func activateForPaths(_ paths: [String]) {
@@ -639,15 +672,19 @@ class CodeSessionManager: ObservableObject {
         print("🛠️ [CodeSession] Browsable roots (\(browsableRoots.count)): \(browsableRoots.map { $0.path })")
 
         var urls: [URL] = []
-        for path in paths {
-            let url = URL(fileURLWithPath: path)
-            let normalizedPath = path.hasSuffix("/") ? path : path + "/"
+        for rawPath in paths {
+            // A dispatched prompt is written by another device: same canonicalisation and
+            // protected-folder refusal as the folder link and addRemoteWorkspace.
+            guard let url = Self.resolvedPeerWorkspaceURL(rawPath) else {
+                print("🛠️ [CodeSession] Refused remote workspace path (not absolute or in a protected location): \(rawPath)")
+                continue
+            }
+            let path = url.path
 
             // Try to find a browsable root that covers this path and start its security scope
             var hasAccess = false
             for root in browsableRoots {
-                let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-                if normalizedPath.hasPrefix(rootPath) || normalizedPath == rootPath {
+                if Self.path(path, isInside: root.path) {
                     if root.startAccessingSecurityScopedResource() {
                         activeBrowsableRoots.append(root)
                         hasAccess = true
@@ -668,7 +705,7 @@ class CodeSessionManager: ObservableObject {
                     if let data = UserDefaults.standard.data(forKey: key) {
                         var isStale = false
                         if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale),
-                           !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
+                           !isStale, bookmarkURL.standardizedFileURL.resolvingSymlinksInPath().path == path {
                             let manager = WorkspaceManager(url: url, bookmark: data)
                             _ = manager.startAccessing()
                             workspaceManagers[url] = manager
@@ -708,16 +745,16 @@ class CodeSessionManager: ObservableObject {
 
     /// Add a single workspace path to the active remote dispatch code session.
     /// Reuses browsable root / bookmark resolution logic from activateForPaths.
-    func addRemoteWorkspace(path: String) {
-        let url = URL(fileURLWithPath: path)
-
+    func addRemoteWorkspace(path rawPath: String) {
         // A remote device names this path. A browsable root of ~ would otherwise
         // let it open ~/.ssh, LaunchAgents or a keychain folder as a workspace,
-        // which the local folder-handoff link already refuses.
-        guard path.hasPrefix("/"), !Self.isProtectedHandoffLocation(url) else {
-            print("🛠️ [CodeSession] Refused remote workspace in a protected location: \(path)")
+        // which the local folder-handoff link already refuses; `..` and symlinks are
+        // resolved first so neither the protected check nor the root check is dodged.
+        guard let url = Self.resolvedPeerWorkspaceURL(rawPath) else {
+            print("🛠️ [CodeSession] Refused remote workspace in a protected location: \(rawPath)")
             return
         }
+        let path = url.path
 
         // Skip if already active
         if workspaceURLs.contains(where: { $0.path == url.path }) {
@@ -725,14 +762,12 @@ class CodeSessionManager: ObservableObject {
             return
         }
 
-        let normalizedPath = path.hasSuffix("/") ? path : path + "/"
         var hasAccess = false
 
         // Try browsable roots
         let browsableRoots = AriHelpersRegistry.shared.loadBrowsableRoots()
         for root in browsableRoots {
-            let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-            if normalizedPath.hasPrefix(rootPath) || normalizedPath == rootPath {
+            if Self.path(path, isInside: root.path) {
                 if root.startAccessingSecurityScopedResource() {
                     activeBrowsableRoots.append(root)
                     hasAccess = true
@@ -751,7 +786,7 @@ class CodeSessionManager: ObservableObject {
                 if let data = UserDefaults.standard.data(forKey: key) {
                     var isStale = false
                     if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale),
-                       !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
+                       !isStale, bookmarkURL.standardizedFileURL.resolvingSymlinksInPath().path == path {
                         let manager = WorkspaceManager(url: url, bookmark: data)
                         _ = manager.startAccessing()
                         workspaceManagers[url] = manager
@@ -960,7 +995,14 @@ class CodeSessionManager: ObservableObject {
                        home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons",
                        home + "/Library/Preferences", "/Library/Keychains",
                        home + "/.cargo", home + "/.azure", home + "/.config/rclone", home + "/.claude", home + "/.codex",
-                       home + "/.config/op", home + "/.oci", home + "/.terraform.d", home + "/.config/Ari"]
+                       home + "/.config/op", home + "/.oci", home + "/.terraform.d", home + "/.config/Ari",
+                       // Whole trees, not only their roots: every other app's data (browser
+                       // profiles with cookies and saved logins, chat and mail stores) lives under
+                       // Application Support, and any tool config or token store under ~/.config
+                       // and ~/.local; a link or remote device must not open one as a workspace.
+                       home + "/Library/Application Support", home + "/.config", home + "/.local",
+                       home + "/.npm", home + "/.password-store", home + "/.zsh_sessions", home + "/.1password",
+                       home + "/.gem", home + "/.m2", home + "/.gradle", "/Users/Shared"]
         return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
@@ -1494,6 +1536,27 @@ class CodeSessionManager: ObservableObject {
     /// Load project and global rules from AGENTS.md or CLAUDE.md files.
     /// Checks (in order): workspace root, workspace parent, and user home directory.
     /// Returns injected rules section or empty string if no files found.
+    /// Reads a rules file (AGENTS.md, CLAUDE.md) that a cloned repository controls. It is
+    /// pasted into the system prompt every turn, so it must be a small regular file that
+    /// really lives inside `root`: a git-tracked symlink `AGENTS.md -> ~/.aws/credentials`
+    /// (or to a device or FIFO) is skipped, not followed, and the read is capped.
+    nonisolated static func readRulesFile(_ url: URL, within root: URL, maxBytes: Int = 64 * 1024) -> String? {
+        let fm = FileManager.default
+        // attributesOfItem uses lstat: a symlink reports .typeSymbolicLink, not its target.
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              (attrs[.type] as? FileAttributeType) == .typeRegular,
+              ((attrs[.size] as? NSNumber)?.intValue ?? Int.max) <= maxBytes else { return nil }
+        // A symlinked parent (`.claude -> /elsewhere`) leads out of the root too.
+        let realFile = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let realRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+        guard realFile == realRoot || realFile.hasPrefix(realRoot.hasSuffix("/") ? realRoot : realRoot + "/") else { return nil }
+        if ToolSafetyVerifier.isSensitiveCredentialPath(realFile) { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxBytes) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     private func loadProjectRules() -> String {
         let fileNames = ["AGENTS.md", "CLAUDE.md", "agents.md", "claude.md", ".agents.md", ".claude.md"]
         _ = FileManager.default
@@ -1511,7 +1574,7 @@ class CodeSessionManager: ObservableObject {
         #endif
         for name in fileNames {
             let path = homeDir.appendingPathComponent(name)
-            if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+            if let content = Self.readRulesFile(path, within: homeDir), !content.isEmpty {
                 rules.append((source: "Global (~/" + name + ")", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
                 break // Only load first matching global rules file
             }
@@ -1523,7 +1586,7 @@ class CodeSessionManager: ObservableObject {
             // Check workspace root
             for name in fileNames {
                 let path = wsURL.appendingPathComponent(name)
-                if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+                if let content = Self.readRulesFile(path, within: wsURL), !content.isEmpty {
                     rules.append((source: "Project (\(wsURL.lastPathComponent)/\(name))", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
                     found = true
                     break
@@ -1533,7 +1596,7 @@ class CodeSessionManager: ObservableObject {
             if !found {
                 for name in fileNames {
                     let path = wsURL.appendingPathComponent(".claude").appendingPathComponent(name)
-                    if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+                    if let content = Self.readRulesFile(path, within: wsURL), !content.isEmpty {
                         rules.append((source: "Project (.claude/\(name))", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
                         break
                     }
@@ -2933,16 +2996,14 @@ class CodeSessionManager: ObservableObject {
                         print("🛠️ [CodeSession] Manual approval required for \(call.tool) — path not strictly confined")
                     }
                 } else if autoApproveWorkspaceEdits && call.tool == "patch" {
-                    if let changesJSON = call.parameters["changes"],
-                       let data = changesJSON.data(using: .utf8),
-                       let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                        let paths = changes.compactMap { $0["path"] as? String }
-                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) && !ToolSafetyVerifier.holdsWriteForReview($0) }) {
-                            queued.status = .approved
-                            print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
-                        } else {
-                            print("🛠️ [CodeSession] Manual approval required for patch — some paths not confined")
-                        }
+                    // Every path the patch names, `new_path` of a rename included, and a
+                    // delete/rename/move always asks (it can turn `notes.txt` into `build.rs`).
+                    if let targets = ToolSafetyVerifier.patchTargets(call), !targets.structural, !targets.paths.isEmpty,
+                       targets.paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) && !ToolSafetyVerifier.holdsWriteForReview($0) }) {
+                        queued.status = .approved
+                        print("🛠️ [CodeSession] Auto-approved patch — all \(targets.paths.count) paths confined")
+                    } else {
+                        print("🛠️ [CodeSession] Manual approval required for patch — renames, deletes or unconfined paths")
                     }
                 } else if call.tool == "todowrite" {
                     queued.status = .approved
@@ -3021,8 +3082,13 @@ class CodeSessionManager: ObservableObject {
             if alwaysAllow, pendingToolCalls[i].tool == "run_command",
                let cmd = pendingToolCalls[i].parameters["command"] {
                 let binary = cmd.components(separatedBy: .whitespaces).first ?? cmd
-                for executor in shellExecutors.values {
-                    executor.whitelistCommand(binary)
+                // This path also serves a remote or notification "Always": it never whitelists
+                // a program that runs whatever it is handed (a shell, an interpreter, curl,
+                // env, sudo), which would make every later command auto-approved.
+                if !Self.isArbitraryExecutionBinary(binary) {
+                    for executor in shellExecutors.values {
+                        executor.whitelistCommand(binary)
+                    }
                 }
             }
         }
@@ -3037,6 +3103,15 @@ class CodeSessionManager: ObservableObject {
             }
         }
         NotificationCenter.default.post(name: Self.toolCallsApprovedNotification, object: nil)
+    }
+
+    nonisolated static func isArbitraryExecutionBinary(_ binary: String) -> Bool {
+        let name = ((binary as NSString).lastPathComponent).lowercased()
+        let exact: Set<String> = ["bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "sudo", "su", "doas", "xargs",
+                                  "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua", "osascript", "curl", "wget", "nc",
+                                  "ncat", "ssh", "scp", "eval", "exec", "command", "builtin", "nohup", "time", "timeout", "watch",
+                                  "open", "screen", "tmux", "script", "expect"]
+        return exact.contains(name) || name.hasPrefix("python")
     }
 
     /// Reject ALL pending tool calls and cancel the active agentic loop.
@@ -3265,22 +3340,38 @@ class CodeSessionManager: ObservableObject {
         if subagentDepth > 0, ["write_file", "edit_file", "multiedit", "patch", "undo_edit"].contains(call.tool) {
             var paths: [String] = []
             if let p = call.parameters["path"] { paths.append(p) }
-            if let changesJSON = call.parameters["changes"],
-               let data = changesJSON.data(using: .utf8),
-               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                paths += changes.compactMap { $0["path"] as? String }
+            if call.tool == "patch" {
+                // The executor's lenient parser accepts what strict JSON rejects, so
+                // anything the strict reader cannot take apart is refused here.
+                guard let targets = ToolSafetyVerifier.patchTargets(call) else {
+                    throw ToolError.general("[patch blocked] A sub-agent's patch must be well-formed JSON with a string path for every change.")
+                }
+                paths += targets.paths
             }
-            for p in paths { try refuseProtectedWrite(p) }
+            for p in paths {
+                try refuseProtectedWrite(p)
+                // The agent's worktree is merged into the real tree and tools run there:
+                // it must not write what decides which program a build or formatter runs.
+                if Self.isExecutableToolConfig(p) {
+                    throw ToolError.general("Refusing to write \(p) from a sub-agent: it decides which program the build tools run. Ask the user to change it.")
+                }
+            }
         }
 
-        // MARK: Plan Mode guard — block destructive tools (only .ari/plan.md writes allowed)
+        // MARK: Plan Mode guard — read-only allowlist (only .ari/plan.md may be written)
+        // An allowlist, not a block list: undo_edit, document_create, image_*, git_add/commit/
+        // checkout/push, terminal_send/key/open, app_open, worktree_merge/prune and MCP tools
+        // all change something, and Smart/Full auto-approve would have run them.
         if sessionMode == .plan {
-            let blockedInPlan: Set<String> = ["write_file", "edit_file", "multiedit", "patch", "run_command"]
-            if blockedInPlan.contains(call.tool) {
-                let isPlanFile = call.parameters["path"] == ".ari/plan.md"
-                if !isPlanFile {
-                    return "⚠️ Plan Mode: '\(call.tool)' is blocked. Only read operations and writing to '.ari/plan.md' are permitted. Write your plan to '.ari/plan.md', then use 'plan_submit' when ready to implement."
-                }
+            let planFileTools: Set<String> = ["write_file", "edit_file", "multiedit"]
+            let planSafeTools: Set<String> = ["todowrite", "todoread", "plan_submit", "question",
+                                              "memory_add", "memory_update", "memory_delete"]
+            let isPlanFile = call.parameters["path"] == ".ari/plan.md"
+            let allowed = call.isReadOnly || planSafeTools.contains(call.tool)
+                || (planFileTools.contains(call.tool) && isPlanFile)
+                || (call.tool == "task" && SubAgentMode.parse(call.parameters["mode"]) != .implement)
+            if !allowed {
+                return "⚠️ Plan Mode: '\(call.tool)' is blocked. Only read operations and writing to '.ari/plan.md' are permitted. Write your plan to '.ari/plan.md', then use 'plan_submit' when ready to implement."
             }
         }
 
@@ -4230,8 +4321,10 @@ class CodeSessionManager: ObservableObject {
             }
             // `answer` is the JSON-ish dict from answerQuestion — it echoes the question text
             // ("...will be implemented...") before the chosen option, so only the option counts.
-            let chosen = answer.components(separatedBy: "\": \"").last ?? answer
-            if chosen.hasPrefix("Yes") || chosen.lowercased().contains("implement") {
+            // Exact match on the one offered option. A free-text answer (the user may type
+            // instead of picking) such as "do not implement this" must never switch modes.
+            let chosen = (try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: String])?.values.first
+            if chosen == "Yes, implement it!" {
                 await MainActor.run {
                     self.sessionMode = .code
                     // Signal ChatView to write the plan into conv.messages as a visible message
@@ -4782,8 +4875,10 @@ class CodeSessionManager: ObservableObject {
                 validated.append(ValidatedChange(path: change.path, kind: .delete(workspace: workspace, oldContent: oldContent)))
 
             case .rename(let newPath):
-                // Validate new path is within workspace
+                // Validate new path is within workspace, and apply the same write
+                // refusals as write_file to the destination (a rename IS a write there).
                 _ = try workspace.validatePath(newPath)
+                try refuseProtectedWrite(newPath)
                 validated.append(ValidatedChange(path: change.path, kind: .rename(workspace: workspace, newPath: newPath)))
 
             case .edit(let search, let replace):
@@ -4855,6 +4950,9 @@ class CodeSessionManager: ObservableObject {
                 try FileManager.default.moveItem(at: srcURL, to: dstURL)
                 fileVersionStore.recordAfterState(path: key, content: oldContent, versionID: vid)
                 sessionFilesModified[key, default: 0] += 1
+                // The destination is what now exists on disk: count it as written so a
+                // rename onto a tool-config name stands the formatter/diagnostics down.
+                sessionFilesModified[trackingKey(for: newPath), default: 0] += 1
                 results.append("  ✓ renamed \(v.path) → \(newPath)")
             }
         }
@@ -5389,7 +5487,16 @@ class CodeSessionManager: ObservableObject {
 
     /// Whether this session has written a file `isExecutableToolConfig` names.
     private var sessionWroteToolConfig: Bool {
-        sessionFilesModified.keys.contains { Self.isExecutableToolConfig($0) }
+        sessionFilesModified.keys.contains { Self.isExecutableToolConfig(Self.untrackedPath($0)) }
+    }
+
+    /// `trackingKey` prefixes an implement sub-agent's files with `wt:<name>:`; the
+    /// config-name check must see the real relative path, not `wt:ab12:build.rs`.
+    nonisolated static func untrackedPath(_ key: String) -> String {
+        guard key.hasPrefix("wt:") else { return key }
+        let rest = key.dropFirst(3)
+        guard let colon = rest.firstIndex(of: ":") else { return key }
+        return String(rest[rest.index(after: colon)...])
     }
 
     private func runDiagnostics(for path: String, workspace: WorkspaceManager) async -> String {
@@ -5411,28 +5518,20 @@ class CodeSessionManager: ObservableObject {
         let ext = (path as NSString).pathExtension.lowercased()
         guard let runAux = auxCommandRunner() else { return "" }
 
+        // Only checks that run no project code. `swift build`, `cargo check`, `npx tsc` and
+        // `go vet ./...` execute the repository's own build scripts, plugins and
+        // node_modules, which in a freshly cloned repo is code the user never reviewed,
+        // run here without approval. Those stay behind the normal command approval.
         let command: String
         switch ext {
         case "swift":
-            // Check if there's a Package.swift (SPM project)
-            let wsPath = workspace.workspaceURL.path
-            let hasPackageSwift = FileManager.default.fileExists(atPath: (wsPath as NSString).appendingPathComponent("Package.swift"))
-            if hasPackageSwift {
-                command = "cd \(ShellQuote.single(wsPath)) && swift build 2>&1 | tail -20"
-            } else {
-                // Try swiftc typecheck on the single file
-                guard let fullPath = try? workspace.validatePath(path).path else { return "" }
-                command = "swiftc -typecheck \(ShellQuote.single(fullPath)) 2>&1 | tail -20"
-            }
-        case "ts", "tsx":
-            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && npx tsc --noEmit 2>&1 | head -20"
+            guard let fullPath = try? workspace.validatePath(path).path else { return "" }
+            command = "swiftc -typecheck \(ShellQuote.single(fullPath)) 2>&1 | tail -20"
         case "py":
             guard let fullPath = try? workspace.validatePath(path).path else { return "" }
-            command = "python3 -m py_compile \(ShellQuote.single(fullPath)) 2>&1"
-        case "go":
-            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && go vet ./... 2>&1 | head -20"
-        case "rs":
-            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && cargo check 2>&1 | tail -20"
+            // -I: no current directory on sys.path and no PYTHON* variables, so a
+            // `py_compile.py` or `sitecustomize.py` in the project cannot run.
+            command = "python3 -I -m py_compile \(ShellQuote.single(fullPath)) 2>&1"
         default:
             return "" // No diagnostics for this file type
         }
@@ -5479,16 +5578,12 @@ class CodeSessionManager: ObservableObject {
             // Try ruff first (fast), fall back to black
             command = "ruff format \(ShellQuote.single(fullPath)) 2>&1 || black \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "ruff/black"
-        case "js", "jsx", "ts", "tsx", "css", "scss", "json", "yaml", "yml", "md":
-            let wsPath = workspace.workspaceURL.path
-            command = "cd \(ShellQuote.single(wsPath)) && npx prettier --write \(ShellQuote.single(fullPath)) 2>&1"
-            formatterName = "prettier"
+        // No prettier or rubocop: `npx prettier` runs the project's node_modules and
+        // `.prettierrc.js` plugins, rubocop loads `require:` files from `.rubocop.yml`.
+        // The formatters left read their config but never execute it.
         case "swift":
             command = "swiftformat \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "swiftformat"
-        case "rb":
-            command = "rubocop --auto-correct \(ShellQuote.single(fullPath)) 2>&1 | tail -5"
-            formatterName = "rubocop"
         case "sh", "bash":
             command = "shfmt -w \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "shfmt"
@@ -5669,7 +5764,17 @@ class CodeSessionManager: ObservableObject {
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
 
         let monitor = PublicWebFetchMonitor()
-        let (data, response) = try await webSession.data(for: request, delegate: monitor)
+        // Stream the body and keep only the first 1.5 MB: the page is attacker-chosen, and
+        // buffering it whole (then running regexes over it on the main actor) froze or
+        // killed the app. Anything past 16 MB is not even read.
+        let (byteStream, response) = try await webSession.bytes(for: request, delegate: monitor)
+        var data = Data()
+        var totalRead = 0
+        for try await byte in byteStream {
+            totalRead += 1
+            if data.count < Self.webFetchMaxBytes { data.append(byte) }
+            if totalRead >= Self.webFetchDrainLimit { break }
+        }
         if !testLoopback, let address = monitor.privateAddress {
             throw ToolError.webError("Refusing the response: \(url.host ?? "the host") connected to a private or local address (\(address)).")
         }
@@ -5682,18 +5787,16 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.webError("HTTP \(httpResponse.statusCode)")
         }
 
-        guard let html = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .ascii) else {
-            throw ToolError.webError("Could not decode response")
-        }
+        // Lossy UTF-8: the 1.5 MB cut can land inside a multi-byte character.
+        let html = String(decoding: data, as: UTF8.self)
 
-        let text: String
-        if format == "text" {
-            text = stripHTML(html)
-        } else {
-            // Default: convert HTML to Markdown
-            text = htmlToMarkdown(html)
-        }
+        // Off the main actor, on a bounded input: the conversions are regex passes and
+        // must not be able to freeze the UI on a hostile page.
+        let asText = format == "text"
+        let text = await Task.detached(priority: .userInitiated) {
+            let bounded = Self.boundHTMLForConversion(html)
+            return asText ? Self.stripHTML(bounded) : Self.htmlToMarkdown(bounded)
+        }.value
 
         // Truncate to reasonable length for LLM context
         let maxLength = 12000
@@ -5704,8 +5807,40 @@ class CodeSessionManager: ObservableObject {
         return text
     }
 
+    nonisolated static let webFetchMaxBytes = 1_500_000
+    nonisolated static let webFetchDrainLimit = 16_000_000
+    nonisolated static let webFetchMaxConvertChars = 100_000
+
+    /// Linear pre-pass for `web_fetch`: cuts script/style/nav-like blocks with plain
+    /// substring searches (no backtracking; an unclosed block drops the rest), then caps
+    /// the length so the regex conversions after it stay cheap whatever the page holds.
+    nonisolated static func boundHTMLForConversion(_ html: String) -> String {
+        var text = String(html.prefix(webFetchMaxBytes))
+        for tag in ["script", "style", "noscript", "nav", "footer", "header", "aside"] {
+            var out = ""
+            var pos = text.startIndex
+            while let open = text.range(of: "<" + tag, options: .caseInsensitive, range: pos..<text.endIndex) {
+                // `<navigation>` or `<header-x>` are other tags: need a delimiter after the name.
+                let after = open.upperBound
+                if after < text.endIndex, !(text[after] == ">" || text[after] == "/" || text[after].isWhitespace) {
+                    out += text[pos..<after]; pos = after; continue
+                }
+                out += text[pos..<open.lowerBound]
+                if let close = text.range(of: "</" + tag, options: .caseInsensitive, range: open.upperBound..<text.endIndex),
+                   let gt = text.range(of: ">", range: close.upperBound..<text.endIndex) {
+                    pos = gt.upperBound
+                } else {
+                    pos = text.endIndex   // unclosed: drop the remainder
+                }
+            }
+            if pos < text.endIndex { out += text[pos...] }
+            text = out
+        }
+        return String(text.prefix(webFetchMaxConvertChars))
+    }
+
     /// Convert HTML to Markdown preserving structure better than plain text stripping
-    private func htmlToMarkdown(_ html: String) -> String {
+    nonisolated private static func htmlToMarkdown(_ html: String) -> String {
         var text = html
 
         // Remove script, style, nav, footer, header blocks
@@ -5786,7 +5921,7 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Strip HTML tags and decode common entities, returning plain text
-    private func stripHTML(_ html: String) -> String {
+    nonisolated private static func stripHTML(_ html: String) -> String {
         var text = html
 
         // Remove script and style blocks entirely
@@ -5821,16 +5956,24 @@ class CodeSessionManager: ObservableObject {
 
         // Decode numeric HTML entities
         if let numEntityRegex = try? NSRegularExpression(pattern: "&#(\\d+);") {
+            // One forward pass into a new string (a replaceSubrange per match is quadratic).
             let matches = numEntityRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            for match in matches.reversed() {
+            var rebuilt = ""
+            var cursor = text.startIndex
+            for match in matches {
+                guard let fullRange = Range(match.range, in: text), fullRange.lowerBound >= cursor else { continue }
+                rebuilt += text[cursor..<fullRange.lowerBound]
                 if let numRange = Range(match.range(at: 1), in: text),
                    let codePoint = Int(text[numRange]),
                    let scalar = UnicodeScalar(codePoint) {
-                    if let fullRange = Range(match.range, in: text) {
-                        text.replaceSubrange(fullRange, with: String(Character(scalar)))
-                    }
+                    rebuilt.append(Character(scalar))
+                } else {
+                    rebuilt += text[fullRange]
                 }
+                cursor = fullRange.upperBound
             }
+            rebuilt += text[cursor...]
+            text = rebuilt
         }
 
         // Collapse multiple whitespace/newlines
@@ -5857,6 +6000,9 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.webError("Directory not found: \(path)")
         }
 
+        if Self.isCatastrophicRegex(pattern) {
+            throw ToolError.webError("Pattern refused: nested or repeated unbounded quantifiers (or backreferences) can make the search run for hours. Use a simpler pattern.")
+        }
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             throw ToolError.webError("Invalid regex pattern: \(pattern)")
         }
@@ -5901,15 +6047,20 @@ class CodeSessionManager: ObservableObject {
                 guard workspace.isPathStrictlyConfined(relativeToWorkspace) else { continue }
             }
 
+            // Size from the file's attributes first: a multi-gigabyte file is never read.
+            guard let size = (try? fm.attributesOfItem(atPath: fullPath))?[.size] as? NSNumber,
+                  size.intValue < 2_000_000 else { continue } // Skip files > 2MB
             // Skip binary files (check first few bytes)
             guard let data = fm.contents(atPath: fullPath),
-                  data.count < 2_000_000, // Skip files > 2MB
+                  data.count < 2_000_000,
                   let content = String(data: data, encoding: .utf8) else { continue }
 
             // Search line by line
             let lines = content.components(separatedBy: "\n")
-            for (lineNum, line) in lines.enumerated() {
+            for (lineNum, rawLine) in lines.enumerated() {
                 guard results.count < maxResults else { break }
+                // A minified bundle is one huge line; bound what the matcher sees per line.
+                let line = rawLine.count > 4000 ? String(rawLine.prefix(4000)) : rawLine
                 if regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
                     results.append("\(filePath):\(lineNum + 1): \(line.trimmingCharacters(in: .whitespaces))")
                 }
@@ -5929,7 +6080,57 @@ class CodeSessionManager: ObservableObject {
         return output
     }
 
+    /// Heuristic for patterns that backtrack catastrophically on the search_files line
+    /// matcher (`(a+)+$`, `(.*)*`, backreferences) or stack many unbounded
+    /// quantifiers. The search runs on the main actor with no deadline, so these are
+    /// refused up front rather than allowed to freeze the app.
+    nonisolated static func isCatastrophicRegex(_ pattern: String) -> Bool {
+        if pattern.count > 400 { return true }
+        let chars = Array(pattern)
+        var unbounded = 0
+        // Per open group: did it contain an unbounded quantifier?
+        var groupHasQuant: [Bool] = []
+        var i = 0
+        var inClass = false
+        while i < chars.count {
+            let c = chars[i]
+            if c == "\\" {
+                if i + 1 < chars.count, chars[i + 1].isNumber, chars[i + 1] != "0" { return true } // backreference
+                i += 2; continue
+            }
+            if inClass { if c == "]" { inClass = false }; i += 1; continue }
+            switch c {
+            case "[": inClass = true
+            case "(": groupHasQuant.append(false)
+            case "*", "+", "{":
+                var unboundedQuant = c != "{"
+                if c == "{" {
+                    // {n,} or {n,m} with a large m
+                    var j = i + 1; var body = ""
+                    while j < chars.count, chars[j] != "}" { body.append(chars[j]); j += 1 }
+                    let parts = body.split(separator: ",", omittingEmptySubsequences: false)
+                    if parts.count == 2 { unboundedQuant = parts[1].isEmpty || (Int(parts[1]) ?? 0) > 50 }
+                    else { unboundedQuant = false }
+                }
+                if unboundedQuant {
+                    unbounded += 1
+                    if !groupHasQuant.isEmpty { groupHasQuant[groupHasQuant.count - 1] = true }
+                }
+            case ")":
+                let hadQuant = groupHasQuant.popLast() ?? false
+                if hadQuant, !groupHasQuant.isEmpty { groupHasQuant[groupHasQuant.count - 1] = true }
+                // `(a+)+`, `(.*)*`, `(x+y?){2,}`: a repeated group that repeats inside.
+                if i + 1 < chars.count, ["*", "+", "{"].contains(chars[i + 1]), hadQuant { return true }
+            default: break
+            }
+            i += 1
+        }
+        return unbounded > 6
+    }
+
     // MARK: - Diff Files
+
+    nonisolated static let diffMaxCells = 4_000_000
 
     /// Generate a unified diff between two files or between a file and provided content
     private func executeDiffFiles(path1: String, path2: String?, content: String?) throws -> String {
@@ -5958,6 +6159,11 @@ class CodeSessionManager: ObservableObject {
         let lines1 = content1.components(separatedBy: "\n")
         let lines2 = content2.components(separatedBy: "\n")
 
+        // The LCS table is (m+1)x(n+1) Ints: two 50k-line files need ~20 GB.
+        guard lines1.count <= Self.diffMaxCells / max(1, lines2.count) else {
+            throw ToolError.general("Files are too large to diff here (\(lines1.count) x \(lines2.count) lines). Use git_diff or run `diff` for large files.")
+        }
+
         // Simple line-by-line diff using LCS (longest common subsequence)
         let diff = generateUnifiedDiff(
             oldLines: lines1,
@@ -5973,8 +6179,35 @@ class CodeSessionManager: ObservableObject {
     /// Execute git diff in the workspace directory
     private func executeGitDiff(ref: String?, staged: Bool, path: String?) async throws -> String {
         let url = try gitWorkspaceURL()
-        do { return try GitService.shared.diff(at: url, ref: ref, staged: staged, path: path) }
+        do { return Self.filterGitOutput(try GitService.shared.diff(at: url, ref: ref, staged: staged, path: path), envProtection: envProtection) }
         catch { return "[git_diff failed] \(error.localizedDescription)" }
+    }
+
+    /// git_diff / git_show print file CONTENT, so they are a second way to read `.env` and
+    /// key files that read_file refuses (`git_show ref=<commit that added id_rsa>`). Patch
+    /// sections for credential paths are replaced by a marker, and the total is capped.
+    nonisolated static func filterGitOutput(_ text: String, envProtection: Bool, maxBytes: Int = 200_000) -> String {
+        var out = ""
+        var skipping = false
+        for line in text.components(separatedBy: "\n") {
+            if line.hasPrefix("diff --git a/") {
+                skipping = false
+                if envProtection {
+                    let rest = String(line.dropFirst("diff --git a/".count))
+                    let names = rest.components(separatedBy: " b/")
+                    if names.contains(where: { ToolSafetyVerifier.isSensitiveCredentialPath($0) }) {
+                        skipping = true
+                        out += line + "\n[redacted: credential file]\n"
+                        continue
+                    }
+                }
+            }
+            if !skipping { out += line + "\n" }
+            if out.utf8.count > maxBytes {
+                return String(out.prefix(maxBytes)) + "\n[output truncated]"
+            }
+        }
+        return out.hasSuffix("\n") ? String(out.dropLast()) : out
     }
 
     // MARK: - Git Tooling (D)
@@ -6028,7 +6261,7 @@ class CodeSessionManager: ObservableObject {
 
     private func executeGitShow(ref: String, path: String?) async throws -> String {
         let url = try gitWorkspaceURL()
-        do { return try GitService.shared.show(at: url, ref: ref, path: path) }
+        do { return Self.filterGitOutput(try GitService.shared.show(at: url, ref: ref, path: path), envProtection: envProtection) }
         catch { return "[git_show failed] \(error.localizedDescription)" }
     }
 

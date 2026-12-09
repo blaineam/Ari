@@ -10,15 +10,21 @@ struct Message: Identifiable, Hashable, Codable {
     var timestamp: Date = Date() // When the message was created
 
     // Store relative paths/filenames for local files
-    var imageFilename: String? = nil  // Filename for AI-generated image
-    var remoteImageURL: URL? = nil  // Keep remote URL as backup
-    var userImageFilename: String? = nil  // Filename for user-provided image (backward compatibility)
-    var userImageFilenames: [String]? = nil  // Filenames for multiple user-provided images
-    var attachedDocumentFilenames: [String]? = nil  // Document filenames
+    // Every media name is a plain file name by construction: a property observer drops a
+    // path, `..` or a hidden name on ANY assignment (a synced or dispatched prompt result
+    // used to be assigned unchecked; only decoding sanitised), so `../../conversations/x`
+    // can never reach an export, a read or a delete.
+    var imageFilename: String? = nil { didSet { if let n = imageFilename, Self.plainFilename(n) == nil { imageFilename = nil } } }  // Filename for AI-generated image
+    /// http(s) only, with a public host: a synced message must not make this device fetch
+    /// a LAN or loopback address, open a file: URL, or load a tracking pixel from userinfo.
+    var remoteImageURL: URL? = nil { didSet { if let u = remoteImageURL, Self.safeRemoteImageURL(u) == nil { remoteImageURL = nil } } }  // Keep remote URL as backup
+    var userImageFilename: String? = nil { didSet { if let n = userImageFilename, Self.plainFilename(n) == nil { userImageFilename = nil } } }  // Filename for user-provided image (backward compatibility)
+    var userImageFilenames: [String]? = nil { didSet { if let l = userImageFilenames, l.contains(where: { Self.plainFilename($0) == nil }) { userImageFilenames = l.compactMap { Self.plainFilename($0) } } } }  // Filenames for multiple user-provided images
+    var attachedDocumentFilenames: [String]? = nil { didSet { if let l = attachedDocumentFilenames, l.contains(where: { Self.plainFilename($0) == nil }) { attachedDocumentFilenames = l.compactMap { Self.plainFilename($0) } } } }  // Document filenames
 
     // Video generation support (Grok Imagine, Gemini Omni)
-    var videoFilename: String? = nil  // Filename for AI-generated video
-    var videoThumbnailFilename: String? = nil  // Filename for video thumbnail
+    var videoFilename: String? = nil { didSet { if let n = videoFilename, Self.plainFilename(n) == nil { videoFilename = nil } } }  // Filename for AI-generated video
+    var videoThumbnailFilename: String? = nil { didSet { if let n = videoThumbnailFilename, Self.plainFilename(n) == nil { videoThumbnailFilename = nil } } }  // Filename for video thumbnail
     var videoGenerationJobId: String? = nil  // OpenAI video job ID for polling
     var videoGenerationStatus: VideoGenerationStatus? = nil  // Current status
     var videoGenerationProgress: Int? = nil  // Progress percentage (0-100)
@@ -82,6 +88,15 @@ struct Message: Identifiable, Hashable, Codable {
         return AttachmentReferences.isTransferable(name) ? name : nil
     }
 
+    /// `url` when it is a plain http(s) URL to a public host (no credentials in it).
+    static func safeRemoteImageURL(_ url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              !SandboxedBrowserManager.isLoopback(url),
+              !SandboxedBrowserManager.isPrivateOrLocalNetworkHost(host) else { return nil }
+        return url
+    }
+
     // Custom initializer from decoder for backward compatibility
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -113,7 +128,7 @@ struct Message: Identifiable, Hashable, Codable {
         // File names come from synced conversations and imports, and are appended to a
         // folder path: `../../x` must not reach outside it (reads, exports and deletes).
         imageFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .imageFilename))
-        remoteImageURL = try container.decodeIfPresent(URL.self, forKey: .remoteImageURL)
+        remoteImageURL = try container.decodeIfPresent(URL.self, forKey: .remoteImageURL).flatMap { Self.safeRemoteImageURL($0) }
         userImageFilename = Self.plainFilename(try container.decodeIfPresent(String.self, forKey: .userImageFilename))
         userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)?.compactMap { Self.plainFilename($0) }
         attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)?.compactMap { Self.plainFilename($0) }
@@ -136,11 +151,11 @@ struct Message: Identifiable, Hashable, Codable {
             if let oldImageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL) {
                 if oldImageURL.isFileURL {
                     // Extract filename from old full path (safely)
-                    let component = oldImageURL.lastPathComponent
-                    imageFilename = component.isEmpty ? nil : component
+                    // Not `component.isEmpty ? nil : component`: `file:///x/..` yields `..`.
+                    imageFilename = Self.plainFilename(oldImageURL.lastPathComponent)
                 } else {
                     // It's a remote URL
-                    remoteImageURL = oldImageURL
+                    remoteImageURL = Self.safeRemoteImageURL(oldImageURL)
                 }
             }
         }
@@ -149,8 +164,7 @@ struct Message: Identifiable, Hashable, Codable {
             if let oldUserImageURL = try container.decodeIfPresent(URL.self, forKey: .userImageURL) {
                 if oldUserImageURL.isFileURL {
                     // Extract filename from old full path (safely)
-                    let component = oldUserImageURL.lastPathComponent
-                    userImageFilename = component.isEmpty ? nil : component
+                    userImageFilename = Self.plainFilename(oldUserImageURL.lastPathComponent)
                 }
             }
         }
@@ -158,10 +172,7 @@ struct Message: Identifiable, Hashable, Codable {
         if attachedDocumentFilenames == nil {
             if let oldDocumentURLs = try container.decodeIfPresent([URL].self, forKey: .attachedDocumentURLs) {
                 // Extract filenames from old full paths (safely)
-                attachedDocumentFilenames = oldDocumentURLs.compactMap { url in
-                    let component = url.lastPathComponent
-                    return component.isEmpty ? nil : component
-                }
+                attachedDocumentFilenames = oldDocumentURLs.compactMap { Self.plainFilename($0.lastPathComponent) }
             }
         }
     }

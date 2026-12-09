@@ -93,11 +93,12 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     /// Called on Mac when tool calls need approval during remote dispatch execution.
     /// Writes a request file to iCloud so the dispatcher device (iOS) can respond.
+    @discardableResult
     func postApprovalRequest(
         conversationID: UUID,
         sourceDeviceID: String,
         toolCalls: [ToolCall]
-    ) {
+    ) -> UUID {
         let remoteToolCalls = toolCalls.map { call -> RemoteApprovalRequest.RemoteToolCall in
             // Truncate content/search/replace to keep the iCloud sync file reasonable
             let maxPreview = 600
@@ -141,6 +142,28 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         } catch {
             print("❌ [RemoteApproval] Failed to write approval request: \(error)")
         }
+        return request.id
+    }
+
+    /// Order-independent fingerprint of what a request asks to approve.
+    static func fingerprint(_ calls: [RemoteApprovalRequest.RemoteToolCall]) -> [String] {
+        calls.map { "\($0.tool)\u{1F}\($0.command ?? "")\u{1F}\($0.path ?? "")" }.sorted()
+    }
+
+    /// Whether a response file may be applied to the calls pending NOW: it is the very
+    /// request this Mac posted (id), still fresh (the 300 s the receiving side already
+    /// enforces), for this conversation and executor, and it names exactly the pending
+    /// calls. A stale file, or one another device on the account dropped, never approves
+    /// a different command that happens to be waiting later.
+    static func responseApplies(_ request: RemoteApprovalRequest, postedID: UUID, conversationID: UUID?,
+                                executorDeviceID: String, pending: [ToolCall], now: Date = Date()) -> Bool {
+        guard request.id == postedID,
+              request.executorDeviceID == executorDeviceID,
+              request.conversationID == conversationID,
+              now.timeIntervalSince(request.createdAt) < 300,
+              request.createdAt.timeIntervalSince(now) < 60 else { return false }
+        let pendingPrint = pending.map { "\($0.tool)\u{1F}\($0.parameters["command"] ?? "")\u{1F}\($0.parameters["path"] ?? "")" }.sorted()
+        return fingerprint(request.toolCalls) == pendingPrint
     }
 
     /// Called on Mac to poll for a response to a previously posted request.
