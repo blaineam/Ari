@@ -318,6 +318,39 @@ var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScop
                 }
             });
 
+            // Replies are untrusted text, and this page is rendered once inside the app
+            // and then opened in a browser. marked passes raw HTML straight through, so
+            // raw HTML is shown as text, links keep only web / mail / anchor targets,
+            // and remote images become plain links (nothing is fetched on its own).
+            (function () {
+                function esc(s) {
+                    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                }
+                function scheme(href) {
+                    var m = /^([a-z][a-z0-9+.-]*):/i.exec(String(href || '').replace(/[\u0000-\u0020]/g, ''));
+                    return m ? m[1].toLowerCase() : '';
+                }
+                marked.use({ renderer: {
+                    html: function (html) {
+                        return esc(typeof html === 'string' ? html : ((html && html.text) || ''));
+                    },
+                    link: function (href, title, text) {
+                        var s = scheme(href);
+                        if (s !== '' && s !== 'http' && s !== 'https' && s !== 'mailto' && s !== 'tel') { return text; }
+                        return false;
+                    },
+                    image: function (href, title, text) {
+                        var s = scheme(href);
+                        if (s === 'data' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(String(href))) { return false; }
+                        if (s === 'http' || s === 'https') {
+                            return '<a href="' + esc(href) + '" rel="noopener noreferrer">[image: ' + esc(text || href) + ']</a>';
+                        }
+                        return esc(text || '');
+                    }
+                } });
+            })();
+
             // Find all assistant message content divs and render markdown
             const assistantMessages = document.querySelectorAll('.assistant-bubble .message-content');
             assistantMessages.forEach(function(element) {

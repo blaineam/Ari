@@ -150,6 +150,25 @@ extension ChatPresentationTests {
         XCTAssertTrue(exported.hasSuffix("a < b"))
         XCTAssertEqual(ChatPresentation.htmlEscaped("<i>\"x\" & y</i>"), "&lt;i&gt;&quot;x&quot; &amp; y&lt;/i&gt;")
     }
+
+    /// The page reads each reply back with `textContent` (which undoes any HTML
+    /// escaping done in Swift) and feeds it to marked, which passes raw HTML through.
+    /// So the real defence is in the page's script: raw HTML as text, no script/data
+    /// links, remote images as links. Guard that it stays there.
+    func testExportTemplatesNeutraliseRawHTMLInTheMarkdownStep() throws {
+        let appDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Ari", isDirectory: true)
+        for name in ["template.html", "template_online.html"] {
+            let page = try String(contentsOf: appDir.appendingPathComponent(name), encoding: .utf8)
+            XCTAssertTrue(page.contains("marked.use({ renderer: {"), name)
+            XCTAssertTrue(page.contains("html: function (html) {"), "\(name): raw HTML must be escaped")
+            XCTAssertTrue(page.contains("link: function (href, title, text)"), name)
+            XCTAssertTrue(page.contains("image: function (href, title, text)"), name)
+            let use = try XCTUnwrap(page.range(of: "marked.use({ renderer: {"))
+            let parse = try XCTUnwrap(page.range(of: "marked.parse(markdown)"))
+            XCTAssertLessThan(use.lowerBound, parse.lowerBound, "\(name): the hardened renderer is installed before rendering")
+        }
+    }
 }
 
 extension ChatPresentationTests {
