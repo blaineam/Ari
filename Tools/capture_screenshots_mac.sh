@@ -99,6 +99,16 @@ DD="${ARI_MAC_DD:-/tmp/ari-mac-shots-dd}"
 SHOTS_HOME="/tmp/ari-mac-shots-home"
 WORK="/tmp/ari-mac-shots-tmp"
 OUT="${ARI_SHOTS_OUT:-screenshots/mac}"   # ARI_SHOTS_OUT: capture elsewhere (test runs)
+# Round 13 hardening: the scratch folders live at fixed paths in /tmp, and OUT is wiped with rm -rf. Refuse a pre-planted symlink or a folder that
+# belongs to somebody else, and refuse an OUT that is empty, "/", the home folder or a parent of the repository (an ARI_SHOTS_OUT typo must not delete them).
+for __d in "$DD" "$SHOTS_HOME" "$WORK" /tmp/ari-shots-adhoc; do
+  if [[ -L "$__d" ]] || { [[ -e "$__d" ]] && [[ ! -O "$__d" ]]; }; then echo "refusing: $__d is a symlink or not owned by you" >&2; exit 1; fi
+done
+__out_abs="$(cd "$(dirname "$OUT")" 2>/dev/null && pwd -P)/$(basename "$OUT")"
+__repo_abs="$(pwd -P)"
+if [[ -z "$OUT" || "$__out_abs" == "/" || "$__out_abs" == "$HOME" || "$__out_abs" == "$HOME/" || "$__out_abs" == "$__repo_abs" || "$__repo_abs" == "$__out_abs"/* ]]; then
+  echo "refusing: ARI_SHOTS_OUT=$OUT is empty, the root, the home folder, or contains the repository" >&2; exit 1
+fi
 MONKR="docs/appstore-screenshots/Ari-mac.monkr"
 ALL_SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision)
 SETTLE="${ARI_MAC_SETTLE:-8}"

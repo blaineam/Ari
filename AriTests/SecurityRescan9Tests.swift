@@ -66,11 +66,15 @@ final class SecurityRescan9Tests: XCTestCase {
 
     // MARK: Git in the Local Sandbox
 
-    func testProfileProtectsCommondirAndAllowsRemovingVendoredRepos() {
+    /// Round 13: renamed and rewritten. The round 9 test claimed "rm -rf of a vendored repository must stay possible" and passed on the substring
+    /// `file-write-unlink`, which the deny rules also contain. What is true now: commondir/gitdir are protected, git internals cannot be unlinked, and
+    /// the real behaviour (a vendored `.git` cannot be removed, its other files can) is exercised by `scripts/harness/run_seatbelt.sh`.
+    func testProfileProtectsCommondirAndGitdirAndDeniesUnlinkOfGitInternals() {
         let profile = WorkspaceSeatbelt.profile(workspaceRoot: "/tmp/ari-ws")
         XCTAssertTrue(profile.contains("commondir"), ".git/commondir redirects the hooks and config lookup")
         XCTAssertTrue(profile.contains("gitdir"))
-        XCTAssertTrue(profile.contains("file-write-unlink"), "rm -rf of a vendored repository must stay possible")
+        XCTAssertTrue(profile.contains("(deny file-write-unlink"), "git internals can never be unlinked")
+        XCTAssertFalse(profile.contains("(allow file-write-unlink"), "...and no allowance re-opens it")
     }
 
     #if os(macOS)  // the iOS ShellExecutor is an unavailable stub

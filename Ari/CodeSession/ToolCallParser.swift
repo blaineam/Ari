@@ -1875,7 +1875,13 @@ class ToolCallParser {
         return compiled
     }
 
+    /// Round 13: the stripping passes are quadratic in the number of tool blocks (176 KB of repeated closed fences took 2.4 s, 704 KB took 31 s, on the
+    /// main thread in `MessageView`). Text over this size is shown as it is: it is display only, and a reply that large is not an answer a person reads
+    /// as prose.
+    static let maxStrippedLength = 40_000
+
     static func stripToolCalls(from text: String) -> String {
+        guard text.utf16.count <= maxStrippedLength else { return text }
         var result = text
 
         let strip: (String) -> Void = { pattern in

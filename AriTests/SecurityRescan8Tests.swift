@@ -187,10 +187,10 @@ final class SecurityRescan8Tests: XCTestCase {
         let p = WorkspaceSeatbelt.profile(workspaceRoot: root)
         XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT]/(.*/)?(hooks|config|config\.worktree|attributes|commondir|gitdir)(/.*)?$")"#), "hooks, config and the redirects commondir/gitdir at any depth")
         XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT][mM][oO][dD][uU][lL][eE][sS]$")"#), ".gitmodules")
-        // Round 10 changed this: the .git entry can be neither created nor (outside dependency folders) removed; deleting inside the
-        // dependency folders stays allowed through the later (allow file-write-unlink ...) rule, so rm -rf of a vendored repository works.
+        // Round 12 removed the dependency-folder unlink allowance; round 13 reconciles this test (it still asserted `(allow file-write-unlink`, which
+        // SecurityRescan12Tests asserts is ABSENT): the .git entry can be neither created nor removed, and git internals can never be unlinked.
         XCTAssertTrue(p.contains("(deny file-write-create file-write-unlink\n"), "the .git entry may not be created or renamed onto")
-        XCTAssertTrue(p.contains("(allow file-write-unlink"), "...but a dependency's may be deleted, so rm -rf node_modules works")
+        XCTAssertFalse(p.contains("(allow file-write-unlink"), "no unlink allowance for dependency folders (SecurityRescan12Tests owns this claim)")
         XCTAssertTrue(p.contains(#"(regex #"/\.[gG][iI][tT]$")"#))
         XCTAssertFalse(p.contains("(subpath \"/private/var/folders\")\n    (subpath \"/var/folders\")"), "no write to all of /var/folders")
         XCTAssertTrue(p.contains("(subpath \"/Volumes\")"), "mounted volumes are not readable")

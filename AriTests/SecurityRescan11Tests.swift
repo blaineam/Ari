@@ -50,6 +50,17 @@ final class SecurityRescan11Tests: XCTestCase {
         if case .blocked = ToolSafetyVerifier.evaluate(ToolCall(tool: "run_command", parameters: ["command": "git push -u origin feature-fix"]), mode: .smart, context: context()) { XCTFail("control") }
     }
 
+    /// Round 13: a confinement check that ACCEPTS `~/...` (in production a workspace that is the home folder may), so the `~` guard in
+    /// `classifySmart` is what keeps `view_image ~/.ssh/...` on a card. The earlier test used a stub that already rejected `~`.
+    func testViewImageTildeGuardHoldsEvenWhenTheConfinementCheckAcceptsTilde() {
+        let permissive = ToolSafetyContext(isPathConfined: { _ in true }, isSafeReadOnlyCommand: { _ in true }, isWhitelistedBinary: { _ in false },
+                                           isDangerousBinary: { _ in false }, envProtection: true, openWebBrowsingEnabled: false)
+        for mode in [CodeSessionAutoMode.smart, .full] {
+            XCTAssertFalse(ToolSafetyVerifier.evaluate(ToolCall(tool: "view_image", parameters: ["path": "~/.ssh/id_ed25519"]), mode: mode, context: permissive).isAutoApprovable)
+            XCTAssertTrue(ToolSafetyVerifier.evaluate(ToolCall(tool: "view_image", parameters: ["path": "shot.png"]), mode: mode, context: permissive).isAutoApprovable)
+        }
+    }
+
     func testViewImageWithATildePathIsNeverAutoApproved() {
         for mode in [CodeSessionAutoMode.smart, .full] {
             XCTAssertFalse(ToolSafetyVerifier.evaluate(ToolCall(tool: "view_image", parameters: ["path": "~/Desktop/id-card.jpg"]), mode: mode, context: context()).isAutoApprovable)

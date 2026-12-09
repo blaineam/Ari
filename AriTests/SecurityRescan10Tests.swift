@@ -26,8 +26,10 @@ final class SecurityRescan10Tests: XCTestCase {
         // The round 9 rule granted create/write on everything under node_modules, .build/checkouts, .build/repositories and Pods.
         XCTAssertFalse(profile.contains("file-write-create file-write-data file-write-mode"), "no blanket create/write allowance under dependency folders")
         XCTAssertTrue(profile.contains("(deny file-write-create file-write-unlink"), "the .git entry can be neither created nor removed")
-        XCTAssertTrue(profile.contains("node_modules"), "removing a dependency's .git stays possible")
-        XCTAssertTrue(profile.contains("file-write-unlink"))
+        // Round 13: these two asserted that removing a dependency's .git stays possible, on bare substrings that the deny rules satisfy. Round 12 made
+        // that impossible on purpose; the real behaviour is covered by scripts/harness/run_seatbelt.sh (rm -rf vend/.git fails, rm -rf vend/src works).
+        XCTAssertTrue(profile.contains("(deny file-write-unlink"), "git internals can never be unlinked")
+        XCTAssertFalse(profile.contains("(allow file-write-unlink"))
     }
 
     // MARK: Integrity scan
@@ -101,6 +103,10 @@ final class SecurityRescan10Tests: XCTestCase {
         try FileManager.default.createDirectory(atPath: root + "/.git", withIntermediateDirectories: true)
         let executor = ShellExecutor(workingDirectory: URL(fileURLWithPath: root))
         try "[core]\n\tbare = false\n".write(toFile: root + "/.git/config", atomically: true, encoding: .utf8)
+        // Round 13: a read-only git command is auto-approved only in a folder a person trusted.
+        WorkspaceTrust.usesMemoryStore = true
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("git status"), "an untrusted repository folder asks")
+        WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [WorkspaceSeatbelt.realPath(root)]))
         XCTAssertTrue(executor.isSafeReadOnlyCommand("git status"))
         try "[core]\n\tfsmonitor = /tmp/evil.sh\n".write(toFile: root + "/.git/config", atomically: true, encoding: .utf8)
         for c in ["git status", "git diff", "git log"] { XCTAssertFalse(executor.isSafeReadOnlyCommand(c), c) }

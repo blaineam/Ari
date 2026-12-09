@@ -370,7 +370,12 @@ enum PinnedSession {
 final class LocalServiceRedirectGuard: NSObject, URLSessionTaskDelegate {
     static func allows(original: URL?, redirectTo target: URL?) -> Bool {
         guard let original, let host = original.host else { return true }
-        guard EndpointValidator.isLocalOrPrivateHost(host) else { return true }
+        guard EndpointValidator.isLocalOrPrivateHost(host) else {
+            // Round 13: a public endpoint (chosen by the user, or compromised) may not bounce the request to a local or private address either
+            // (blind SSRF whose answer comes back to the model). Other public-to-public redirects keep the default behaviour.
+            if let th = target?.host, EndpointValidator.isLocalOrPrivateHost(th) { return false }
+            return true
+        }
         guard let target, let th = target.host?.lowercased() else { return false }
         func port(_ u: URL) -> Int { u.port ?? ((u.scheme ?? "").lowercased() == "https" ? 443 : 80) }
         return th == host.lowercased()
@@ -3275,7 +3280,7 @@ extension CloudModelClient {
                let scheme = imageURL.scheme?.lowercased(),
                let host = imageURL.host?.lowercased(),
                scheme == "https",
-               host.hasSuffix(".openai.com") || host.hasSuffix(".windows.net") || host.hasSuffix(".x.ai") || host.hasSuffix(".grok.com") {
+               host.hasSuffix(".openai.com") || host.hasSuffix(".blob.core.windows.net") || host.hasSuffix(".x.ai") || host.hasSuffix(".grok.com") {
                 return imageURL
             } else if let b64String = firstImage["b64_json"] as? String {
                 guard let imageData = Data(base64Encoded: b64String) else {
