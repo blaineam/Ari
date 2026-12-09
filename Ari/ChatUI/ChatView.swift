@@ -9262,9 +9262,7 @@ struct ChatView: View {
         // So research/implement subagents inherit this conversation's cloud model
         await MainActor.run {
             codeSession.rememberParentModel(
-                provider: conversationBot.lastUsedProvider != .local
-                    ? conversationBot.lastUsedProvider
-                    : conversationBot.selectedCloudProvider,
+                provider: derivedCallProvider(conversationID: conversationID, bot: conversationBot),
                 model: conversationBot.lastUsedModel
             )
         }
@@ -9470,9 +9468,7 @@ struct ChatView: View {
     private func runAgenticLoop(conversationID: UUID, bot conversationBot: Bot, initialResult: String) async {
         await MainActor.run {
             codeSessionManager.rememberParentModel(
-                provider: conversationBot.lastUsedProvider != .local
-                    ? conversationBot.lastUsedProvider
-                    : conversationBot.selectedCloudProvider,
+                provider: derivedCallProvider(conversationID: conversationID, bot: conversationBot),
                 model: conversationBot.lastUsedModel
             )
         }
@@ -9539,7 +9535,7 @@ struct ChatView: View {
             }
 
             // Auto-compact history if it's getting too long (prevents context window overflow)
-            await compactHistoryIfNeeded(bot: conversationBot)
+            await compactHistoryIfNeeded(bot: conversationBot, conversationID: conversationID)
 
             // Collect screenshot PNGs from this round's tool results so the
             // next bot turn ACTUALLY SEES them — vision-capable models can
@@ -9832,7 +9828,17 @@ struct ChatView: View {
     /// Auto-compact bot.history when it exceeds the context threshold.
     /// Summarizes older messages using an ephemeral bot, keeping the most recent turns intact.
     /// This prevents context window overflow during long agentic code sessions.
-    private func compactHistoryIfNeeded(bot conversationBot: Bot) async {
+    /// Round 17: where an extra model call for this conversation (a context summary, a subagent) may go: only the provider the conversation already
+    /// uses, and nowhere for a private or on-device conversation (nil). It used to fall back to the global cloud selection.
+    @MainActor
+    private func derivedCallProvider(conversationID: UUID, bot: Bot) -> ModelProvider? {
+        CodeSessionManager.derivedCallProvider(
+            lastUsed: bot.lastUsedProvider, usesSelectedModel: bot.useSelectedModel, selectedCloud: bot.selectedCloudProvider,
+            isPrivate: chatModel.privateConversations.contains(where: { $0.id == conversationID })
+                || (chatModel.conversations.first(where: { $0.id == conversationID })?.isPrivate ?? false))
+    }
+
+    private func compactHistoryIfNeeded(bot conversationBot: Bot, conversationID: UUID) async {
         let history = await MainActor.run { conversationBot.history }
         let keepRecent = 20  // Keep last 20 chat entries (~10 turns)
         guard history.count > keepRecent + 6 else { return }
@@ -9850,6 +9856,24 @@ struct ChatView: View {
                 codeSessionManager.currentToolSummary = nil
             }
         }}
+
+        // Round 17: the summary is made by the provider this conversation already uses, never the global selection. An on-device or private
+        // conversation is not summarised by a model at all (that sent up to 4000 characters of every older entry to whichever cloud provider
+        // happened to be selected): the older turns are replaced by a summary built here.
+        let derived: (provider: ModelProvider, model: String)? = await MainActor.run {
+            derivedCallProvider(conversationID: conversationID, bot: conversationBot).map { ($0, conversationBot.lastUsedModel) }
+        }
+        guard let derived else {
+            let note = CodeSessionManager.deterministicCompactionSummary(dropped: oldMessages)
+            let compactedHistory: [Chat] = [
+                Chat(role: .user, content: "[Context Summary — Earlier Conversation]\n\(note)[End Context Summary]")
+            ] + recentMessages
+            await MainActor.run {
+                conversationBot.history = compactedHistory
+                print("🗜️ [Compaction] Compacted \(history.count) → \(compactedHistory.count) messages on this device (no model call)")
+            }
+            return
+        }
 
         // Build history text for the summarizer — cap each message to avoid huge prompts
         let historyText = oldMessages.map { msg in
@@ -9873,8 +9897,9 @@ struct ChatView: View {
         """
 
         // Ephemeral bot — same pattern as executeSubAgent in CodeSessionManager.
-        // Uses the currently selected cloud model; history is discarded after.
+        // Uses the conversation's own provider (round 17); history is discarded after.
         let summaryBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
+        await MainActor.run { summaryBot.applyOverrideSettings(provider: derived.provider, model: derived.model.isEmpty ? nil : derived.model) }
         #if os(macOS)
         await summaryBot.respond(to: summaryPrompt, with: [NSImage](), conversationID: nil)
         #else

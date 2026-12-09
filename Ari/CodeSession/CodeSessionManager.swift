@@ -296,9 +296,55 @@ class CodeSessionManager: ObservableObject {
     var subagentSystemPromptOverride: String?
 
     /// Call from ChatView when starting an agentic turn so subagents match the parent model.
-    func rememberParentModel(provider: ModelProvider, model: String) {
+    /// Round 17: `provider` is nil when this conversation must not cause any other model call to a cloud provider (its own model is on-device, or it is a
+    /// private conversation). Subagents and context compaction used to fall back to the GLOBAL cloud selection and upload tool output, file contents and
+    /// private text to whichever provider that happened to be. Now they go only where the conversation itself already sends its text.
+    func rememberParentModel(provider: ModelProvider?, model: String) {
         preferredSubagentProvider = provider
+        derivedCloudCallsAllowed = provider != nil
         preferredSubagentModel = model.isEmpty ? nil : model
+    }
+    /// False until a turn has said otherwise: a subagent does not start without a provider the conversation already uses.
+    private(set) var derivedCloudCallsAllowed = false
+
+    /// The provider an extra model call made on behalf of a conversation (a subagent, a context summary) may use: the one the conversation itself uses,
+    /// and only when that is a hosted or self-hosted model server. nil for an on-device model (local, Apple Intelligence, image tools), for a private
+    /// conversation, and when the conversation runs on its local model.
+    nonisolated static func derivedCallProvider(lastUsed: ModelProvider, usesSelectedModel: Bool, selectedCloud: ModelProvider, isPrivate: Bool) -> ModelProvider? {
+        guard !isPrivate else { return nil }
+        let candidate: ModelProvider
+        switch lastUsed {
+        case .local, .appleIntelligence, .drawThings, .comfyUI, .localAI:
+            guard usesSelectedModel else { return nil }
+            candidate = selectedCloud
+        default:
+            candidate = lastUsed
+        }
+        switch candidate {
+        case .local, .appleIntelligence, .drawThings, .comfyUI, .localAI: return nil
+        default: return candidate
+        }
+    }
+
+    /// What replaces the older turns when they may not be summarised by a model (round 17): the original request and the paths the session touched,
+    /// built on this device. Nothing is sent anywhere.
+    nonisolated static func deterministicCompactionSummary(dropped: [Chat]) -> String {
+        let first = dropped.first(where: { $0.role == .user })?.content ?? ""
+        var paths: [String] = []
+        var seen = Set<String>()
+        for chat in dropped {
+            for token in chat.content.split(whereSeparator: { $0.isWhitespace || "\"'`(),;:[]{}<>".contains($0) }) where token.count <= 200 && token.contains("/") {
+                let t = String(token)
+                guard t.range(of: "^[A-Za-z0-9_./~+@%-]+$", options: .regularExpression) != nil, seen.insert(t).inserted else { continue }
+                paths.append(t)
+                if paths.count >= 60 { break }
+            }
+            if paths.count >= 60 { break }
+        }
+        var out = "Earlier turns of this code session (\(dropped.count) entries) were dropped to fit the context window and were not summarised by a model, because this conversation is on-device or private.\n"
+        out += "Original request: \(String(first.prefix(2000)))\n"
+        if !paths.isEmpty { out += "Paths seen in earlier tool output: \(paths.joined(separator: ", "))\n" }
+        return out
     }
 
     /// Enter a subagent tool policy context for the duration of `body`.

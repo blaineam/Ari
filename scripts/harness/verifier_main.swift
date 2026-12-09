@@ -1069,6 +1069,18 @@ do {
     check9("R17 CONTROL no local copy, caller says private: the private snapshot is accepted", ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: nil, assumePrivate: true))
     check9("R17 CONTROL no local copy, caller says private: a non-private snapshot is refused", !ConversationMerge.privacyMatches(syncedIsPrivate: false, localIsPrivate: nil, assumePrivate: true))
     check9("R17 CONTROL a local copy decides (match accepted, mismatch refused)", ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: true, assumePrivate: false) && !ConversationMerge.privacyMatches(syncedIsPrivate: true, localIsPrivate: false, assumePrivate: true))
+    // Context compaction and subagents: only the provider the conversation itself uses; nothing for on-device or private conversations.
+    let dcp = CodeSessionManager.derivedCallProvider
+    check9("R17 EXPLOIT a local (on-device) conversation does not fall back to the global cloud provider", dcp(.local, false, .openai, false) == nil)
+    check9("R17 EXPLOIT Apple Intelligence / image providers do not either", dcp(.appleIntelligence, false, .grok, false) == nil && dcp(.drawThings, true, .localAI, false) == nil)
+    check9("R17 EXPLOIT a private conversation never derives a cloud call, even on a cloud model", dcp(.openai, true, .openai, true) == nil)
+    check9("R17 CONTROL a cloud conversation summarises through its OWN provider, not the global selection", dcp(.anthropic, true, .openai, false) == .anthropic)
+    check9("R17 CONTROL before the first reply a cloud-selected conversation uses its selected provider", dcp(.local, true, .gemini, false) == .gemini)
+    let dropped = [Chat(role: .user, content: "Fix the login bug in Sources/App/Login.swift"), Chat(role: .assistant, content: "ok"), Chat(role: .user, content: "tool result: read /Users/x/proj/Sources/App/Login.swift password=hunter2 line 3\n```swift\nlet key = \"sk-SECRET\"\n```")]
+    let note = CodeSessionManager.deterministicCompactionSummary(dropped: dropped)
+    check9("R17 CONTROL the deterministic summary keeps the original request and paths", note.contains("Fix the login bug") && note.contains("Sources/App/Login.swift") && note.contains("/Users/x/proj/Sources/App/Login.swift"))
+    check9("R17 EXPLOIT the deterministic summary carries no file or command content", !note.contains("hunter2") && !note.contains("sk-SECRET") && !note.contains("password"))
+    check9("R17 CONTROL the deterministic summary is bounded", CodeSessionManager.deterministicCompactionSummary(dropped: [Chat(role: .user, content: String(repeating: "a/b ", count: 100_000))]).count < 20_000)
     // The first-seen table always records a new id, even when full of young entries.
     var table: [UUID: Date] = [:]
     let now = Date()

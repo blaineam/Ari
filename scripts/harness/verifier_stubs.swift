@@ -4,7 +4,7 @@
 import Foundation
 
 struct Chat { enum Role { case user, assistant, system, bot }; var role: Role; var content: String }
-enum ModelProvider { case grok, openai, openAICompatible, other }
+enum ModelProvider { case grok, openai, openAICompatible, other, local, appleIntelligence, drawThings, comfyUI, localAI, ollama, anthropic, gemini, bedrock, claudeAgent }
 enum LLM { static let codeSessionToolsBeginMarker = "<<tools>>" }
 enum CustomEndpointSettings { static var nativeToolsEnabled: Bool { true } }
 struct Message { var id = UUID(); var content: String; var isCurrentUser: Bool; var timestamp = Date() }

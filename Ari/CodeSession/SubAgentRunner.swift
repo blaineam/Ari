@@ -301,15 +301,13 @@ enum SubAgentRunner {
         }
     }
 
-    private static func makeSubBot(manager: CodeSessionManager) -> Bot {
+    /// nil when the conversation may not send text to a cloud provider (round 17): see `CodeSessionManager.rememberParentModel`. The bot is created
+    /// with the conversation's own provider and model, never the global selection.
+    private static func makeSubBot(manager: CodeSessionManager) -> Bot? {
+        guard manager.derivedCloudCallsAllowed, let provider = manager.preferredSubagentProvider else { return nil }
         let subBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
-        if let provider = manager.preferredSubagentProvider {
-            // Prefer conversation model over global AppStorage snapshot
-            if provider != .local && provider != .appleIntelligence && provider != .drawThings {
-                let model = manager.preferredSubagentModel.flatMap { $0.isEmpty ? nil : $0 }
-                subBot.applyOverrideSettings(provider: provider, model: model)
-            }
-        }
+        let model = manager.preferredSubagentModel.flatMap { $0.isEmpty ? nil : $0 }
+        subBot.applyOverrideSettings(provider: provider, model: model)
         return subBot
     }
 
@@ -544,7 +542,9 @@ enum SubAgentRunner {
         multiToolsPerTurn: Bool
     ) async throws -> String {
         let fullFirstPrompt = systemPrompt + "\n\n## Task\n" + spec.prompt
-        let subBot = makeSubBot(manager: manager)
+        guard let subBot = makeSubBot(manager: manager) else {
+            return "Subagents are unavailable in this conversation: it runs on an on-device model or is private, and a subagent would send its content to a cloud provider. Do the work directly with the file tools instead."
+        }
 
         var currentInput = fullFirstPrompt
         var iterations = 0
