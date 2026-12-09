@@ -37,6 +37,9 @@ class OpenCodeManager: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        // Concealed marker: clipboard managers and history tools skip the entry
+        // instead of keeping the API keys in it indefinitely.
+        pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         // Auto-clear after 120 seconds since clipboard may contain API keys
         let changeCount = pasteboard.changeCount
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) {

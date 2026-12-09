@@ -711,6 +711,14 @@ class CodeSessionManager: ObservableObject {
     func addRemoteWorkspace(path: String) {
         let url = URL(fileURLWithPath: path)
 
+        // A remote device names this path. A browsable root of ~ would otherwise
+        // let it open ~/.ssh, LaunchAgents or a keychain folder as a workspace,
+        // which the local folder-handoff link already refuses.
+        guard path.hasPrefix("/"), !Self.isProtectedHandoffLocation(url) else {
+            print("🛠️ [CodeSession] Refused remote workspace in a protected location: \(path)")
+            return
+        }
+
         // Skip if already active
         if workspaceURLs.contains(where: { $0.path == url.path }) {
             print("🛠️ [CodeSession] Workspace already active: \(path)")
@@ -926,7 +934,18 @@ class CodeSessionManager: ObservableObject {
     /// live. A project inside the home folder is fine.
     nonisolated static func isProtectedHandoffLocation(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
-        let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        // A sandboxed Mac build reports its CONTAINER as the home folder, so the
+        // real one (what a bookmark or the shell helper actually reaches) is
+        // protected as well; without this `~/.ssh` was only guarded on paper.
+        var homes = [URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path]
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            let real = URL(fileURLWithPath: String(cString: dir)).resolvingSymlinksInPath().path
+            if !homes.contains(real) { homes.append(real) }
+        }
+        return homes.contains { isProtected(path: path, home: $0) }
+    }
+
+    private nonisolated static func isProtected(path: String, home: String) -> Bool {
         let exact: Set<String> = ["/", "/Users", "/Volumes", "/System", "/Library", "/Applications", "/private",
                                   "/etc", "/usr", "/bin", "/sbin", "/var", "/opt", "/tmp", home, home + "/Library",
                                   home + "/.config", home + "/Library/Application Support", home + "/Library/Mobile Documents"]
