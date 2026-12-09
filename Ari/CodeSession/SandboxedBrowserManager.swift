@@ -231,15 +231,14 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             Task { @MainActor [weak self] in self?.pageTitle = web.title ?? "" }
         }
 
-        // Web Inspector — opt in so a developer can attach Safari's
-        // Inspector to the sandboxed WebView (Safari → Develop →
-        // [This Mac] → Ari → Ari Browser). Requires macOS 13.3+ / iOS 16.4+.
-        // Defaults to false on releases for users who haven't enabled
-        // Safari's Develop menu, but is a single bool flip so we always
-        // enable it.
+        // Web Inspector — debug builds only. An attached inspector reads the page's
+        // cookies, storage and network traffic, including a signed-in site the agent
+        // drives; a shipped build leaves `isInspectable` at its default (false).
+        #if DEBUG
         if #available(macOS 13.3, iOS 16.4, *) {
             self.webView.isInspectable = true
         }
+        #endif
 
         // Unique handler name per instance so multi-tab message handlers don't clash.
         let handlerName = isPrimary ? "ariConsole" : "ariConsole_\(ObjectIdentifier(self).hashValue)"

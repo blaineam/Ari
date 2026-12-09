@@ -5403,6 +5403,9 @@ struct ChatView: View {
                 .controlSize(.mini)
                 .help("Allow public HTTPS sites (LAN/private hosts stay blocked).")
 
+                // The inspector can read the page's cookies and storage, so it is
+                // only attachable in debug builds (see SandboxedBrowserManager.init).
+                #if DEBUG
                 sidebarCircleButton(
                     icon: "ladybug",
                     tint: .accentColor,
@@ -5410,6 +5413,7 @@ struct ChatView: View {
                 ) {
                     openSafariForInspector()
                 }
+                #endif
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -5532,8 +5536,8 @@ struct ChatView: View {
     }
 
     /// Pop Safari open so the user can attach the Web Inspector. WKWebView's
-    /// isInspectable is set true in SandboxedBrowserManager.init, so once
-    /// Safari is up the user goes Develop → [Mac Name] → Ari → Ari Browser.
+    /// isInspectable is set true in SandboxedBrowserManager.init (debug builds
+    /// only), so once Safari is up the user goes Develop → [Mac Name] → Ari → Ari Browser.
     private func openSafariForInspector() {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
