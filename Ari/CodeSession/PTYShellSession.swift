@@ -317,13 +317,13 @@ final class PTYShellSession: ObservableObject, Identifiable, TerminalByteStream 
 
     /// Size change from the local (on-screen) view.
     func resize(cols: Int, rows: Int) {
-        localViewerSize = (max(2, cols), max(2, rows))
+        localViewerSize = (Self.clampCols(cols), Self.clampRows(rows))
         applyEffectiveSize()
     }
 
     /// Size change from a remote viewer. Honoured only when the user opted in.
     func resizeFromRemote(cols: Int, rows: Int) {
-        remoteViewerSize = (max(2, cols), max(2, rows))
+        remoteViewerSize = (Self.clampCols(cols), Self.clampRows(rows))
         applyEffectiveSize()
     }
 
@@ -343,8 +343,13 @@ final class PTYShellSession: ObservableObject, Identifiable, TerminalByteStream 
         setSize(cols: c, rows: r)
     }
 
+    /// A size is bounded wherever it comes from: SwiftTerm allocates cols x rows cells, so a peer that sends
+    /// 2_000_000_000 x 2_000_000_000 would exhaust memory (and Int.max would trap on the multiplication).
+    nonisolated static func clampCols(_ v: Int) -> Int { min(max(2, v), 500) }
+    nonisolated static func clampRows(_ v: Int) -> Int { min(max(2, v), 200) }
+
     private func setSize(cols: Int, rows: Int) {
-        let c = max(2, cols), r = max(2, rows)
+        let c = Self.clampCols(cols), r = Self.clampRows(rows)
         guard c != self.cols || r != self.rows || isStarting else { return }
         self.cols = c
         self.rows = r

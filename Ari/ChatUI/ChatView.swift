@@ -4490,7 +4490,7 @@ struct ChatView: View {
                                 .font(.body)
                             Text(call.description)
                                 .font(.system(.body, design: .monospaced))
-                                .lineLimit(2)
+                                .textSelection(.enabled)
                             Spacer()
                         }
 
@@ -4501,31 +4501,22 @@ struct ChatView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        // Scrollable parameter details for full command review
+                        // Every parameter in full (what terminal_send types, the JS, the URL and its query, replacement
+                        // text, rename targets, commit messages, MCP arguments), each one tap from fully visible. The
+                        // card used to show a 2-line description and a 2000-character prefix of `content`.
                         ScrollView {
                             VStack(alignment: .leading, spacing: 4) {
-                                if let path = call.parameters["path"] {
-                                    Text("Path: \(path)")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                        .textSelection(.enabled)
-                                }
                                 if let command = call.parameters["command"] {
                                     Text("$ \(command)")
                                         .font(.system(.caption, design: .monospaced))
                                         .foregroundColor(.secondary)
                                         .textSelection(.enabled)
                                 }
-                                if let content = call.parameters["content"] {
-                                    Text(content.prefix(2000) + (content.count > 2000 ? "..." : ""))
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                        .textSelection(.enabled)
-                                }
+                                ApprovalAllParametersView(call: call, skipping: ["command"])
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxHeight: 200)
+                        .frame(maxHeight: 260)
 
                         HStack(spacing: 8) {
                             Button(action: {
@@ -4538,7 +4529,8 @@ struct ChatView: View {
                             .controlSize(.small)
 
                             #if os(macOS)
-                            if call.tool == "run_command" {
+                            if call.tool == "run_command", let cmd = call.parameters["command"],
+                               CodeSessionManager.alwaysAllowableBinary(forCommand: cmd) != nil {
                                 Button(action: {
                                     codeSession.approveToolCall(call, alwaysAllow: true)
                                 }) {
@@ -9379,7 +9371,10 @@ struct ChatView: View {
                 #endif
 
                 // If this is a remote dispatch execution, also notify the dispatcher device
-                if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
+                // A private conversation's calls (commands, file contents, secrets in them) never leave this Mac in
+                // plaintext: the request would be a readable iCloud file and CloudKit payload. Approve on the Mac.
+                if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID,
+                   !chatModel.privateConversations.contains(where: { $0.id == conversationID }) {
                     let postedID = RemoteApprovalManager.shared.postApprovalRequest(
                         conversationID: conversationID,
                         sourceDeviceID: sourceDeviceID,
@@ -9682,7 +9677,8 @@ struct ChatView: View {
                     #endif
 
                     // If this is a remote dispatch execution, also notify the dispatcher device
-                    if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
+                    if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID,
+                       !chatModel.privateConversations.contains(where: { $0.id == conversationID }) {
                         let postedID = RemoteApprovalManager.shared.postApprovalRequest(
                             conversationID: conversationID,
                             sourceDeviceID: sourceDeviceID,
@@ -10507,7 +10503,7 @@ struct ChatView: View {
 
     /// Read and merge a per-conversation sync file from iCloud
     /// Returns the synced conversation if found, nil otherwise
-    private func readConversationSyncFile(conversationID: UUID) -> Conversation? {
+    private func readConversationSyncFile(conversationID: UUID, requireEncrypted: Bool = false) -> Conversation? {
         let cloudURL = Storage.getCloudURL()
         let syncDir = cloudURL.appendingPathComponent("ConversationSync")
         let encryptedURL = syncDir.appendingPathComponent("sync_\(conversationID.uuidString).encrypted")
@@ -10541,8 +10537,9 @@ struct ChatView: View {
             }
         }
 
-        // Fall back to plaintext file (normal conversations)
-        if FileManager.default.fileExists(atPath: plaintextURL.path) {
+        // Fall back to plaintext file (normal conversations). Never for a private one: its snapshot is the encrypted
+        // file, and a plaintext sync_<id>.json dropped next to it is not from this account's private path.
+        if !requireEncrypted, FileManager.default.fileExists(atPath: plaintextURL.path) {
             do {
                 let data = try Data(contentsOf: plaintextURL)
                 let conversation = try decoder.decode(Conversation.self, from: data)
@@ -10571,10 +10568,16 @@ struct ChatView: View {
         chatModel: ChatModel?
     ) -> Bool {
         guard let chatModel else { return false }
-        guard let synced = readConversationSyncFile(conversationID: conversationID) else { return false }
-
         let local = chatModel.conversations.first(where: { $0.id == conversationID })
             ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+        let localIsPrivate = assumePrivate || (local?.isPrivate ?? false)
+            || chatModel.privateConversations.contains(where: { $0.id == conversationID })
+        guard let synced = readConversationSyncFile(conversationID: conversationID, requireEncrypted: localIsPrivate) else { return false }
+        // The snapshot must be the conversation it is named for, with the privacy of the local copy.
+        guard synced.id == conversationID, local == nil || synced.isPrivate == local?.isPrivate else {
+            DispatchDiagnosticLog.log("sync file for \(conversationID.uuidString.prefix(8)) refused: id or privacy does not match the local conversation")
+            return false
+        }
 
         guard let outcome = ConversationMerge.mergedWithSignificance(incoming: synced, into: local) else {
             return false // nothing new — don't churn SwiftUI
@@ -16906,6 +16909,11 @@ struct ChatView: View {
     }
 
     func loadImageAsDataURI(url: URL, isPrivate: Bool) async -> String? {
+        // Only a local file. `Data(contentsOf:)` on an http(s) URL is a synchronous, unbounded, redirect-following fetch:
+        // a remote image URL in a (synced or hostile-endpoint) conversation that redirects to http://169.254.169.254/ or a
+        // LAN admin page would be embedded, base64, in the exported file. Remote images are left out of an export.
+        guard url.isFileURL,
+              let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 64 * 1024 * 1024 else { return nil }
         do {
             var imageData: Data
 
@@ -16930,10 +16938,10 @@ struct ChatView: View {
                 } else if bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 {
                     mimeType = "image/webp"
                 } else {
-                    mimeType = "image/png" // Default
+                    return nil // not a recognised image: never embed unknown bytes under an image type
                 }
             } else {
-                mimeType = "image/png"
+                return nil
             }
 
             let base64String = imageData.base64EncodedString()

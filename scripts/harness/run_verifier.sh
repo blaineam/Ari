@@ -16,13 +16,20 @@ body=s[a:b]
 pa=s.index("    nonisolated static func parseBrowserBatch")
 pb=s.index("\n    }\n",pa)+7
 body+="\n"+s[pa:pb]
+# Round 8: the "Always allow" / remote whitelist rules (absent in the earlier tree this script can be pointed at).
+try:
+    ia=s.index("    nonisolated static func isArbitraryExecutionBinary")
+    ib=s.index("    /// Reject ALL pending tool calls")
+    body+="\n"+s[ia:ib]
+except ValueError:
+    pass
 sub=open("Ari/CodeSession/SubAgentRunner.swift").read()
 m=re.search(r"enum SubAgentMode: String, Sendable \{.*?\n\}\n",sub,re.S)
 open(out+"/generated_real.swift","w").write("import Foundation\nenum CodeSessionManager {\n"+body+"\n}\n"+m.group(0))
 PY
 cp scripts/harness/verifier_stubs.swift "$OUT/stubs.swift"
 cp "$MAIN" "$OUT/main.swift"
-swiftc -o "$OUT/h" -swift-version 5 ${=SWIFTC_FLAGS} Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift Ari/CodeSession/WorkspaceManager.swift Ari/CodeSession/LocalHTTPServer.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
+swiftc -o "$OUT/h" -swift-version 5 ${=SWIFTC_FLAGS} Ari/CodeSession/ToolCallParser.swift Ari/CodeSession/ShellExecutor.swift Ari/CodeSession/CodeSessionSandbox.swift Ari/CodeSession/WorkspaceManager.swift Ari/CodeSession/LocalHTTPServer.swift Ari/CodeSession/MediaDocumentTools.swift "$OUT/generated_real.swift" "$OUT/stubs.swift" "$OUT/main.swift" 2>&1 | grep -E "error" | head -30
 [ -x "$OUT/h" ] || { echo "compile failed"; exit 3; }
 "$OUT/h"; rc=$?
 rm -rf "$OUT"; exit $rc

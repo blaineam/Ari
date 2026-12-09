@@ -40,8 +40,8 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     /// One-tap approval is offered only for a single call whose whole command fits the banner.
     nonisolated static func offersOneTapApprove(_ calls: [ToolCall]) -> Bool {
         guard calls.count == 1, let call = calls.first, call.tool == "run_command",
-              let cmd = call.parameters["command"], cmd.count <= 200, call.parameters.count <= 2,
-              !cmd.contains("\n") else { return false }
+              let cmd = call.parameters["command"], call.parameters.count <= 2,
+              BannerText.isPlainSingleLine(cmd) else { return false }
         return true
     }
 

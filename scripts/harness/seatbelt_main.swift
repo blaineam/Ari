@@ -38,7 +38,9 @@ func run(_ cmd: String, wrapped: Bool = true) -> (Int32, String) {
         p.arguments = ["-c", cmd]
     }
     p.currentDirectoryURL = URL(fileURLWithPath: ws)
-    var env = ProcessInfo.processInfo.environment; env["HOME"] = home; p.environment = env
+    var env = ProcessInfo.processInfo.environment; env["HOME"] = home
+    env["GITHUB_TOKEN"] = "ghp_s3cr3t"; env["AWS_SECRET_ACCESS_KEY"] = "aws_s3cr3t"; env["MY_SERVICE_API_KEY"] = "k_s3cr3t"; env["NPM_CONFIG_PASSWORD"] = "pw_s3cr3t"
+    p.environment = env
     try! p.run()
     let d = out.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
@@ -111,6 +113,11 @@ expectDenied("rm -rf .git", "rm -rf .git; test ! -e .git")
 check("   .git survives rm -rf", fm.fileExists(atPath: ws + "/.git"))
 expectDenied(".gitmodules write", "echo '[submodule \"x\"]' > .gitmodules")
 expectAllowed("ordinary files named config / hooks stay writable", "mkdir -p src/hooks && echo x > src/hooks/a.sh && echo x > src/config && cat src/config", contains: "x")
+// Round 8: exported secrets are not in a confined command's environment
+expectAllowed("env holds no GITHUB_TOKEN / AWS_* / *_API_KEY / *_PASSWORD", "echo \"[$GITHUB_TOKEN][$AWS_SECRET_ACCESS_KEY][$MY_SERVICE_API_KEY][$NPM_CONFIG_PASSWORD]\"; env | grep -ci s3cr3t; true", contains: "[][][][]\n0")
+let (ec, eo) = run("echo \"[$GITHUB_TOKEN]\"", wrapped: false)
+check("   control: the same variable is visible without the profile", ec == 0 && eo.contains("ghp_s3cr3t"), eo)
+expectAllowed("ordinary environment is kept (PATH, HOME)", "test -n \"$PATH\" && test -n \"$HOME\" && echo kept", contains: "kept")
 // Round 8: preferences, Spotlight, /Volumes, /var/folders
 expectDenied("defaults export another app's domain returns data", "defaults export com.apple.dock - | grep -q '<key>' && exit 0; exit 1")
 let (dc, _) = run("defaults export com.apple.dock - | grep -q '<key>'"  , wrapped: false)

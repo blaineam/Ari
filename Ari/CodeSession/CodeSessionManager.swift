@@ -3067,8 +3067,8 @@ class CodeSessionManager: ObservableObject {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
 
-            if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"] {
-                let binary = cmd.components(separatedBy: .whitespaces).first ?? cmd
+            if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"],
+               let binary = Self.alwaysAllowableBinary(forCommand: cmd) {
                 for executor in shellExecutors.values {
                     executor.whitelistCommand(binary)
                 }
@@ -3094,11 +3094,10 @@ class CodeSessionManager: ObservableObject {
             pendingToolCalls[i].status = .approved
             if alwaysAllow, pendingToolCalls[i].tool == "run_command",
                let cmd = pendingToolCalls[i].parameters["command"] {
-                let binary = cmd.components(separatedBy: .whitespaces).first ?? cmd
                 // This path also serves a remote or notification "Always": it never whitelists
                 // a program that runs whatever it is handed (a shell, an interpreter, curl,
                 // env, sudo), which would make every later command auto-approved.
-                if !Self.isArbitraryExecutionBinary(binary) {
+                if let binary = Self.alwaysAllowableBinary(forCommand: cmd) {
                     for executor in shellExecutors.values {
                         executor.whitelistCommand(binary)
                     }
@@ -3123,9 +3122,32 @@ class CodeSessionManager: ObservableObject {
         let exact: Set<String> = ["bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env", "sudo", "su", "doas", "xargs",
                                   "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "lua", "osascript", "curl", "wget", "nc",
                                   "ncat", "ssh", "scp", "eval", "exec", "command", "builtin", "nohup", "time", "timeout", "watch",
-                                  "open", "screen", "tmux", "script", "expect"]
+                                  "open", "screen", "tmux", "script", "expect",
+                                  // Writers and system tools: whitelisting one makes `rm -rf x`, `security dump-keychain`,
+                                  // `defaults write`, `launchctl load` or `tar xf` run unasked.
+                                  "rm", "mv", "ln", "dd", "chmod", "chown", "chgrp", "launchctl", "defaults", "security", "tar", "zip",
+                                  "unzip", "ditto", "rsync", "sqlite3", "kill", "pkill", "killall", "cp", "install", "tee", "truncate",
+                                  "shred", "diskutil", "hdiutil", "crontab", "at", "pbcopy", "say", "source", "pushd", "popd", "cd",
+                                  "git", "gh", "docker", "kubectl", "pip", "pip3", "npm", "npx", "yarn", "pnpm", "brew", "make",
+                                  "cargo", "go", "swift", "xcodebuild", "xcrun", "gem", "bundle", "sed", "awk", "find", "sort"]
         return exact.contains(name) || name.hasPrefix("python")
     }
+
+    /// The program an "Always allow" would whitelist for this command, or nil when it must not be whitelisted: the first
+    /// word as the shell reads it, never a path (`./run.sh`, `/tmp/x`), an `env` assignment (`X=1 sh`), a flag, or any
+    /// program that runs what it is handed or writes what it is told to.
+    nonisolated static func alwaysAllowableBinary(forCommand command: String) -> String? {
+        guard let first = ShellWords.split(command.trimmingCharacters(in: .whitespacesAndNewlines))?.first, !first.expands else { return nil }
+        let binary = first.text
+        guard !binary.isEmpty, !binary.contains("/"), !binary.contains("="), !binary.hasPrefix("."), !binary.hasPrefix("-"),
+              !binary.hasPrefix("~") else { return nil }
+        return isArbitraryExecutionBinary(binary) ? nil : binary
+    }
+
+    /// Programs a REMOTE control may add to the whitelist: ones that only read.
+    nonisolated static let remoteWhitelistable: Set<String> = ["ls", "cat", "grep", "rg", "wc", "head", "tail", "diff", "file", "which",
+                                                               "pwd", "date", "echo", "stat", "du", "df", "tree", "uniq", "cut", "tr", "basename", "dirname"]
+    nonisolated static func isRemoteWhitelistable(_ binary: String) -> Bool { remoteWhitelistable.contains(binary) }
 
     /// Reject ALL pending tool calls and cancel the active agentic loop.
     func rejectAllPendingCalls() {

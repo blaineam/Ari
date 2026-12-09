@@ -635,12 +635,29 @@ class MCPClient: ObservableObject {
         }
     }
 
+    /// Largest reply or stdio message taken from an MCP server. `data(for:)` buffered a whole body (a streaming reply may
+    /// run 300 s) and `Content-Length` was trusted: a hostile or compromised server could exhaust memory.
+    static let maxMessageBytes = 8 * 1024 * 1024
+
+    /// A session id is echoed into every later request header: printable ASCII only, bounded.
+    static func acceptableSessionID(_ sid: String) -> String? {
+        guard !sid.isEmpty, sid.utf8.count <= 256, sid.utf8.allSatisfy({ $0 >= 0x21 && $0 <= 0x7E }) else { return nil }
+        return sid
+    }
+
     /// A redirect would take the token and the request wherever it pointed.
     private func transfer(_ request: URLRequest) async throws -> (Data, URLResponse) {
         // Never followed, whatever the credential: a custom header such as
         // `X-API-Key` is carried across a redirect to another host as readily as
         // an `Authorization` token, and a JSON-RPC endpoint has no reason to redirect.
-        return try await session.data(for: request, delegate: MCPRedirectRefuser())
+        let (bytes, response) = try await session.bytes(for: request, delegate: MCPRedirectRefuser())
+        if response.expectedContentLength > Int64(Self.maxMessageBytes) { throw MCPError.invalidResponse }
+        var data = Data()
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > Self.maxMessageBytes { throw MCPError.invalidResponse }
+        }
+        return (data, response)
     }
 
     /// Streamable HTTP lets a server answer with an event stream. This reads
@@ -686,9 +703,8 @@ class MCPClient: ObservableObject {
         }
 
         // Extract session ID from response headers (validate for header injection)
-        if let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id"),
-           !sid.contains("\r"), !sid.contains("\n"), !sid.contains("\0") {
-            sessionID = sid
+        if let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id"), let ok = Self.acceptableSessionID(sid) {
+            sessionID = ok
         }
 
         // Handle HTTP errors
@@ -748,8 +764,8 @@ class MCPClient: ObservableObject {
         let (_, response) = try await transfer(request)
 
         if let httpResponse = response as? HTTPURLResponse,
-           let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id") {
-            sessionID = sid
+           let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id"), let ok = Self.acceptableSessionID(sid) {
+            sessionID = ok
         }
     }
 
@@ -847,6 +863,8 @@ class MCPClient: ObservableObject {
     private func handleStdioData(_ data: Data) {
         stdioLock.lock()
         stdioBuffer.append(data)
+        // A server that never completes a message must not grow the buffer without end.
+        if stdioBuffer.count > Self.maxMessageBytes + 65_536 { stdioBuffer.removeAll() }
 
         while true {
             guard let message = Self.extractFramedMessage(from: &stdioBuffer) else { break }
@@ -884,8 +902,9 @@ class MCPClient: ObservableObject {
                 contentLength = Int(parts[1])
             }
         }
-        guard let length = contentLength, length >= 0 else {
-            buffer.removeSubrange(buffer.startIndex..<headerEndRange.upperBound)
+        guard let length = contentLength, length >= 0, length <= maxMessageBytes else {
+            // A declared size the app will not buffer: drop everything rather than wait for it.
+            buffer.removeAll()
             return nil
         }
         let bodyStart = headerEndRange.upperBound

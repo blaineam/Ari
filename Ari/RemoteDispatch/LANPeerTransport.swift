@@ -521,12 +521,32 @@ final class LANPeerTransport {
 
     // MARK: Connections
 
+    /// Inbound connections that have not finished the TLS-PSK handshake. Anyone on the LAN can open a TCP connection
+    /// without a key; each one used to be kept forever, so thousands of silent connections exhausted file descriptors.
+    private var pendingInbound: Set<UUID> = []
+    static let maxPendingInbound = 8
+    static let maxEstablished = 32
+    static let handshakeDeadline: TimeInterval = 10
+
     private func adopt(_ connection: NWConnection, outbound: Bool, peerName: String? = nil) {
         let id = UUID()
+        if !outbound {
+            guard pendingInbound.count < Self.maxPendingInbound, connections.count < Self.maxEstablished else {
+                connection.cancel()
+                return
+            }
+            pendingInbound.insert(id)
+            queue.asyncAfter(deadline: .now() + Self.handshakeDeadline) { [weak self] in
+                guard let self, self.pendingInbound.contains(id) else { return }
+                self.pendingInbound.remove(id)
+                if self.connections[id] == nil { connection.cancel() }
+            }
+        }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             switch state {
             case .ready:
+                self.pendingInbound.remove(id)
                 self.log.notice("PEER-READY outbound=\(outbound, privacy: .public) name=\(peerName ?? "inbound", privacy: .public)")
                 // Registered BEFORE the log line: reading the count first
                 // printed "peers now 0" on every successful connection, which
@@ -541,10 +561,12 @@ final class LANPeerTransport {
                 if self.isAppInstance { AttachmentLANSync.shared.peerConnected() }
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
+                self.pendingInbound.remove(id)
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")
                 DispatchDiagnosticLog.log("LAN peer FAILED: \(error.localizedDescription)")
                 self.drop(id, peerName: peerName)
             case .cancelled:
+                self.pendingInbound.remove(id)
                 self.drop(id, peerName: peerName)
             case .waiting(let error):
                 // A handshake the other side rejects (a key that has not

@@ -434,6 +434,10 @@ enum AttachmentInstaller {
         case installed
         /// Byte-identical content was already there. Nothing was written.
         case alreadyPresent
+        /// A DIFFERENT file already has this name. A LAN peer never replaces an existing attachment (a forged manifest
+        /// naming a real file, with the hash of 40 junk bytes, used to overwrite it, private ones included, and iCloud
+        /// then copied the damage to every device). The mismatch is left to iCloud.
+        case refusedOverwrite
         /// The bytes did not hash to what the manifest promised. NOTHING is
         /// written — a truncated or corrupted transfer leaves no trace, and
         /// iCloud delivers the file as it always would have.
@@ -528,11 +532,12 @@ enum AttachmentInstaller {
             let writeOptions: Data.WritingOptions = []
             #endif
             try data.write(to: temporary, options: writeOptions)
-            if fileManager.fileExists(atPath: destination.path) {
-                _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
-            } else {
-                try fileManager.moveItem(at: temporary, to: destination)
+            // Re-checked after the write: a file may have appeared meanwhile. moveItem refuses an existing destination.
+            guard !fileManager.fileExists(atPath: destination.path) else {
+                try? fileManager.removeItem(at: temporary)
+                return .refusedOverwrite
             }
+            try fileManager.moveItem(at: temporary, to: destination)
             return .installed
         } catch {
             try? fileManager.removeItem(at: temporary)
@@ -565,8 +570,9 @@ enum AttachmentManifestDiff {
                   entry.size > 0 else {
                 return false
             }
-            guard let size = localSize(entry) else { return true }
-            return size != entry.size
+            // Any local file of that name counts as held, whatever its size: a LAN peer never replaces an existing
+            // attachment, so a size mismatch (half-delivered iCloud copy, or a forged manifest) is not asked for.
+            return localSize(entry) == nil
         }
     }
 }
@@ -1188,6 +1194,10 @@ final class AttachmentLANSync: @unchecked Sendable {
         // Only files actually requested (queued or in flight), and never more than the LAN ceiling.
         guard inFlight[chunk.fileID] != nil || transfers[chunk.fileID] != nil,
               record.entry.size <= Self.maxFileBytes else { return }
+        // Only the device that offered the file may send its chunks (any peer could inject or overwrite parts of another's
+        // transfer), and never more slices than the LAN ceiling can need.
+        guard chunk.sourceDeviceID == record.source,
+              chunk.count <= AttachmentChunking.chunkCount(forByteCount: Self.maxFileBytes, chunkSize: 1_024) else { return }
         guard chunk.count > 0, chunk.count <= 100_000,
               chunk.index >= 0, chunk.index < chunk.count,
               !chunk.data.isEmpty else { return }
@@ -1245,6 +1255,8 @@ final class AttachmentLANSync: @unchecked Sendable {
             republish(record.conversationID)
         case .alreadyPresent:
             DispatchDiagnosticLog.log("LAN attachment RECEIVED \(label) — already here byte for byte, nothing written")
+        case .refusedOverwrite:
+            DispatchDiagnosticLog.log("LAN attachment SKIPPED \(label) — a different file already has this name; not replaced, iCloud decides")
         case .rejectedHash:
             log.error("HASH-MISMATCH \(record.entry.filename, privacy: .public)")
             DispatchDiagnosticLog.log(
@@ -1263,6 +1275,9 @@ final class AttachmentLANSync: @unchecked Sendable {
     private func finish(fileID: UUID) {
         inFlight[fileID] = nil
         transfers[fileID] = nil
+        // Never evicted before: 256 distinct files stopped LAN sync until the app restarted.
+        incoming[fileID] = nil
+        requestedAt[fileID] = nil
         pending.removeAll { $0 == fileID }
         requestMore()
     }

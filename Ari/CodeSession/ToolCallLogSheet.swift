@@ -20,8 +20,16 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ToolCallLogSheet: View {
+    /// The log holds raw read_file / run_command output (.env values, tokens): it goes on this device's pasteboard only
+    /// (no Universal Clipboard to the user's other devices) and expires after two minutes.
+    static func copyLocalOnly(_ text: String) {
+        UIPasteboard.general.setItems([[UTType.plainText.identifier: text]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+    }
+
     @ObservedObject private var sessionManager = CodeSessionManager.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -51,7 +59,7 @@ struct ToolCallLogSheet: View {
                         Toggle("Failures only", isOn: $failuresOnly)
                         Divider()
                         Button {
-                            UIPasteboard.general.string = transcript
+                            ToolCallLogSheet.copyLocalOnly(transcript)
                         } label: {
                             Label("Copy whole log", systemImage: "doc.on.doc")
                         }
@@ -227,7 +235,7 @@ private struct ToolCallDetailView: View {
                 Text(title)
                 Spacer()
                 Button {
-                    UIPasteboard.general.string = text
+                    ToolCallLogSheet.copyLocalOnly(text)
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                         .font(.caption2)

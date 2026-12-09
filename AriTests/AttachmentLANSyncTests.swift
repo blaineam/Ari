@@ -154,14 +154,14 @@ final class AttachmentManifestDiffTests: XCTestCase {
         XCTAssertEqual(result.map(\.filename), ["missing.png"])
     }
 
-    /// A local file of the same name but a different size is not the same
-    /// file — a half-delivered iCloud copy, say — so it is asked for.
-    func testALocalFileOfTheWrongSizeIsStillRequested() {
+    /// A local file of the same name but a different size is NOT asked for (round 8): a LAN peer never replaces an
+    /// existing attachment, so a forged manifest cannot overwrite a real file; iCloud carries a half-delivered copy.
+    func testALocalFileOfTheWrongSizeIsNotRequested() {
         let truncatedLocally = entry("photo.jpg", size: 4096)
 
         let result = AttachmentManifestDiff.missing(from: [truncatedLocally]) { _ in 100 }
 
-        XCTAssertEqual(result.map(\.filename), ["photo.jpg"])
+        XCTAssertTrue(result.isEmpty)
     }
 
     /// Re-receiving a manifest for files already here asks for nothing at all.
@@ -449,18 +449,17 @@ final class AttachmentInstallerTests: XCTestCase {
         XCTAssertEqual(contents(of: .generatedImages), ["generated_1.png"])
     }
 
-    /// A verified file DOES replace a same-named local file with different
-    /// bytes — the incoming one was checked against the manifest, the local
-    /// one is a half-written mystery.
-    func testAVerifiedFileReplacesDifferentBytesUnderTheSameName() throws {
-        let stale = Data("half a file".utf8)
-        XCTAssertEqual(install(stale), .installed)
+    /// A verified file does NOT replace a same-named local file with different bytes (round 8): a forged manifest for
+    /// a real file, with the hash of junk, used to overwrite it and iCloud copied the damage everywhere.
+    func testAVerifiedFileNeverReplacesDifferentBytesUnderTheSameName() throws {
+        let existing = Data("the real file".utf8)
+        XCTAssertEqual(install(existing), .installed)
 
-        let good = Data("the whole file, verified".utf8)
-        XCTAssertEqual(install(good), .installed)
+        let other = Data("different bytes, hash verified".utf8)
+        XCTAssertEqual(install(other), .refusedOverwrite)
 
-        XCTAssertEqual(try Data(contentsOf: url(.generatedImages, "generated_1.png")), good)
-        XCTAssertEqual(contents(of: .generatedImages), ["generated_1.png"])
+        XCTAssertEqual(try Data(contentsOf: url(.generatedImages, "generated_1.png")), existing)
+        XCTAssertEqual(contents(of: .generatedImages), ["generated_1.png"], "no temp file left behind")
     }
 
     /// Ten deliveries of the same bytes leave exactly one file and no debris.

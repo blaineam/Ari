@@ -37,12 +37,23 @@ enum DocumentToolkit {
     }
 
     /// Extract human-readable text from common office/document types.
+    /// Largest document read whole into memory (every format reads the file or its decoded text in full). The 16 MB read cap
+    /// on read_file did not cover this tool.
+    static let maxDocumentBytes = 32 * 1024 * 1024
+
+    static func checkSize(_ url: URL) throws {
+        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > maxDocumentBytes {
+            throw DocError.failed("File is \(size / 1_048_576) MB; documents over \(maxDocumentBytes / 1_048_576) MB are not read")
+        }
+    }
+
     static func extractText(from url: URL, maxChars: Int = 80_000) throws -> String {
+        try checkSize(url)
         let ext = url.pathExtension.lowercased()
         let text: String
         switch ext {
         case "pdf":
-            text = try extractPDF(url)
+            text = try extractPDF(url, maxChars: maxChars)
         case "docx":
             text = try extractDOCX(url)
         case "xlsx":
@@ -86,14 +97,19 @@ enum DocumentToolkit {
 
     // MARK: PDF
 
-    private static func extractPDF(_ url: URL) throws -> String {
+    private static func extractPDF(_ url: URL, maxChars: Int) throws -> String {
         guard let doc = PDFDocument(url: url) else {
             throw DocError.failed("Could not open PDF")
         }
         var parts: [String] = []
-        for i in 0..<doc.pageCount {
+        var total = 0
+        // Stop once there is more than will be returned, and never walk an enormous page tree.
+        for i in 0..<min(doc.pageCount, 2_000) {
             guard let page = doc.page(at: i) else { continue }
-            parts.append(page.string ?? "")
+            let t = page.string ?? ""
+            parts.append(t)
+            total += t.count
+            if total > maxChars * 2 { break }
         }
         return parts.joined(separator: "\n\n")
     }
@@ -217,7 +233,7 @@ enum DocumentToolkit {
         // Prefer Compression framework isn't ideal for zip. Use Process-free approach:
         // Coordinate-based unzip via FileManager is not built-in for zip.
         // Simple ZIP local-file parser for stored/deflated entries.
-        let data = try Data(contentsOf: url)
+        let data = try ZipDataCache.data(for: url)
         guard let entry = ZipReader.data(forPath: path, in: data) else {
             throw DocError.failed("ZIP entry not found: \(path)")
         }
@@ -300,10 +316,33 @@ enum ImageToolkit {
     /// a 48-megapixel photo is a waste of context (and of the request), so the
     /// longest edge is capped. Downsampling happens in ImageIO, so the full
     /// bitmap is never materialised.
-    static func viewablePNG(at url: URL, maxDimension: Int) throws -> (data: Data, width: Int, height: Int, sourceFormat: String) {
+    /// Pixel budget. A few hundred kilobytes of PNG can declare 30000 x 30000 pixels, and a decode allocates every one of
+    /// them; width and height asked for by the model are bounded the same way (a value near Int.max traps outright).
+    static let maxSourcePixels = 100_000_000
+    static let maxOutputEdge = 8192
+    static let maxOutputPixels = 64_000_000
+
+    /// Open an image after checking, from its header, that decoding it is affordable.
+    static func openChecked(_ url: URL) throws -> CGImageSource {
+        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 64 * 1024 * 1024 {
+            throw ImageError.failed("Image file is too large")
+        }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw ImageError.failed("Could not open image")
         }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+        let w = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+        guard w > 0, h > 0 else { throw ImageError.failed("Image reports no dimensions") }
+        guard w <= 65_535, h <= 65_535, w.multipliedReportingOverflow(by: h).partialValue <= maxSourcePixels,
+              !w.multipliedReportingOverflow(by: h).overflow else {
+            throw ImageError.failed("Image is too large to process (\(w) x \(h) pixels)")
+        }
+        return src
+    }
+
+    static func viewablePNG(at url: URL, maxDimension: Int) throws -> (data: Data, width: Int, height: Int, sourceFormat: String) {
+        let src = try openChecked(url)
         let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
         let fullWidth = props[kCGImagePropertyPixelWidth] as? Int ?? 0
         let fullHeight = props[kCGImagePropertyPixelHeight] as? Int ?? 0
@@ -347,25 +386,32 @@ enum ImageToolkit {
 
     /// Resize keeping aspect if only one dimension set.
     static func resize(at url: URL, width: Int?, height: Int?, output: URL) throws {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+        let src = try openChecked(url)
+        guard let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             throw ImageError.failed("Could not decode image")
         }
         let ow = cg.width
         let oh = cg.height
+        // Bounded BEFORE any arithmetic: `width=9223372036854775807` traps in Int(Double(...)), and 100000 x 100000 asks
+        // CoreImage for a 40 GB bitmap.
+        func bounded(_ v: Int) throws -> Int {
+            guard v >= 1, v <= maxOutputEdge else { throw ImageError.failed("Width and height must be between 1 and \(maxOutputEdge)") }
+            return v
+        }
         let tw: Int
         let th: Int
         if let width, let height {
-            tw = max(1, width); th = max(1, height)
+            tw = try bounded(width); th = try bounded(height)
         } else if let width {
-            tw = max(1, width)
-            th = max(1, Int(Double(oh) * Double(width) / Double(ow)))
+            tw = try bounded(width)
+            th = try bounded(max(1, Int((Double(oh) * Double(tw) / Double(max(ow, 1))).rounded())))
         } else if let height {
-            th = max(1, height)
-            tw = max(1, Int(Double(ow) * Double(height) / Double(oh)))
+            th = try bounded(height)
+            tw = try bounded(max(1, Int((Double(ow) * Double(th) / Double(max(oh, 1))).rounded())))
         } else {
             throw ImageError.failed("Provide width and/or height")
         }
+        guard tw * th <= maxOutputPixels else { throw ImageError.failed("Requested size is too large (\(tw) x \(th))") }
 
         let ci = CIImage(cgImage: cg)
         let scaleX = CGFloat(tw) / CGFloat(ow)
@@ -375,8 +421,8 @@ enum ImageToolkit {
     }
 
     static func convert(at url: URL, output: URL) throws {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+        let src = try openChecked(url)
+        guard let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             throw ImageError.failed("Could not decode image")
         }
         try writeCGImage(cg, to: output, utType: outputUTType(for: output))
@@ -384,8 +430,8 @@ enum ImageToolkit {
 
     /// brightness/contrast in -1...1 range roughly
     static func adjust(at url: URL, brightness: Double, contrast: Double, output: URL) throws {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+        let src = try openChecked(url)
+        guard let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             throw ImageError.failed("Could not decode image")
         }
         var image = CIImage(cgImage: cg)
@@ -429,6 +475,24 @@ enum ImageToolkit {
         guard CGImageDestinationFinalize(dest) else {
             throw ImageError.failed("Could not write image")
         }
+    }
+}
+
+/// The archive read by the last office-document extraction: a PPTX/XLSX read asks for up to 30 entries and used to
+/// re-read the whole file for each. One slot, keyed by path and modification date.
+enum ZipDataCache {
+    private static let lock = NSLock()
+    private static var last: (key: String, data: Data)?
+
+    static func data(for url: URL) throws -> Data {
+        try DocumentToolkit.checkSize(url)
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let key = url.path + "|" + String(mtime)
+        lock.lock(); defer { lock.unlock() }
+        if let last, last.key == key { return last.data }
+        let data = try Data(contentsOf: url)
+        last = (key, data)
+        return data
     }
 }
 

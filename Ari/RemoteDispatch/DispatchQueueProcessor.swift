@@ -1104,7 +1104,13 @@ class DispatchQueueProcessor: ObservableObject {
     private func isAuthorizedForControl(_ deviceID: String?) -> Bool {
         guard isAuthorizedDevice(deviceID) else { return false }
         guard let deviceID = deviceID else { return false }
-        if deviceID == DeviceIdentification.deviceID { return true }
+        // A control command is never "from this Mac": nothing on this Mac sends control through the queue, and this Mac's
+        // id is public (the Bonjour service name, the heartbeat file name, the source of every prompt), so accepting it
+        // let anyone who can write the container drive the session as the Mac itself (round 8).
+        if deviceID == DeviceIdentification.deviceID {
+            print("⚠️ [Queue] Rejected control command claiming to come from this Mac")
+            return false
+        }
         // Verify the device is actively online (not a stale heartbeat from a stolen/compromised device)
         let registeredDevices = AriHelpersRegistry.shared.registeredDevices
         guard let device = registeredDevices.first(where: { $0.id == deviceID }) else {
@@ -1947,25 +1953,38 @@ class DispatchQueueProcessor: ObservableObject {
             }
         case .stop:
             session.stopAgenticLoop()
+        // The queue is unauthenticated (SECURITY-AUDIT findings 3 and 4: the sender id is a string in a file any
+        // writer of the iCloud folder can forge), so a control that WIDENS what runs without asking is refused here and
+        // must be done on this Mac. Turning auto-approval off, narrowing the whitelist and growing the dangerous list
+        // stay available: they can only make the Mac ask more.
         case .setAutoApproveReads:
-            if let val = control.boolValue { session.autoApproveReads = val }
+            if let val = control.boolValue {
+                if val { DispatchDiagnosticLog.log("REFUSED remote setAutoApproveReads=true: widening approvals is done on the Mac") }
+                else { session.autoApproveReads = false }
+            }
         case .setAutoApproveEdits:
-            if let val = control.boolValue { session.autoApproveWorkspaceEdits = val }
+            if let val = control.boolValue {
+                if val { DispatchDiagnosticLog.log("REFUSED remote setAutoApproveEdits=true: widening approvals is done on the Mac") }
+                else { session.autoApproveWorkspaceEdits = false }
+            }
         case .setAutoApproveCommands:
-            if let val = control.boolValue { session.autoApproveReadCommands = val }
+            if let val = control.boolValue {
+                if val { DispatchDiagnosticLog.log("REFUSED remote setAutoApproveCommands=true: widening approvals is done on the Mac") }
+                else { session.autoApproveReadCommands = false }
+            }
         case .setAutoDiagnostics:
             if let val = control.boolValue { session.autoDiagnostics = val }
         case .setAutoFormat:
             if let val = control.boolValue { session.autoFormat = val }
         case .addToWhitelist:
-            // The same refusal `approveAllPendingCalls` applies: a remote control (or a forged queue file) must
-            // not whitelist a program that runs whatever it is handed (bash, python3, curl, env, sudo).
+            // Only a program that provably just reads. A denylist of "arbitrary code" binaries still passes rm, mv, tar,
+            // security, sqlite3, defaults, launchctl: a forged control that whitelists one makes it auto-approved.
             if let cmd = control.stringValue {
-                let binary = cmd.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .whitespaces).first ?? cmd
-                if CodeSessionManager.isArbitraryExecutionBinary(((binary as NSString).lastPathComponent)) {
-                    DispatchDiagnosticLog.log("REFUSED remote addToWhitelist for \(binary): runs arbitrary code")
+                let binary = ((cmd.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .whitespaces).first ?? cmd) as NSString).lastPathComponent
+                if CodeSessionManager.isRemoteWhitelistable(binary) {
+                    session.addToWhitelist(binary)
                 } else {
-                    session.addToWhitelist(cmd)
+                    DispatchDiagnosticLog.log("REFUSED remote addToWhitelist for \(binary): only read-only programs may be whitelisted remotely")
                 }
             }
         case .removeFromWhitelist:
@@ -1973,18 +1992,16 @@ class DispatchQueueProcessor: ObservableObject {
         case .addToDangerous:
             if let cmd = control.stringValue { session.addToDangerous(cmd) }
         case .removeFromDangerous:
-            if let cmd = control.stringValue { session.removeDangerous(cmd) }
+            DispatchDiagnosticLog.log("REFUSED remote removeFromDangerous: the always-ask list is edited on the Mac")
         case .addWorkspacePath:
-            if let path = control.stringValue {
-                session.addRemoteWorkspace(path: path)
-            }
-        case .terminalInput, .terminalResize, .terminalResync:
-            let type: String
-            switch control.action {
-            case .terminalInput: type = TerminalMirrorSettings.inputType
-            case .terminalResize: type = TerminalMirrorSettings.resizeType
-            default: type = TerminalMirrorSettings.resyncType
-            }
+            // Widening the workspace gives every file tool, and the shell's write area, a new root.
+            DispatchDiagnosticLog.log("REFUSED remote addWorkspacePath: workspaces are added on the Mac")
+        case .terminalInput:
+            // Keystrokes into the user's real login shell, with no approval, the seatbelt or the path checks. Over the LAN
+            // that is behind the TLS-PSK; through this unauthenticated queue it is refused.
+            DispatchDiagnosticLog.log("REFUSED terminalInput through the iCloud queue: terminal input is LAN-only")
+        case .terminalResize, .terminalResync:
+            let type = control.action == .terminalResize ? TerminalMirrorSettings.resizeType : TerminalMirrorSettings.resyncType
             TerminalMirrorPublisher.shared.handleIncoming(type: type, payload: control.stringValue?.data(using: .utf8))
         }
         prompt.status = .completed

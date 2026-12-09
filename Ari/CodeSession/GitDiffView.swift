@@ -15,9 +15,15 @@ import UIKit
 // MARK: - Diff Parsing
 
 struct GitDiffFile: Identifiable {
-    let id = UUID()
+    /// Stable across re-renders (a fresh UUID per parse reset every expanded file on each redraw).
+    let id: String
     let filename: String
     let hunks: [GitDiffHunk]
+    init(filename: String, hunks: [GitDiffHunk], index: Int = 0) {
+        self.id = "\(index)|\(filename)"
+        self.filename = filename
+        self.hunks = hunks
+    }
     var additions: Int { hunks.reduce(0) { $0 + $1.additions } }
     var deletions: Int { hunks.reduce(0) { $0 + $1.deletions } }
 }
@@ -46,9 +52,15 @@ struct GitDiffLine: Identifiable {
 }
 
 struct GitDiffParser {
+    /// A tool result is attacker-influenced (anything carrying the GIT_DIFF marker renders as a diff): bounded so a
+    /// huge or hostile result cannot hang the main thread.
+    static let maxChars = 400_000
+    static let maxFiles = 200
+    static let maxLinesPerFile = 4_000
+
     static func parse(_ diffText: String) -> [GitDiffFile] {
         var files: [GitDiffFile] = []
-        let lines = diffText.components(separatedBy: "\n")
+        let lines = String(diffText.prefix(maxChars)).components(separatedBy: "\n")
         var i = 0
 
         while i < lines.count {
@@ -56,6 +68,7 @@ struct GitDiffParser {
 
             // Detect file header: "diff --git a/path b/path"
             if line.hasPrefix("diff --git") {
+                if files.count >= maxFiles { break }
                 var filename = ""
                 // Extract filename from "diff --git a/file b/file"
                 if let bRange = line.range(of: " b/") {
@@ -97,6 +110,7 @@ struct GitDiffParser {
                         var hunkLines: [GitDiffLine] = []
                         while i < lines.count && !lines[i].hasPrefix("@@") && !lines[i].hasPrefix("diff --git") {
                             let l = lines[i]
+                            if hunkLines.count >= maxLinesPerFile { i += 1; continue }
                             if l.hasPrefix("+") {
                                 hunkLines.append(GitDiffLine(type: .addition, content: String(l.dropFirst()), oldLineNumber: nil, newLineNumber: newLine))
                                 newLine += 1
@@ -121,7 +135,7 @@ struct GitDiffParser {
                     }
                 }
 
-                files.append(GitDiffFile(filename: filename, hunks: hunks))
+                files.append(GitDiffFile(filename: filename, hunks: hunks, index: files.count))
             } else {
                 i += 1
             }
@@ -153,14 +167,27 @@ struct GitDiffParser {
 struct GitDiffView: View {
     let result: String
 
-    @State private var expandedFiles: Set<UUID> = []
+    @State private var expandedFiles: Set<String> = []
     @State private var isAllExpanded = true
+    /// Parsed once, not on every body evaluation.
+    @State private var parsedBox: ParsedDiff
 
-    private var parsed: (summary: String, files: [GitDiffFile]) {
-        let (summary, diffText) = GitDiffParser.extractDiffContent(from: result)
-        let files = GitDiffParser.parse(diffText)
-        return (summary, files)
+    private final class ParsedDiff {
+        let summary: String
+        let files: [GitDiffFile]
+        init(_ result: String) {
+            let (summary, diffText) = GitDiffParser.extractDiffContent(from: result)
+            self.summary = summary
+            self.files = GitDiffParser.parse(diffText)
+        }
     }
+
+    init(result: String) {
+        self.result = result
+        _parsedBox = State(initialValue: ParsedDiff(result))
+    }
+
+    private var parsed: (summary: String, files: [GitDiffFile]) { (parsedBox.summary, parsedBox.files) }
 
     var body: some View {
         let data = parsed
@@ -328,6 +355,11 @@ struct GitDiffView: View {
         .onAppear {
             // Start with all files expanded
             expandedFiles = Set(data.files.map { $0.id })
+        }
+        .onChange(of: result) {
+            // A streaming result grows: re-parse once per change, not per body evaluation.
+            parsedBox = ParsedDiff(result)
+            expandedFiles = Set(parsedBox.files.map { $0.id })
         }
     }
 

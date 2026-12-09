@@ -91,6 +91,19 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     // MARK: - Mac Side: Post Approval Request
 
+    /// Requests this Mac posted and is still waiting on (id and time). A response that arrives for any other id is
+    /// not written to disk: a forged CloudKit payload used to be saved as `ApprovalRequest_<id>.json` for any id,
+    /// unbounded in size and number, and then synced to every device.
+    private var postedRequests: [UUID: Date] = [:]
+    static let maxResponsePayloadBytes = 64 * 1024
+    static let maxPendingRequests = 20
+
+    /// Whether a response payload may be written for this request id: posted by this Mac, still fresh, small.
+    func acceptsResponse(for id: UUID, payloadBytes: Int, now: Date = Date()) -> Bool {
+        guard payloadBytes <= Self.maxResponsePayloadBytes, let posted = postedRequests[id] else { return false }
+        return now.timeIntervalSince(posted) < 300
+    }
+
     /// Called on Mac when tool calls need approval during remote dispatch execution.
     /// Writes a request file to iCloud so the dispatcher device (iOS) can respond.
     @discardableResult
@@ -126,6 +139,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             toolCalls: remoteToolCalls
         )
 
+        postedRequests = postedRequests.filter { Date().timeIntervalSince($0.value) < 300 }
+        postedRequests[request.id] = Date()
         let url = approvalFileURL(for: request.id)
         do {
             let encoder = JSONEncoder()
@@ -182,6 +197,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         if let response = request.response {
             // Clean up the file after reading the response
             try? FileManager.default.removeItem(at: url)
+            postedRequests[requestID] = nil
             print("🔔 [RemoteApproval] Got response for \(requestID): \(response.rawValue)")
             return response
         }
@@ -191,6 +207,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     /// Remove a stale approval request (e.g. when the session ends)
     func removeRequest(_ requestID: UUID) {
+        postedRequests[requestID] = nil
         let url = approvalFileURL(for: requestID)
         try? FileManager.default.removeItem(at: url)
     }
@@ -229,7 +246,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 // Skip if older than 5 minutes (stale)
                 guard Date().timeIntervalSince(request.createdAt) < 300 else { return }
 
-                if !pendingRequests.contains(where: { $0.id == request.id }) {
+                if !pendingRequests.contains(where: { $0.id == request.id }), pendingRequests.count < Self.maxPendingRequests {
                     print("🔔 [RemoteApproval] Fast path: received request \(request.id) from CloudKit payload")
                     postLocalNotification(for: request)
                     pendingRequests.append(request)
@@ -240,6 +257,10 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             // Check if this is a response to one of our approval requests (Mac-side)
             // The executor device gets the response payload directly
             if request.executorDeviceID == myDeviceID, request.response != nil {
+                guard acceptsResponse(for: request.id, payloadBytes: data.count) else {
+                    print("🔔 [RemoteApproval] Ignored a response for \(request.id): not a request this Mac is waiting on")
+                    return
+                }
                 print("🔔 [RemoteApproval] Fast path: received response for \(request.id) from CloudKit payload")
                 // Write to local file so checkForResponse() picks it up on next poll
                 let url = approvalFileURL(for: request.id)
@@ -420,7 +441,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     /// control characters, to be approved safely from a notification.
     static func notificationNeedsFullReview(_ description: String) -> Bool {
         description.count > notificationDescriptionLimit
-            || description.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || $0 == "\u{2028}" || $0 == "\u{2029}" }
+            || !BannerText.isPlainSingleLine(description, limit: notificationDescriptionLimit)
     }
 
     /// One line, no control characters, capped, with a visible marker when cut.

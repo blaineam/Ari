@@ -84,6 +84,17 @@ enum ConversationMerge {
             result.messages.sort { $0.timestamp < $1.timestamp }
         }
 
+        // What decides where this conversation's next turn goes, and what the model is told, belongs to THIS device's
+        // copy. A sync file is written by anything that can write the shared container: taking these from it let a
+        // forged snapshot flip a private conversation to a cloud provider, widen the workspace, or replace the history
+        // replayed to the model as prior context. Only messages come from the snapshot.
+        result.isPrivate = local.isPrivate
+        result.selectedProvider = local.selectedProvider
+        result.selectedModel = local.selectedModel
+        result.history = local.history
+        result.codeSessionWorkspacePaths = local.codeSessionWorkspacePaths
+        result.codeSessionIsActive = local.codeSessionIsActive
+
         // Sticky dispatch preferences are device-local UI state and must survive
         // a snapshot from a device that doesn't track them.
         if local.remoteDispatchIsSticky {
