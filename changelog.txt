@@ -1,6 +1,19 @@
 Ari Changelog
 =============
 
+7.5.2
+--------------------
+* More security hardening for Code Session and chat. The "auto-approve read-only
+  commands" setting now checks every part of a command (it only looked at the
+  first word), and never auto-approves reading credential folders or files such
+  as ~/.ssh, ~/.aws or .env. Edits inside a project's .git folder, opening
+  program-type files (.terminal, .command, .app), and fetching web pages that
+  point at your own Mac or network now ask first. The in-app browser can no
+  longer load images, scripts or connections from other sites while Open Web is
+  off, and the local preview server only answers requests for localhost. Exported
+  conversation pages now show any HTML in a reply as text instead of running it,
+  and images from the web in replies load only when you tap them.
+
 7.5.1
 --------------------
 * Security hardening. Code Session now checks every part of a chained shell
