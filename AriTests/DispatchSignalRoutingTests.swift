@@ -103,9 +103,16 @@ final class CloudKitSignalRoutingTests: XCTestCase {
         let signals = types.enumerated().map { index, type in
             CloudKitSignalService.IncomingSignal(type: type, contextID: "ctx\(index)",
                                                  payload: Data("p\(index)".utf8),
-                                                 timestamp: Date(timeIntervalSince1970: Double(index)))
+                                                 timestamp: Date().addingTimeInterval(Double(index) - 60))   // round 11: an approval older than five minutes is dropped
         }
         service.route(signals)
+        // Round 11: the same records delivered again (a zone re-fetch) act once; an old approval acts never.
+        let before = seen.count
+        service.route(signals)
+        XCTAssertEqual(seen.count, before, "replayed signals are dropped")
+        service.route([CloudKitSignalService.IncomingSignal(type: "approval", contextID: "old", payload: Data("x".utf8), timestamp: Date().addingTimeInterval(-3600))])
+        XCTAssertEqual(seen.count, before, "an hour-old approval is never routed")
+        seen = Array(seen.prefix(before))
 
         XCTAssertEqual(seen, ["queue:p0", "approval", "codeSession:ctx2", "imageProgress",
                               "heartbeat", "assistantDelta", "conversationSync:ctx6"],
