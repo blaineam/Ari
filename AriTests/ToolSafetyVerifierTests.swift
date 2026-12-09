@@ -238,4 +238,36 @@ final class ToolSafetyVerifierTests: XCTestCase {
         XCTAssertFalse(ToolSafetyVerdict.blocked(reason: "b").isAutoApprovable)
         XCTAssertEqual(ToolSafetyVerdict.blocked(reason: "b").reason, "b")
     }
+
+    // MARK: - Compound commands are judged part by part
+
+    func testChainedSubstitutedAndRedirectedCommandsNeverRideOnTheFirstWord() {
+        let ask = [
+            "ls; node -e 'evil()'", "ls && python3 evil.py", "cat README.md | sh", "ls $(node x.js)",
+            "ls `id`", "ls \"$(id)\"", "cat README.md > ~/.zshrc", "ls\nnode evil.js",
+            "python3 evil.py && swift build", "ls | node x", "cat <(node x)", "ls & node x",
+        ]
+        for mode in [CodeSessionAutoMode.off, .smart, .full] {
+            for cmd in ask {
+                XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: mode)), .safe, "\(mode): \(cmd)")
+            }
+        }
+        // Still fluent for ordinary safe pipelines.
+        XCTAssertEqual(kind(verdict("run_command", ["command": "cd app && npm run build 2>&1 | tail"], mode: .smart,
+                                    ctx: context(readOnly: ["ls", "tail"]))), .safe)
+        XCTAssertEqual(ToolSafetyVerifier.shellSegments("grep \"a;b\" f"), ["grep \"a;b\" f"])
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("echo $(id)"))
+        XCTAssertNotNil(ToolSafetyVerifier.shellSegments("make > /dev/null 2>&1"))
+    }
+
+    #if os(macOS)
+    func testEnvAndFindOnlyAutoApproveWhenTheyCannotRunOrDeleteAnything() {
+        let executor = ShellExecutor(workingDirectory: FileManager.default.temporaryDirectory)
+        XCTAssertTrue(executor.isSafeReadOnlyCommand("env"))
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("env sh -c evil"))
+        XCTAssertTrue(executor.isSafeReadOnlyCommand("find . -name '*.swift'"))
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("find . -exec sh {} ;"))
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("find . -delete"))
+    }
+    #endif
 }

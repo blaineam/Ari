@@ -2863,7 +2863,8 @@ enum ToolSafetyVerifier {
         }
         if call.tool == "run_command",
            let cmd = call.parameters["command"],
-           context.isSafeReadOnlyCommand(cmd) {
+           let segments = shellSegments(cmd),
+           segments.allSatisfy({ isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }) {
             return .safe(reason: "Read-only shell command")
         }
         return .needsApproval(reason: "Auto Mode is Off — waiting for manual approval or a matching toggle")
@@ -3034,6 +3035,18 @@ enum ToolSafetyVerifier {
         priorReason: String
     ) -> ToolSafetyVerdict? {
         if call.tool == "run_command", let cmd = call.parameters["command"] {
+            // Every segment of a compound command gets the same scrutiny; a
+            // whitelisted first word must not carry a dangerous second one.
+            guard let segments = shellSegments(cmd) else { return nil }
+            if segments.count > 1 {
+                for segment in segments where !isTrivialShellSegment(segment) {
+                    if case .safe = classifyShell(segment, context: context, full: true) { continue }
+                    if context.isDangerousBinary(shellBinary(segment)) { return nil }
+                    if !context.isWhitelistedBinary(shellBinary(segment))
+                        || matchesAny(segment, patterns: elevatedRiskShellPatterns) { return nil }
+                }
+                return .safe(reason: "Full Auto: every pipeline segment is safe")
+            }
             let binary = shellBinary(cmd)
             if context.isDangerousBinary(binary) {
                 return nil // keep needsApproval
@@ -3065,6 +3078,23 @@ enum ToolSafetyVerifier {
     private static func classifyShell(_ command: String, context: ToolSafetyContext, full: Bool) -> ToolSafetyVerdict {
         let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cmd.isEmpty else { return .needsApproval(reason: "Empty command") }
+
+        // Classify by what the shell will actually run, not by the first word.
+        // `echo hi; <anything>`, `cat f | sh`, `ls $(…)` and `x > file` all
+        // begin with a harmless binary.
+        guard let segments = shellSegments(cmd) else {
+            return .needsApproval(reason: "Command uses substitution, redirection or grouping that cannot be checked")
+        }
+        if segments.count != 1 || segments[0] != cmd {
+            for segment in segments where !isTrivialShellSegment(segment) {
+                if case .safe = classifyShell(segment, context: context, full: full) { continue }
+                return .needsApproval(reason: "Part of the command needs review: \(String(segment.prefix(80)))")
+            }
+            if matchesAny(cmd, patterns: elevatedRiskShellPatterns) {
+                return .needsApproval(reason: "Command has elevated-risk flags or network/install side effects")
+            }
+            return .safe(reason: "Every part of the command is safe")
+        }
 
         let binary = shellBinary(cmd)
         if context.isDangerousBinary(binary) {
@@ -3286,7 +3316,7 @@ enum ToolSafetyVerifier {
         let lower = c.lowercased()
         // Reject if install/publish sneaks in
         if matchesAny(c, patterns: elevatedRiskShellPatterns) { return false }
-        return prefixes.contains { lower.hasPrefix($0) || lower.contains(" && \($0)") }
+        return prefixes.contains { lower.hasPrefix($0) }
     }
 
     private static func isSafeFormatterOrLinter(_ command: String) -> Bool {
@@ -3313,6 +3343,86 @@ enum ToolSafetyVerifier {
             if p.hasSuffix(ext) { return true }
         }
         return false
+    }
+
+    /// Segments that change nothing: `cd` only moves the tracked working
+    /// directory (confinement is enforced separately), `true`/`:` do nothing.
+    static func isTrivialShellSegment(_ segment: String) -> Bool {
+        let first = segment.trimmingCharacters(in: .whitespaces)
+        return first == "true" || first == ":" || first == "cd" || first.hasPrefix("cd ")
+            && !first.contains("$") && !first.contains("`")
+    }
+
+    /// Splits a command into the simple commands the shell would run, on
+    /// unquoted `;`, `&`, `&&`, `||`, `|` and newlines. Returns nil when the
+    /// command contains something this classifier will not reason about:
+    /// command or process substitution, grouping/subshells, a redirect other
+    /// than to `/dev/null` or a descriptor (`2>&1`), or an unterminated quote.
+    /// Quoted text is literal, so `grep "a;b" f` stays one segment.
+    static func shellSegments(_ command: String) -> [String]? {
+        var segments: [String] = []
+        var current = ""
+        var quote: Character?
+        let chars = Array(command)
+        var i = 0
+        func flush() {
+            let t = current.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty { segments.append(t) }
+            current = ""
+        }
+        while i < chars.count {
+            let c = chars[i]
+            let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+            if let q = quote {
+                if c == "\\", q == "\"", let n = next { current.append(c); current.append(n); i += 2; continue }
+                if q == "\"" && (c == "`" || (c == "$" && next == "(")) { return nil }
+                if c == q { quote = nil }
+                current.append(c); i += 1; continue
+            }
+            switch c {
+            case "\\":
+                if let n = next { current.append(c); current.append(n); i += 2; continue }
+                return nil
+            case "'", "\"":
+                quote = c; current.append(c)
+            case "`": return nil
+            case "$":
+                if next == "(" || next == "{" { return nil }
+                current.append(c)
+            case "(", ")", "{", "}":
+                return nil
+            case "<":
+                if next == "(" || next == "<" { return nil }
+                current.append(c)
+            case ">":
+                if next == "(" { return nil }
+                var j = i + 1
+                if j < chars.count, chars[j] == ">" { j += 1 }
+                if j < chars.count, chars[j] == "&" {
+                    // `>&2`, `2>&1`
+                    j += 1
+                    guard j < chars.count, chars[j].isNumber else { return nil }
+                    current.append(contentsOf: chars[i..<(j + 1)]); i = j + 1; continue
+                }
+                while j < chars.count, chars[j] == " " { j += 1 }
+                let target = String(chars[j...].prefix(9))
+                guard target == "/dev/null" else { return nil }
+                current.append(contentsOf: chars[i..<(j + 9)]); i = j + 9; continue
+            case ";", "\n", "|":
+                if c == "|", next == "|" { i += 1 }
+                flush()
+            case "&":
+                if next == "&" { i += 1; flush() }
+                else if i > 0, chars[i - 1] == ">" || chars[i - 1] == "<" { current.append(c) }
+                else { flush() }
+            default:
+                current.append(c)
+            }
+            i += 1
+        }
+        guard quote == nil else { return nil }
+        flush()
+        return segments.isEmpty ? [command.trimmingCharacters(in: .whitespacesAndNewlines)] : segments
     }
 
     private static func shellBinary(_ command: String) -> String {

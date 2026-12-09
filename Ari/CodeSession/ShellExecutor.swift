@@ -98,6 +98,12 @@ class ShellExecutor {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
         let binary = trimmed.components(separatedBy: .whitespaces).first ?? ""
 
+        // `env` only prints the environment when bare; `env <cmd>` runs <cmd>.
+        if binary == "env" { return trimmed == "env" }
+        // `find` can run or delete things through its actions.
+        if binary == "find",
+           trimmed.range(of: #"\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b"#,
+                         options: .regularExpression) != nil { return false }
         if Self.autoApproveReadOnlyCommands.contains(binary) { return true }
         if Self.autoApproveGitReadPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
         if Self.autoApproveVersionPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
