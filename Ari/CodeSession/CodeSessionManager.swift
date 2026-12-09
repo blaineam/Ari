@@ -939,7 +939,9 @@ class CodeSessionManager: ObservableObject {
                        home + "/Library/Application Support/com.apple.TCC",
                        // Persistence: a session pointed here can drop a plist that runs at login.
                        home + "/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons",
-                       home + "/Library/Preferences", "/Library/Keychains"]
+                       home + "/Library/Preferences", "/Library/Keychains",
+                       home + "/.cargo", home + "/.azure", home + "/.config/rclone", home + "/.claude", home + "/.codex",
+                       home + "/.config/op", home + "/.oci", home + "/.terraform.d", home + "/.config/Ari"]
         return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 

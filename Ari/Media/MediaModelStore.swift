@@ -780,6 +780,16 @@ enum ZipArchive {
         return !components.contains("..")
     }
 
+    /// Largest single entry accepted, and the best ratio deflate can reach
+    /// (about 1032:1). A header claiming more is a zip bomb: the declared size
+    /// is allocated up front, so an unchecked one is a one-line memory DoS.
+    static let maxEntryBytes = 4 * 1024 * 1024 * 1024
+    static func isPlausibleExpansion(compressed: Int, uncompressed: Int, method: UInt16) -> Bool {
+        guard uncompressed >= 0, uncompressed <= maxEntryBytes else { return false }
+        if method == 8 { return uncompressed <= compressed * 1100 + 1024 }
+        return true
+    }
+
     private static let endOfCentralDirectorySignature: UInt32 = 0x0605_4b50
     private static let centralFileHeaderSignature: UInt32 = 0x0201_4b50
 
@@ -799,6 +809,9 @@ enum ZipArchive {
             let extraLength = Int(data.u16(offset + 30))
             let commentLength = Int(data.u16(offset + 32))
             let localOffset = Int(data.u32(offset + 42))
+            // A hostile archive can name a length past the end of the data; slicing
+            // it would trap, so an out-of-range header is a malformed zip instead.
+            guard offset + 46 + nameLength <= data.count else { throw Failure.notAZip }
             let name = String(
                 decoding: data[(offset + 46)..<(offset + 46 + nameLength)], as: UTF8.self
             )
@@ -811,6 +824,9 @@ enum ZipArchive {
             let localExtraLength = Int(data.u16(localOffset + 28))
             let start = localOffset + 30 + localNameLength + localExtraLength
             guard start + compressedSize <= data.count else { throw Failure.notAZip }
+            guard isPlausibleExpansion(compressed: compressedSize, uncompressed: uncompressedSize, method: method) else {
+                throw Failure.inflateFailed(name)
+            }
 
             guard isSafeEntryName(name) else { continue }
             let destination = directory.appendingPathComponent(name)

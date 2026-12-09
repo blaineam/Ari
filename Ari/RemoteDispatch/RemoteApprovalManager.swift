@@ -370,17 +370,48 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         content.sound = .default
         content.categoryIdentifier = "REMOTE_TOOL_APPROVAL"
         content.userInfo = ["requestID": request.id.uuidString]
+        // A notification shows only the first few lines. A command padded with
+        // blank lines or spaces can hide its dangerous tail below the fold while
+        // the Approve button sits right there, so anything long or multi-line is
+        // flattened, capped, and moved to a category with NO approve action: the
+        // person has to open Ari and read the whole thing.
+        let needsReview = request.toolCalls.contains { Self.notificationNeedsFullReview($0.description) }
+        if needsReview { content.categoryIdentifier = Self.reviewCategoryIdentifier }
 
         if request.toolCalls.isEmpty {
             content.body = "\(request.executorDeviceName): tool calls pending approval"
         } else if request.toolCalls.count == 1 {
-            content.body = "\(request.executorDeviceName): \(request.toolCalls[0].description)"
+            content.body = "\(request.executorDeviceName): \(Self.flattenedForNotification(request.toolCalls[0].description))"
         } else {
             // List each tool call so the notification is useful without opening the app
-            let descriptions = request.toolCalls.map { $0.description }.joined(separator: "\n")
+            let descriptions = request.toolCalls.map { Self.flattenedForNotification($0.description) }.joined(separator: "\n")
             content.body = "\(request.executorDeviceName):\n\(descriptions)"
         }
         return content
+    }
+
+    static let reviewCategoryIdentifier = "REMOTE_TOOL_APPROVAL_REVIEW"
+    static let notificationDescriptionLimit = 160
+
+    /// True when a tool description is too long, or spans lines or contains
+    /// control characters, to be approved safely from a notification.
+    static func notificationNeedsFullReview(_ description: String) -> Bool {
+        description.count > notificationDescriptionLimit
+            || description.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || $0 == "\u{2028}" || $0 == "\u{2029}" }
+    }
+
+    /// One line, no control characters, capped, with a visible marker when cut.
+    static func flattenedForNotification(_ description: String) -> String {
+        var flat = String(description.unicodeScalars.map { scalar -> Character in
+            CharacterSet.controlCharacters.contains(scalar) || scalar == "\u{2028}" || scalar == "\u{2029}" ? " " : Character(scalar)
+        })
+        flat = flat.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        if flat.count > notificationDescriptionLimit {
+            flat = String(flat.prefix(notificationDescriptionLimit)) + "… (open Ari to review the full command)"
+        } else if description.count != flat.count {
+            flat += " (open Ari to review)"
+        }
+        return flat
     }
 
     private func postLocalNotification(for request: RemoteApprovalRequest) {
@@ -407,6 +438,11 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 print("🔔 [RemoteApproval] Posted notification for \(request.toolCalls.count) tool call(s)")
             }
         }
+    }
+
+    /// Same alert with no actions: tapping opens the app, where the whole call is shown.
+    static func reviewCategory() -> UNNotificationCategory {
+        UNNotificationCategory(identifier: reviewCategoryIdentifier, actions: [], intentIdentifiers: [], options: [])
     }
 
     /// The approval category and its three actions, separate from registering
@@ -440,11 +476,13 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     /// Register notification categories for remote approval (call once at app launch)
     func registerNotificationCategories() {
         let category = Self.approvalCategory()
+        let review = Self.reviewCategory()
 
         // Merge with existing categories
         UNUserNotificationCenter.current().getNotificationCategories { existing in
             var all = existing
             all.insert(category)
+            all.insert(review)
             UNUserNotificationCenter.current().setNotificationCategories(all)
         }
     }
