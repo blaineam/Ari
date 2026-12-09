@@ -730,10 +730,13 @@ struct CodeSessionView: View {
                 Divider()
 
                 if sessionManager.autoMode == .off {
-                    Toggle("Auto-approve file reads & directory listings", isOn: Binding(
+                    Toggle("Auto-approve reads, web search and page fetches", isOn: Binding(
                         get: { sessionManager.autoApproveReads },
                         set: { sessionManager.autoApproveReads = $0 }
                     ))
+                    Text("A page or file the agent reads can tell it to fetch a web address that carries your data. Turn this off for projects and pages you do not trust.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
 
                     Toggle("Auto-approve file writes & edits within workspace", isOn: Binding(
                         get: { sessionManager.autoApproveWorkspaceEdits },
@@ -1676,7 +1679,7 @@ struct CodeSessionView: View {
 
                     Text(browserManager.openWebBrowsingEnabled
                          ? "Open Web on: public HTTPS sites, loopback, and trusted CDNs. Private/LAN (192.168.x, 10.x, …) and non-HTTPS public URLs stay blocked. Session cookies are non-persistent and cleared when Open Web is turned off."
-                         : "Open Web off: only loopback (127.0.0.1 / localhost) and the trusted-CDN allow-list below. Enable Open Web above to browse public HTTPS sites safely.")
+                         : "Open Web off: only loopback (127.0.0.1 / localhost) and the trusted-CDN allow-list below. Enable Open Web above to browse public HTTPS sites. Public pages can see anything the agent puts in a web address.")
                         .font(.caption2)
                         .foregroundColor(.secondary)
 

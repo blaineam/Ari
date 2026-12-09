@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import CryptoKit
 @preconcurrency import UserNotifications
 
 /// Represents a tool approval request synced via iCloud
@@ -34,6 +35,14 @@ struct RemoteApprovalRequest: Codable {
         var content: String?         // Truncated content preview for write_file
         var search: String?          // Search text for edit_file
         var replace: String?         // Replace text for edit_file
+        /// Round 10: every OTHER parameter the Mac will run with (patch changes, MCP arguments, the whole browser script, URLs,
+        /// remote and branch names), so the card shows what is executed, not only a headline. Optional: older files decode.
+        var summary: String?
+        /// Characters of the call (content, search, replace, summary) that this record does not carry. Nonzero means the card
+        /// is NOT the whole call and the phone must not offer Approve for it.
+        var omittedCharacters: Int?
+        /// SHA-256 of every parameter of the call, so an approval binds to the exact call and not to a headline.
+        var digest: String?
     }
 
     enum ApprovalResponse: String, Codable {
@@ -120,6 +129,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 return s.count > maxPreview ? String(s.prefix(maxPreview)) + "..." : s
             }
 
+            let summary = Self.remoteSummary(for: call, previewLimit: maxPreview)
             return RemoteApprovalRequest.RemoteToolCall(
                 tool: call.tool,
                 description: call.description,
@@ -127,7 +137,10 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 command: call.parameters["command"],
                 content: truncate(call.parameters["content"]),
                 search: truncate(call.parameters["search"]),
-                replace: truncate(call.parameters["replace"])
+                replace: truncate(call.parameters["replace"]),
+                summary: summary.text.isEmpty ? nil : summary.text,
+                omittedCharacters: summary.omitted,
+                digest: Self.digest(of: call)
             )
         }
 
@@ -165,6 +178,55 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         calls.map { "\($0.tool)\u{1F}\($0.command ?? "")\u{1F}\($0.path ?? "")" }.sorted()
     }
 
+    /// SHA-256 over the tool and every parameter (sorted), hex.
+    static func digest(of call: ToolCall) -> String {
+        var h = SHA256()
+        h.update(data: Data(call.tool.utf8))
+        for k in call.parameters.keys.sorted() {
+            h.update(data: Data([0x1F]))
+            h.update(data: Data(k.utf8)); h.update(data: Data([0x1E])); h.update(data: Data((call.parameters[k] ?? "").utf8))
+        }
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Everything a call carries beyond the fields the card already shows, and how much of it this record cannot hold.
+    /// `path`/`command` are carried whole; `content`, `search` and `replace` are cut at `previewLimit` (the cut is counted); every
+    /// other parameter goes into the summary (each cut at `valueLimit`, the whole at `totalLimit`; cuts counted).
+    static func remoteSummary(for call: ToolCall, previewLimit: Int = 600, valueLimit: Int = 1500, totalLimit: Int = 4000) -> (text: String, omitted: Int) {
+        var omitted = 0
+        for key in ["content", "search", "replace"] {
+            if let v = call.parameters[key], v.count > previewLimit { omitted += v.count - previewLimit }
+        }
+        var lines: [String] = []
+        var used = 0
+        for key in call.parameters.keys.sorted() where !["path", "command", "content", "search", "replace"].contains(key) {
+            let value = call.parameters[key] ?? ""
+            var shown = value
+            if shown.count > valueLimit { omitted += shown.count - valueLimit; shown = String(shown.prefix(valueLimit)) }
+            if used + shown.count > totalLimit {
+                let room = max(0, totalLimit - used)
+                omitted += shown.count - room
+                shown = String(shown.prefix(room))
+            }
+            used += shown.count
+            lines.append("\(key): \(shown)")
+        }
+        return (lines.joined(separator: "\n"), omitted)
+    }
+
+    /// Whether the phone may offer Approve: the whole call is on the card.
+    static func cardShowsWholeCall(_ call: RemoteApprovalRequest.RemoteToolCall) -> Bool {
+        (call.omittedCharacters ?? 0) == 0 && !(call.description.isEmpty)
+    }
+
+    /// Whether a notification may carry the Approve action: only a plain shell command whose text the banner shows in full. A banner
+    /// shows the description, so every other tool (a patch, an MCP call, a script, a file write) is reviewed in the app.
+    static func notificationMayOfferApprove(_ call: RemoteApprovalRequest.RemoteToolCall) -> Bool {
+        guard call.tool == "run_command", cardShowsWholeCall(call), !notificationNeedsFullReview(call.description) else { return false }
+        if let cmd = call.command { return !notificationNeedsFullReview(cmd) }
+        return true
+    }
+
     /// Whether a response file may be applied to the calls pending NOW: it is the very
     /// request this Mac posted (id), still fresh (the 300 s the receiving side already
     /// enforces), for this conversation and executor, and it names exactly the pending
@@ -178,7 +240,15 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
               now.timeIntervalSince(request.createdAt) < 300,
               request.createdAt.timeIntervalSince(now) < 60 else { return false }
         let pendingPrint = pending.map { "\($0.tool)\u{1F}\($0.parameters["command"] ?? "")\u{1F}\($0.parameters["path"] ?? "")" }.sorted()
-        return fingerprint(request.toolCalls) == pendingPrint
+        guard fingerprint(request.toolCalls) == pendingPrint else { return false }
+        // Round 10: the approval is bound to every parameter of the call (the headline and the first 600 characters are not
+        // the call). A file that carries digests must match them; one without (an older build's) is judged as before.
+        let requestDigests = request.toolCalls.compactMap(\.digest).sorted()
+        if !requestDigests.isEmpty || request.toolCalls.contains(where: { $0.digest != nil }) {
+            guard requestDigests.count == request.toolCalls.count else { return false }
+            return requestDigests == pending.map { digest(of: $0) }.sorted()
+        }
+        return true
     }
 
     /// Called on Mac to poll for a response to a previously posted request.
@@ -419,7 +489,9 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         // the Approve button sits right there, so anything long or multi-line is
         // flattened, capped, and moved to a category with NO approve action: the
         // person has to open Ari and read the whole thing.
-        let needsReview = request.toolCalls.contains { Self.notificationNeedsFullReview($0.description) }
+        // Round 10: Approve on a notification only for a plain shell command shown in full; a patch, an MCP call, a browser script or
+        // a file write shows a headline on the lock screen and is reviewed in the app.
+        let needsReview = request.toolCalls.contains { Self.notificationNeedsFullReview($0.description) || !Self.notificationMayOfferApprove($0) }
         if needsReview { content.categoryIdentifier = Self.reviewCategoryIdentifier }
 
         if request.toolCalls.isEmpty {

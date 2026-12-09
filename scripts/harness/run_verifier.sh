@@ -52,6 +52,19 @@ try:
 except ValueError:
     pass
 merge += endpoint
+# Round 10: the real remote-approval card rules (the file itself needs UserNotifications and the iCloud container).
+remote_struct = ""
+try:
+    rs = open("Ari/RemoteDispatch/RemoteApprovalManager.swift").read()
+    ra = rs.index("/// Represents a tool approval request synced via iCloud")
+    rb = rs.index("@MainActor\nclass RemoteApprovalManager")
+    sa = rs.index("    static func fingerprint(")
+    sb = rs.index("    /// Called on Mac to poll for a response")
+    na = rs.index("    static let notificationDescriptionLimit")
+    nb = rs.index("    /// One line, no control characters, capped")
+    remote_struct = rs[ra:rb] + "enum RemoteApprovalManager {\n" + rs[sa:sb] + rs[na:nb] + "}\n"
+except ValueError:
+    pass
 # Round 10: the real LAN admission rules (the file itself needs Network, CryptoKit and the app).
 try:
     ls = open("Ari/RemoteDispatch/LANPeerTransport.swift").read()
@@ -62,7 +75,7 @@ except ValueError:
     pass
 sub=open("Ari/CodeSession/SubAgentRunner.swift").read()
 m=re.search(r"enum SubAgentMode: String, Sendable \{.*?\n\}\n",sub,re.S)
-open(out+"/generated_real.swift","w").write("import Foundation\nenum CodeSessionManager {\n"+body+"\n}\n"+merge+m.group(0))
+open(out+"/generated_real.swift","w").write("import Foundation\nimport CryptoKit\nenum CodeSessionManager {\n"+body+"\n}\n"+merge+remote_struct+m.group(0))
 PY
 cp scripts/harness/verifier_stubs.swift "$OUT/stubs.swift"
 cp "$MAIN" "$OUT/main.swift"

@@ -6240,6 +6240,19 @@ struct ChatView: View {
                     .textSelection(.enabled)
             }
 
+            // Everything else the call runs with (patch changes, MCP arguments, the whole script, URLs), round 10
+            if let summary = toolCall.summary {
+                Text(summary)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(40)
+            }
+            if let omitted = toolCall.omittedCharacters, omitted > 0 {
+                Text("\(omitted) more characters are not shown here. Review this call on the Mac.")
+                    .font(.caption2).fontWeight(.semibold).foregroundColor(.red)
+            }
+
             // Content preview for write_file
             if let content = toolCall.content {
                 Text(content)
@@ -6302,25 +6315,23 @@ struct ChatView: View {
     @ViewBuilder
     private func remoteApprovalButtons(request: RemoteApprovalRequest) -> some View {
         HStack(spacing: 10) {
-            Button(action: {
-                RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
-            }) {
-                Text("Approve")
-                    .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(Color.green).cornerRadius(10)
+            // Round 10: Approve is offered only when the card shows every call whole. The old "Always" button is gone: the Mac
+            // only ever approved the calls shown (never a standing setting), so the label promised more than it did.
+            if request.toolCalls.allSatisfy({ RemoteApprovalManager.cardShowsWholeCall($0) }) {
+                Button(action: {
+                    RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
+                }) {
+                    Text("Approve")
+                        .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(Color.green).cornerRadius(10)
+                }
+                .buttonStyle(PlainButtonStyle())
+            } else {
+                Text("Too long to approve here. Open Ari on the Mac.")
+                    .font(.caption).foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PlainButtonStyle())
-
-            Button(action: {
-                RemoteApprovalManager.shared.respondToRequest(request.id, response: .approvedAlways)
-            }) {
-                Text("Always")
-                    .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
-                    .background(Color.blue).cornerRadius(10)
-            }
-            .buttonStyle(PlainButtonStyle())
 
             Button(action: {
                 RemoteApprovalManager.shared.respondToRequest(request.id, response: .rejected)
