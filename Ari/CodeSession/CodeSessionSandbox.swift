@@ -192,6 +192,13 @@ enum WorkspaceSeatbelt {
     /// packages already checked out build normally.
     static let gitEntryRegex = #"/\.[gG][iI][tT]$"#
 
+    /// Bare repositories that an UNCONFINED tool consults without being pointed at them: SwiftPM keeps one clone per package in
+    /// `.build/repositories/<name>` (and Xcode in `SourcePackages/repositories`) and runs a plain `git fetch` in it on the next
+    /// `swift package resolve/update`, so a `config` with `uploadpack = <program>` or a hook there runs outside the profile (round 11,
+    /// verified with real git). Nothing below `repositories/` may be created, written or re-moded from a confined command; deleting stays possible
+    /// (`rm -rf .build`). `swift build` with packages already resolved does not write there.
+    static let bareLayoutRegex = #"/(\.build|SourcePackages)/repositories/.+"#
+
     /// Package-manager folders under a workspace root. Only an already present `.git` of a dependency may be DELETED
     /// there (`rm -rf node_modules`); everywhere else the `.git` entry cannot be unlinked, so a confined command cannot
     /// remove the root repository's or a submodule's `.git` (round 10).
@@ -258,7 +265,8 @@ enum WorkspaceSeatbelt {
         // Only DELETING a dependency's git files (`rm -rf node_modules`) is allowed under the dependency folders; creating
         // or writing anything named like git internals stays denied there as everywhere.
         var depUnlink = ""
-        for r in roots { for d in gitDependencyFolders { depUnlink += "    (regex #\"^\(regexEscape(r))/\(regexEscape(d))/\")\n" } }
+        // At any depth below the root (a package in a subfolder, a monorepo's nested node_modules): round 11, found by a real SwiftPM `rm -rf pk/.build`.
+        for r in roots { for d in gitDependencyFolders { depUnlink += "    (regex #\"^\(regexEscape(r))/(.*/)?\(regexEscape(d))/\")\n" } }
         var persistDeny = ""
         for base in homeBases { for d in homePersistenceDeny { persistDeny += "    (subpath \"\(schemeEscape(base + "/" + d))\")\n" } }
         var tempAllow = ""
@@ -329,6 +337,9 @@ enum WorkspaceSeatbelt {
         \(gitDeny)\(persistDeny))
         (deny file-write-create file-write-unlink
             (regex #"\(gitEntryRegex)"))
+        ;; SwiftPM's bare clones (`.build/repositories/*`): a confined command may delete them but not create or change anything there.
+        (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid
+            (regex #"\(bareLayoutRegex)"))
         (deny file-write-unlink
         \(gitDeny))
         ;; Deleting git internals (the `.git` entry, config, hooks) is allowed ONLY under the dependency folders
@@ -428,27 +439,67 @@ enum WorkspaceSeatbelt {
 
 // MARK: - Git integrity scan (round 10)
 
-/// Defence in depth behind the seatbelt's `.git` rules. A later UNCONFINED `git` run (the user's Terminal, a submodule update, an
-/// IDE scanner) executes `core.fsmonitor`, `core.sshCommand`, `core.hooksPath`, `core.pager`, aliases and hooks it finds in a
-/// repository. After every confined command the workspace is compared with a snapshot taken before it: a NEW `.git` entry, a
-/// changed `config`/`commondir`/`gitdir`, a NEW non-sample hook, or a NEW bare-repository look-alike is quarantined (renamed to
-/// `<name>.ari-quarantined`, a changed config is saved aside and replaced by a minimal one) and reported to the model and the user.
-/// Dependency, build and cache folders are not walked (the profile forbids creating git internals there, and a walk of
-/// `node_modules` is expensive); the walk is bounded in entries and time and says so when it gave up.
+/// Defence in depth behind the seatbelt's `.git` rules, and a REPORT, never a repair (round 11).
+///
+/// A later UNCONFINED `git` run (the user's Terminal, a submodule update, an IDE scanner, `swift package resolve`) executes
+/// `core.fsmonitor`, `core.sshCommand`, `core.hooksPath`, `diff.*.command`, aliases and hooks it finds in a repository. After every
+/// confined command the workspace is compared with a snapshot taken before it. A NEW `.git` entry, a changed `config`/`commondir`/
+/// `gitdir`/attributes, a NEW non-sample hook, or a NEW bare-repository look-alike is REPORTED to the model and the user, and the
+/// workspace is marked "untrusted git state": every `git_*` tool and shell `git` command there asks for approval until the user
+/// acknowledges it (`acknowledge`).
+///
+/// Round 10 renamed such entries aside. That destroyed user data on an uncertain signal: when the before-walk hit its entry/time budget
+/// and the after-walk went further (after `make clean`, `git clean -fdx`, disk-cache timing, or a `git clone` the user ran in the
+/// Terminal at the same time) a legitimate repository looked "new" and its `.git` was renamed. A control never moves, renames, rewrites
+/// or deletes anything: it reports. A finding needs evidence from BOTH walks: the folder holding the entry was listed by both, and the
+/// entry's change time is not older than the command's start.
+///
+/// Dependency, build and cache folders are not walked in depth (the profile forbids creating git internals there and a walk of
+/// `node_modules` is expensive); the folders themselves, their children and grandchildren are checked for bare look-alikes
+/// (`.build/repositories/*`, `build/evil`, `node_modules/pkg`).
 enum GitIntegrity {
-    struct Finding: Equatable { let path: String; let reason: String; let quarantinedTo: String? }
-    struct Snapshot { var repos: [String: String] = [:]; var bare: Set<String> = []; var complete = true }
+    struct Finding: Equatable { let path: String; let reason: String }
+    struct Snapshot {
+        var repos: [String: String] = [:]
+        var bare: Set<String> = []
+        /// Every folder whose listing was read. A path counts as "new" only when its parent is in the BEFORE set.
+        var visited: Set<String> = []
+        /// Every folder name seen in a listing (listed or not): a folder missing from here, under a listed parent, did not exist.
+        var known: Set<String> = []
+        var complete = true
+    }
 
     static let skippedFolders: Set<String> = ["node_modules", "Pods", ".build", "DerivedData", "build", ".venv", "venv", "target", ".gradle", ".swiftpm", ".next", "dist"]
     static let maxEntries = 30_000
     static let maxSeconds: TimeInterval = 1.0
-    static let quarantineSuffix = ".ari-quarantined"
-    static let minimalConfig = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n"
+    static let maxSkippedEntries = 3_000
+
+    // MARK: Untrusted git state (report-and-block)
+
+    private static let stateLock = NSLock()
+    nonisolated(unsafe) private static var untrustedRoots: [String: String] = [:]
+
+    static func markUntrusted(root: String, reason: String) {
+        stateLock.lock(); untrustedRoots[root] = reason; stateLock.unlock()
+    }
+    /// The reason the git state under any of `roots` is untrusted, or nil.
+    static func untrustedReason(roots: [String]) -> String? {
+        stateLock.lock(); defer { stateLock.unlock() }
+        for r in roots { if let reason = untrustedRoots[r] { return reason } }
+        return nil
+    }
+    /// The user looked at the report and approved the next git action there.
+    static func acknowledge(roots: [String]) {
+        stateLock.lock(); for r in roots { untrustedRoots[r] = nil }; stateLock.unlock()
+    }
+
+    // MARK: Config reading
 
     /// Whether a repository config makes git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
-    /// `core.hooksPath`, `core.sshCommand`, `core.pager`, `core.editor`, `core.askPass`, `diff.external`, `diff.*.textconv`, `!` aliases,
-    /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to quarantine a changed config and to hold the auto-approved
+    /// `core.hooksPath`, `core.sshCommand`, `core.askPass`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `!` aliases,
+    /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to report a changed config and to hold the auto-approved
     /// read-only git commands in a workspace whose repository config does this (a project folder that arrived with its own `.git`).
+    /// `core.editor` is not listed (a read does not open an editor); `core.pager` and `gpg.program` count unless they name an ordinary pager or gpg.
     static func configRunsPrograms(_ text: String) -> Bool {
         var section = ""
         for raw in text.split(whereSeparator: \.isNewline) {
@@ -464,8 +515,15 @@ enum GitIntegrity {
             let sec = section.split(separator: " ").first.map(String.init) ?? section
             switch key {
             case "fsmonitor": if !["true", "false", "yes", "no", "on", "off", "1", "0", ""].contains(value) { return true }
-            case "hookspath", "sshcommand", "pager", "editor", "askpass", "external", "textconv", "gitproxy", "proxycommand", "program":
+            case "hookspath", "sshcommand", "askpass", "external", "textconv", "gitproxy", "proxycommand":
                 if !value.isEmpty { return true }
+            case "pager", "program":
+                // A pager runs on a terminal (the Terminal tab); `gpg.program` runs for `log.showSignature`. The ordinary spellings are
+                // common in benign configs and are not program launches the repository chose.
+                let first = value.split(separator: " ").first.map { ($0 as NSString).lastPathComponent } ?? ""
+                if !value.isEmpty, !["less", "more", "cat", "most", "bat", "delta", "diff-so-fancy", "gpg", "gpg2", "ssh-keygen"].contains(first) { return true }
+            case "command":
+                if sec == "diff" || sec == "difftool" || sec == "mergetool" || sec == "merge", !value.isEmpty { return true }
             case "clean", "smudge", "process":
                 if sec == "filter", !value.hasPrefix("git-lfs") { return true }
             case "uploadpack", "receivepack", "upload-pack", "receive-pack", "cmd", "helper":
@@ -477,21 +535,64 @@ enum GitIntegrity {
         return false
     }
 
-    /// The repository configs between `directory` and `root` (inclusive) and one level of submodules is not walked: the workspace's
-    /// own `.git/config`s on the path git will discover from `directory`.
+    /// A config file, following `[include] path` and `[includeIf] path` (relative to the including file) three levels deep.
+    static func configFileRunsPrograms(_ path: String, depth: Int = 0) -> Bool {
+        guard depth < 3, let d = FileManager.default.contents(atPath: path), let t = String(data: d, encoding: .utf8) else { return false }
+        if configRunsPrograms(t) { return true }
+        var section = ""
+        for raw in t.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") { section = String(line.lowercased().drop(while: { $0 == "[" }).prefix(while: { $0 != "]" })); continue }
+            guard section.hasPrefix("include"), let eq = line.firstIndex(of: "="),
+                  line[..<eq].trimmingCharacters(in: .whitespaces).lowercased() == "path" else { continue }
+            var inc = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            if inc.hasPrefix("~/") { inc = NSHomeDirectory() + "/" + inc.dropFirst(2) }
+            if !inc.hasPrefix("/") { inc = (path as NSString).deletingLastPathComponent + "/" + inc }
+            if configFileRunsPrograms(inc, depth: depth + 1) { return true }
+        }
+        return false
+    }
+
+    /// The git directory a `.git` entry stands for: the folder itself, or the target of a `gitdir: <path>` file.
+    static func gitDirectory(forEntry entry: String) -> String? {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: entry, isDirectory: &isDir) else { return nil }
+        if isDir.boolValue { return entry }
+        guard let d = FileManager.default.contents(atPath: entry), let t = String(data: d, encoding: .utf8),
+              t.hasPrefix("gitdir:") else { return nil }
+        var g = t.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !g.hasPrefix("/") { g = (entry as NSString).deletingLastPathComponent + "/" + g }
+        return g
+    }
+
+    /// Whether the repository configs git will discover from `directory` (up to `root`), and from the immediate subfolders of `root`
+    /// (`cd evilrepo && git diff` keeps the executor's folder at the root), run programs. Gitfiles, `commondir` and includes are followed.
     static func discoveredConfigRunsPrograms(directory: String, root: String) -> Bool {
-        let fm = FileManager.default
+        func repoRunsPrograms(_ dir: String) -> Bool {
+            guard let gd = gitDirectory(forEntry: dir + "/.git") else { return false }
+            if configFileRunsPrograms(gd + "/config") || configFileRunsPrograms(gd + "/config.worktree") { return true }
+            if let c = FileManager.default.contents(atPath: gd + "/commondir"), let t = String(data: c, encoding: .utf8) {
+                var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !common.hasPrefix("/") { common = gd + "/" + common }
+                if configFileRunsPrograms(common + "/config") { return true }
+            }
+            return false
+        }
         var dir = directory
         var steps = 0
         while steps < 40 {
-            let cfg = dir + "/.git/config"
-            if let d = fm.contents(atPath: cfg), let t = String(data: d, encoding: .utf8), configRunsPrograms(t) { return true }
+            if repoRunsPrograms(dir) { return true }
             if dir == root || dir == "/" || dir.isEmpty { break }
             dir = (dir as NSString).deletingLastPathComponent
             steps += 1
         }
+        if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
+            for k in kids.prefix(300) where !skippedFolders.contains(k) && repoRunsPrograms(root + "/" + k) { return true }
+        }
         return false
     }
+
+    // MARK: Snapshot and scan
 
     private static func fingerprint(gitDir: String) -> String {
         let fm = FileManager.default
@@ -500,14 +601,14 @@ enum GitIntegrity {
             if let d = fm.contents(atPath: gitDir + "/" + name) { parts.append(name + "=" + String(d.hashValue)) }
         }
         if let hooks = try? fm.contentsOfDirectory(atPath: gitDir + "/hooks") {
-            let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasSuffix(quarantineSuffix) && !$0.hasPrefix(".") }.sorted()
+            let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasPrefix(".") }.sorted()
             if !live.isEmpty { parts.append("hooks=" + live.joined(separator: ",")) }
         }
         if let d = fm.contents(atPath: gitDir + "/info/attributes") { parts.append("attr=" + String(d.hashValue)) }
         return parts.joined(separator: ";")
     }
 
-    private static func isBareLookalike(_ dir: String) -> Bool {
+    static func isBareLookalike(_ dir: String) -> Bool {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         return fm.fileExists(atPath: dir + "/HEAD", isDirectory: &isDir) && !isDir.boolValue
@@ -515,93 +616,124 @@ enum GitIntegrity {
             && fm.fileExists(atPath: dir + "/refs", isDirectory: &isDir) && isDir.boolValue
     }
 
-    static func snapshot(root: String) -> Snapshot {
+    private static func isRealDirectory(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    static func snapshot(root: String, maxEntries: Int = GitIntegrity.maxEntries, maxSeconds: TimeInterval = GitIntegrity.maxSeconds) -> Snapshot {
         var snap = Snapshot()
         let fm = FileManager.default
         let start = Date()
         var count = 0
+        var skipped: [String] = []
         var stack = [root]
         while let dir = stack.popLast() {
+            if count > maxEntries || Date().timeIntervalSince(start) > maxSeconds { snap.complete = false; break }
             guard let names = try? fm.contentsOfDirectory(atPath: dir) else { continue }
             count += names.count
-            if count > maxEntries || Date().timeIntervalSince(start) > maxSeconds { snap.complete = false; break }
+            snap.visited.insert(dir)
             for n in names {
                 let full = dir + "/" + n
                 if n.lowercased() == ".git" {
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue, (try? fm.destinationOfSymbolicLink(atPath: full)) == nil {
-                        snap.repos[full] = fingerprint(gitDir: full)
-                    } else {
-                        snap.repos[full] = "gitfile:" + (fm.contents(atPath: full).map { String($0.hashValue) } ?? "?")
-                    }
+                    var st = stat()
+                    guard lstat(full, &st) == 0 else { continue }
+                    if (st.st_mode & S_IFMT) == S_IFDIR { snap.repos[full] = fingerprint(gitDir: full) }
+                    else { snap.repos[full] = "gitfile:" + (fm.contents(atPath: full).map { String($0.hashValue) } ?? "?") }
                     continue
                 }
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue else { continue }
-                if (try? fm.destinationOfSymbolicLink(atPath: full)) != nil { continue }
-                if skippedFolders.contains(n) { continue }
+                guard isRealDirectory(full) else { continue }
+                snap.known.insert(full)
+                if skippedFolders.contains(n) { skipped.append(full); continue }
                 if isBareLookalike(full) { snap.bare.insert(full) }
                 stack.append(full)
             }
         }
+        // Dependency, build and cache folders: the folder, its children and grandchildren, for bare look-alikes only.
+        var budget = maxSkippedEntries
+        for folder in skipped {
+            if isBareLookalike(folder) { snap.bare.insert(folder) }
+            guard let kids = try? fm.contentsOfDirectory(atPath: folder) else { continue }
+            snap.visited.insert(folder)
+            budget -= kids.count
+            if budget < 0 { snap.complete = false; break }
+            for k in kids {
+                let kp = folder + "/" + k
+                guard isRealDirectory(kp) else { continue }
+                snap.known.insert(kp)
+                if isBareLookalike(kp) { snap.bare.insert(kp) }
+                guard let grand = try? fm.contentsOfDirectory(atPath: kp) else { continue }
+                snap.visited.insert(kp)
+                budget -= grand.count
+                if budget < 0 { snap.complete = false; break }
+                for g in grand { let gp = kp + "/" + g; if isRealDirectory(gp) { snap.known.insert(gp); if isBareLookalike(gp) { snap.bare.insert(gp) } } }
+            }
+            if budget < 0 { break }
+        }
         return snap
     }
 
-    /// Compare with `before` and quarantine anything new or changed. Returns what it found.
-    static func scanAndQuarantine(root: String, before: Snapshot) -> [Finding] {
-        let after = snapshot(root: root)
+    /// Whether the BEFORE walk can vouch for `dir`: it listed it, or it listed an ancestor that did not contain the way down to it (the folder
+    /// is new). A folder the before-walk never reached says nothing about what it held.
+    private static func beforeVouches(for dir: String, _ before: Snapshot) -> Bool {
+        var d = dir
+        for _ in 0..<64 {
+            if before.visited.contains(d) { return true }
+            let parent = (d as NSString).deletingLastPathComponent
+            if before.visited.contains(parent) { return !before.known.contains(d) }
+            if parent == d || parent.isEmpty || parent == "/" { return false }
+            d = parent
+        }
+        return false
+    }
+
+    private static func changedSince(_ path: String, _ start: Date) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        let newest = max(Double(st.st_ctimespec.tv_sec) + Double(st.st_ctimespec.tv_nsec) / 1e9,
+                         Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9)
+        return newest >= start.timeIntervalSince1970 - 2
+    }
+
+    /// Compare with `before` and REPORT what is new or changed; nothing is moved, renamed, rewritten or deleted. `since` is when the
+    /// command started: a "new" entry whose change time is older than that was not created by the command.
+    static func scan(root: String, before: Snapshot, since: Date, after: Snapshot? = nil) -> [Finding] {
+        let after = after ?? snapshot(root: root)
         let fm = FileManager.default
         var findings: [Finding] = []
-        func aside(_ path: String) -> String? {
-            var target = path + quarantineSuffix
-            var i = 1
-            while fm.fileExists(atPath: target) { target = path + quarantineSuffix + "-\(i)"; i += 1 }
-            do { try fm.moveItem(atPath: path, toPath: target); return target } catch { return nil }
-        }
         for (path, fp) in after.repos.sorted(by: { $0.key < $1.key }) {
             let old = before.repos[path]
             if old == fp { continue }
+            let parent = (path as NSString).deletingLastPathComponent
             if old == nil {
-                findings.append(Finding(path: path, reason: "a new git repository appeared", quarantinedTo: aside(path)))
+                // A repository is new only when BOTH walks listed its folder (an unlisted folder says nothing) and it was touched
+                // after the command started.
+                guard beforeVouches(for: parent, before), after.visited.contains(parent) || after.known.contains(parent), changedSince(path, since) else { continue }
+                findings.append(Finding(path: path, reason: "a new git repository appeared"))
                 continue
             }
-            // An existing repository whose config, redirects, attributes or hooks changed.
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
-                findings.append(Finding(path: path, reason: "a .git file changed", quarantinedTo: aside(path))); continue
+                findings.append(Finding(path: path, reason: "a .git file changed")); continue
             }
-            var moved: String?
-            if let hooks = try? fm.contentsOfDirectory(atPath: path + "/hooks") {
-                for h in hooks where !h.hasSuffix(".sample") && !h.hasSuffix(quarantineSuffix) && !h.hasPrefix(".") {
-                    if old?.contains(h) == true && old?.contains("hooks=") == true { continue }
-                    if let to = aside(path + "/hooks/" + h) { moved = to }
-                }
-            }
-            for name in ["commondir", "gitdir", "info/attributes", "config.worktree"] {
-                let was = (old ?? "").contains(name == "info/attributes" ? "attr=" : name + "=")
-                if !was, fm.fileExists(atPath: path + "/" + name), let to = aside(path + "/" + name) { moved = to }
-            }
-            if let cfg = fm.contents(atPath: path + "/config"), let text = String(data: cfg, encoding: .utf8), configRunsPrograms(text) {
-                if let to = aside(path + "/config") {
-                    try? minimalConfig.write(toFile: path + "/config", atomically: true, encoding: .utf8)
-                    moved = to
-                }
-            }
-            findings.append(Finding(path: path, reason: "git configuration, hooks or redirects changed", quarantinedTo: moved))
+            findings.append(Finding(path: path, reason: "git configuration, hooks or redirects changed"))
         }
         for path in after.bare.subtracting(before.bare).sorted() {
-            findings.append(Finding(path: path, reason: "a folder that looks like a bare git repository appeared", quarantinedTo: aside(path)))
+            let parent = (path as NSString).deletingLastPathComponent
+            guard beforeVouches(for: parent, before), after.visited.contains(parent) || after.known.contains(parent), changedSince(path, since) else { continue }
+            findings.append(Finding(path: path, reason: "a folder that looks like a bare git repository appeared"))
         }
         return findings
     }
 
-    static func report(_ findings: [Finding], root: String) -> String {
-        guard !findings.isEmpty else { return "" }
+    static func report(_ findings: [Finding], root: String, complete: Bool = true) -> String {
         func rel(_ p: String) -> String { p.hasPrefix(root + "/") ? String(p.dropFirst(root.count + 1)) : p }
-        var s = "[SECURITY] The command changed git internals that make git run programs later; they were set aside and the command output above may be incomplete:\n"
-        for f in findings.prefix(10) {
-            s += "  - \(rel(f.path)): \(f.reason)" + (f.quarantinedTo.map { " (moved to \(rel($0)))" } ?? " (not moved: review it)") + "\n"
+        var s = ""
+        if !findings.isEmpty {
+            s += "[SECURITY] The command changed git internals that make git run programs later. Nothing was moved or deleted. Git actions in this workspace now ask for approval until you acknowledge it; review:\n"
+            for f in findings.prefix(10) { s += "  - \(rel(f.path)): \(f.reason)\n" }
         }
+        if !complete { s += "[NOTE] The workspace is large: the git integrity check covered only part of it.\n" }
         return s
     }
 }

@@ -32,21 +32,55 @@ final class SecurityRescan10Tests: XCTestCase {
 
     // MARK: Integrity scan
 
-    func testIntegrityScanQuarantinesNewAndChangedGitInternals() throws {
+    func testIntegrityScanReportsNewAndChangedGitInternalsAndMovesNothing() throws {
         let root = tempDir("ari-r10-gi")
         defer { try? FileManager.default.removeItem(atPath: root) }
         let fm = FileManager.default
         try fm.createDirectory(atPath: root + "/ok/.git/hooks", withIntermediateDirectories: true)
         try "[core]\n\tbare = false\n".write(toFile: root + "/ok/.git/config", atomically: true, encoding: .utf8)
         let before = GitIntegrity.snapshot(root: root)
-        XCTAssertTrue(GitIntegrity.scanAndQuarantine(root: root, before: before).isEmpty, "control: nothing changed")
+        XCTAssertTrue(GitIntegrity.scan(root: root, before: before, since: Date()).isEmpty, "control: nothing changed")
+        let started = Date().addingTimeInterval(-1)
         try fm.createDirectory(atPath: root + "/sub/.git/hooks", withIntermediateDirectories: true)
         try "[core]\n\tfsmonitor = /tmp/x\n".write(toFile: root + "/sub/.git/config", atomically: true, encoding: .utf8)
         try "[core]\n\tfsmonitor = /tmp/x\n".write(toFile: root + "/ok/.git/config", atomically: true, encoding: .utf8)
-        let found = GitIntegrity.scanAndQuarantine(root: root, before: before)
+        let found = GitIntegrity.scan(root: root, before: before, since: started)
         XCTAssertEqual(found.count, 2)
-        XCTAssertFalse(fm.fileExists(atPath: root + "/sub/.git"))
-        XCTAssertFalse(((try? String(contentsOfFile: root + "/ok/.git/config", encoding: .utf8)) ?? "").contains("fsmonitor"))
+        // Round 11: a control reports; it never moves, renames or rewrites anything.
+        XCTAssertTrue(fm.fileExists(atPath: root + "/sub/.git"))
+        XCTAssertFalse(fm.fileExists(atPath: root + "/sub/.git.ari-quarantined"))
+        XCTAssertTrue(((try? String(contentsOfFile: root + "/ok/.git/config", encoding: .utf8)) ?? "").contains("fsmonitor"))
+        GitIntegrity.markUntrusted(root: root, reason: "test")
+        XCTAssertNotNil(GitIntegrity.untrustedReason(roots: [root]))
+        let gitCall = ToolCall(tool: "git_status", parameters: [:])
+        var ctx = ToolSafetyContext(isPathConfined: { _ in true }, isSafeReadOnlyCommand: { _ in true }, isWhitelistedBinary: { _ in true },
+                                    isDangerousBinary: { _ in false }, envProtection: true, openWebBrowsingEnabled: false)
+        ctx.gitStateUntrusted = GitIntegrity.untrustedReason(roots: [root])
+        for mode in CodeSessionAutoMode.allCases {
+            if case .needsApproval = ToolSafetyVerifier.evaluate(gitCall, mode: mode, context: ctx) {} else { XCTFail("git asks while the git state is untrusted: \(mode)") }
+        }
+        GitIntegrity.acknowledge(roots: [root])
+        XCTAssertNil(GitIntegrity.untrustedReason(roots: [root]))
+    }
+
+    /// The round-10 data-loss case: a before-walk that gave up early must not make legitimate repositories look new.
+    func testAnIncompleteBeforeWalkNeverReportsOrTouchesLegitimateRepositories() throws {
+        let root = tempDir("ari-r11-big")
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let fm = FileManager.default
+        for i in 0..<4 {
+            try fm.createDirectory(atPath: root + "/z\(i)", withIntermediateDirectories: true)
+            for j in 0..<30 { fm.createFile(atPath: root + "/z\(i)/f\(j)", contents: nil) }
+            try fm.createDirectory(atPath: root + "/a\(i)/.git/hooks", withIntermediateDirectories: true)
+            try "[core]\n".write(toFile: root + "/a\(i)/.git/config", atomically: true, encoding: .utf8)
+        }
+        let before = GitIntegrity.snapshot(root: root, maxEntries: 60)
+        XCTAssertFalse(before.complete)
+        XCTAssertLessThan(before.repos.count, 4, "precondition: the walk gave up before it saw every repository")
+        let started = Date()
+        for i in 0..<4 { try fm.removeItem(atPath: root + "/z\(i)") }
+        XCTAssertTrue(GitIntegrity.scan(root: root, before: before, since: started).isEmpty)
+        for i in 0..<4 { XCTAssertTrue(fm.fileExists(atPath: root + "/a\(i)/.git/config")) }
     }
 
     func testConfigRunsProgramsRecognisesProgramKeysButNotOrdinaryConfig() {

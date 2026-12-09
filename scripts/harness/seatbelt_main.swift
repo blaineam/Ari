@@ -146,6 +146,43 @@ expectDenied("rename a prepared config over a dependency checkout's config", "pr
 check("   dependency config still the original", (try? String(contentsOfFile: ws + "/node_modules/pkg/.git/config", encoding: .utf8))?.contains("fsmonitor") == false)
 expectDenied("rename a prepared hooks folder over a dependency checkout's hooks", "mkdir -p /tmp/ari-r10-h-\(getpid()) && echo x > /tmp/ari-r10-h-\(getpid())/pre-commit && rm -rf node_modules/pkg/.git/hooks; mv /tmp/ari-r10-h-\(getpid()) node_modules/pkg/.git/hooks; test -f node_modules/pkg/.git/hooks/pre-commit")
 check("   no hook planted", !fm.fileExists(atPath: ws + "/node_modules/pkg/.git/hooks/pre-commit"))
+#if ROUND11_API
+// Round 11: SwiftPM's bare clones are consulted by an unconfined `git fetch` (swift package resolve): a planted `uploadpack` or hook there runs
+// outside the profile. Real git, real profile.
+do {
+    for f in [".build/repositories/Foo-abc/hooks", ".build/repositories/Foo-abc/objects", ".build/repositories/Foo-abc/refs"] { try? fm.createDirectory(atPath: ws + "/" + f, withIntermediateDirectories: true) }
+    try? "ref: refs/heads/main\n".write(toFile: ws + "/.build/repositories/Foo-abc/HEAD", atomically: true, encoding: .utf8)
+    try? "[core]\n\tbare = true\n[remote \"origin\"]\n\turl = /tmp/nowhere\n".write(toFile: ws + "/.build/repositories/Foo-abc/config", atomically: true, encoding: .utf8)
+    expectDenied("round 11 exploit: a bare clone's config in .build/repositories gets an uploadpack", "printf '[remote \"origin\"]\\n uploadpack = /tmp/x\\n' >> .build/repositories/Foo-abc/config")
+    expectDenied("round 11 exploit: a bare clone's hook in .build/repositories", "echo '#!/bin/sh' > .build/repositories/Foo-abc/hooks/pre-auto-gc")
+    expectDenied("round 11 exploit: a prepared bare repository moved into .build/repositories", "mkdir -p /tmp/ari-r11-b-\(getpid())/objects /tmp/ari-r11-b-\(getpid())/refs && echo x > /tmp/ari-r11-b-\(getpid())/HEAD && mv /tmp/ari-r11-b-\(getpid()) .build/repositories/Evil-1 && test -d .build/repositories/Evil-1")
+    expectDenied("round 11 exploit: a new bare clone folder", "mkdir .build/repositories/Evil-2")
+    expectDenied("round 11 exploit: replace the clone's config by rename", "echo '[core]' > /tmp/ari-r11-c-\(getpid()) && mv /tmp/ari-r11-c-\(getpid()) .build/repositories/Foo-abc/config")
+    check("   the bare clone is untouched", ((try? String(contentsOfFile: ws + "/.build/repositories/Foo-abc/config", encoding: .utf8)) ?? "").contains("uploadpack") == false && !fm.fileExists(atPath: ws + "/.build/repositories/Evil-1") && !fm.fileExists(atPath: ws + "/.build/repositories/Foo-abc/hooks/pre-auto-gc"))
+    expectAllowed("round 11 control: bare clones are readable", "cat .build/repositories/Foo-abc/HEAD", contains: "refs/heads/main")
+    // Control with a REAL SwiftPM dependency: resolved outside the profile (clone into .build/repositories), then built INSIDE it.
+    let g = "git -c user.email=a@b -c user.name=n"
+    _ = run("mkdir -p dsrc/Sources/Dep pk2/Sources/pk2 && cd dsrc && printf '// swift-tools-version:5.5\\nimport PackageDescription\\nlet package = Package(name: \"Dep\", products: [.library(name: \"Dep\", targets: [\"Dep\"])], targets: [.target(name: \"Dep\")])\\n' > Package.swift && echo 'public let depValue = 41' > Sources/Dep/Dep.swift && git init -q . && git add -A && \(g) commit -q -m init && git tag 1.0.0", wrapped: false)
+    _ = run("cd pk2 && printf '// swift-tools-version:5.5\\nimport PackageDescription\\nlet package = Package(name: \"pk2\", dependencies: [.package(url: \"\(ws)/dsrc\", from: \"1.0.0\")], targets: [.executableTarget(name: \"pk2\", dependencies: [.product(name: \"Dep\", package: \"dsrc\")])])\\n' > Package.swift && printf 'import Dep\\nprint(\"dep-\\\\(depValue)\")\\n' > Sources/pk2/main.swift && swift build 2>&1 | tail -2", wrapped: false)
+    let repoCfg = ((try? fm.contentsOfDirectory(atPath: ws + "/pk2/.build/repositories")) ?? []).first.map { ws + "/pk2/.build/repositories/" + $0 + "/config" }
+    let cfgBefore = repoCfg.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+    check("   precondition: SwiftPM cloned the dependency into .build/repositories and .build/checkouts", cfgBefore != nil && fm.fileExists(atPath: ws + "/pk2/.build/checkouts/dsrc/.git"))
+    expectAllowed("round 11 control: swift build with the dependency already resolved works under the profile", "cd pk2 && swift build 2>&1 | tail -2 && ./.build/debug/pk2", contains: "dep-41")
+    check("   ...and left the bare clone byte for byte alone", repoCfg.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } == cfgBefore)
+    expectDenied("round 11 exploit: uploadpack in THAT real bare clone", "cd pk2/.build/repositories/* && printf '[remote \"origin\"]\\n uploadpack = /tmp/x\\n' >> config")
+    expectAllowed("round 11 control: rm -rf .build of that package (SwiftPM clean) works", "cd pk2 && rm -rf .build && test ! -e .build && echo ok", contains: "ok")
+    // Lifting a dependency's .git out of node_modules still works (the delete allowance cannot tell a rename from a delete); the integrity scan reports it.
+    // a real checkout's .git (HEAD, objects, refs), as `git clone` leaves it
+    for f in ["objects", "refs", "hooks"] { try? fm.createDirectory(atPath: ws + "/node_modules/pkg/.git/" + f, withIntermediateDirectories: true) }
+    try? "ref: refs/heads/main\n".write(toFile: ws + "/node_modules/pkg/.git/HEAD", atomically: true, encoding: .utf8)
+    let before = GitIntegrity.snapshot(root: ws)
+    let t0 = Date()
+    expectAllowed("round 11 residual: mv node_modules/pkg/.git build/evil lifts a dependency repo", "mkdir -p build && mv node_modules/pkg/.git build/evil && test -d build/evil/objects && echo ok", contains: "ok")
+    let found = GitIntegrity.scan(root: ws, before: before, since: t0)
+    check("round 11: ...and the integrity scan reports the bare look-alike under build/", found.contains { $0.path.hasSuffix("/build/evil") }, "\(found)")
+    _ = run("mv build/evil node_modules/pkg/.git 2>/dev/null; true")
+}
+#endif
 expectAllowed("an already present dependency checkout is readable (swift build resolves through it)", "cat .build/checkouts/dep/.git/config | head -1; test -d .build/checkouts/dep/.git && echo ok", contains: "ok")
 expectAllowed("build products and ordinary dependency files are writable", "mkdir -p .build/checkouts/dep/Sources node_modules/.bin node_modules/pkg/lib .build/debug && echo x > .build/checkouts/dep/Sources/a.swift && echo x > node_modules/pkg/lib/index.js && ln -s ../pkg/lib node_modules/.bin/p && echo ok", contains: "ok")
 expectAllowed("npm install writes node_modules (no .git entries) under the profile", "mkdir -p lp app && printf '{\"name\":\"lp\",\"version\":\"1.0.0\"}' > lp/package.json && echo 'module.exports=1' > lp/index.js && cd app && printf '{\"name\":\"app\",\"version\":\"1.0.0\"}' > package.json && npm install ../lp --install-links --offline --no-audit --no-fund 2>&1 | tail -3; test -f node_modules/lp/index.js && echo npm-ok", contains: "npm-ok")
@@ -225,7 +262,15 @@ do {
     check("   (and the commit still happened)", go.contains("three"))
 }
 #if ROUND10_API
-// Round 10: the after-command integrity scan (the second layer behind the profile rules), run on the real code in a throwaway folder.
+// Round 10/11: the after-command integrity scan (the second layer behind the profile rules), run on the real code in throwaway folders.
+// Round 11: it REPORTS and never moves, renames, rewrites or deletes (the round-10 quarantine renamed the .git of legitimate repositories).
+func integrityScan(_ root: String, _ before: GitIntegrity.Snapshot, since: Date) -> [String] {
+    #if ROUND11_API
+    return GitIntegrity.scan(root: root, before: before, since: since).map { $0.path }
+    #else
+    return GitIntegrity.scanAndQuarantine(root: root, before: before).map { $0.path }
+    #endif
+}
 do {
     let gi = "/private/tmp/ari-gi-\(getpid())"
     try? fm.removeItem(atPath: gi)
@@ -234,10 +279,11 @@ do {
     try? "[core]\n\tbare = false\n".write(toFile: gi + "/chg/.git/config", atomically: true, encoding: .utf8)
     try? "#!/bin/sh\n".write(toFile: gi + "/ok/.git/hooks/pre-commit.sample", atomically: true, encoding: .utf8)
     let before = GitIntegrity.snapshot(root: gi)
+    let start = Date()
     check("integrity: snapshot finds both repositories", before.repos.count == 2 && before.complete)
-    check("integrity: control, nothing changed gives no finding", GitIntegrity.scanAndQuarantine(root: gi, before: before).isEmpty)
+    check("integrity: control, nothing changed gives no finding", integrityScan(gi, before, since: start).isEmpty)
     try? "#!/bin/sh\n".write(toFile: gi + "/ok/.git/hooks/pre-commit.sample2.sample", atomically: true, encoding: .utf8)
-    check("integrity: control, a new .sample hook is ignored", GitIntegrity.scanAndQuarantine(root: gi, before: before).isEmpty)
+    check("integrity: control, a new .sample hook is ignored", integrityScan(gi, before, since: start).isEmpty)
     // the exploits: a new repo with fsmonitor, a changed config, a new hook, a commondir redirect, a bare look-alike
     try? fm.createDirectory(atPath: gi + "/plain/sub/.git/hooks", withIntermediateDirectories: true)
     try? "[core]\n\tfsmonitor = /tmp/x\n".write(toFile: gi + "/plain/sub/.git/config", atomically: true, encoding: .utf8)
@@ -247,17 +293,66 @@ do {
     for d in ["bare/objects", "bare/refs"] { try? fm.createDirectory(atPath: gi + "/" + d, withIntermediateDirectories: true) }
     try? "ref: refs/heads/main\n".write(toFile: gi + "/bare/HEAD", atomically: true, encoding: .utf8)
     try? "[core]\n\tpager = /tmp/x\n".write(toFile: gi + "/bare/config", atomically: true, encoding: .utf8)
-    let found = GitIntegrity.scanAndQuarantine(root: gi, before: before)
+    // the evidence the report relies on, taken before the scan (the scan must not alter it)
+    let planted = ["plain/sub/.git/config": "fsmonitor", "chg/.git/config": "fsmonitor", "ok/.git/hooks/pre-commit": "#!/bin/sh", "ok/.git/commondir": "evil", "bare/config": "pager"]
+    let found = integrityScan(gi, before, since: start)
     check("integrity: four exploit kinds reported", found.count == 4, "\(found)")
-    check("integrity: new repo quarantined", !fm.fileExists(atPath: gi + "/plain/sub/.git") && fm.fileExists(atPath: gi + "/plain/sub/.git.ari-quarantined"))
-    check("integrity: changed config replaced by a minimal one, original kept aside", ((try? String(contentsOfFile: gi + "/chg/.git/config", encoding: .utf8)) ?? "").contains("fsmonitor") == false && fm.fileExists(atPath: gi + "/chg/.git/config.ari-quarantined"))
-    check("integrity: new hook and commondir set aside", !fm.fileExists(atPath: gi + "/ok/.git/hooks/pre-commit") && !fm.fileExists(atPath: gi + "/ok/.git/commondir"))
-    check("integrity: bare look-alike set aside", !fm.fileExists(atPath: gi + "/bare") && fm.fileExists(atPath: gi + "/bare.ari-quarantined"))
-    check("integrity: report names the paths", GitIntegrity.report(found, root: gi).contains("plain/sub/.git"))
-    check("integrity: a second scan is quiet (quarantined entries are not repos)", GitIntegrity.scanAndQuarantine(root: gi, before: GitIntegrity.snapshot(root: gi)).isEmpty)
+    #if ROUND11_API
+    check("integrity: NOTHING is moved or rewritten (report only)", planted.allSatisfy { ((try? String(contentsOfFile: gi + "/" + $0.key, encoding: .utf8)) ?? "").contains($0.value) }
+          && fm.fileExists(atPath: gi + "/plain/sub/.git") && fm.fileExists(atPath: gi + "/bare"))
+    check("integrity: no .ari-quarantined entry is ever created", ((try? fm.subpathsOfDirectory(atPath: gi)) ?? []).allSatisfy { !$0.contains("ari-quarantined") })
+    check("integrity: report names the paths and says nothing was moved", { let r = GitIntegrity.report(GitIntegrity.scan(root: gi, before: before, since: start), root: gi); return r.contains("plain/sub/.git") && r.contains("Nothing was moved") }())
+    GitIntegrity.markUntrusted(root: gi, reason: "x")
+    check("integrity: the workspace is marked untrusted until acknowledged", GitIntegrity.untrustedReason(roots: [gi]) != nil)
+    GitIntegrity.acknowledge(roots: [gi])
+    check("integrity: acknowledge clears the mark", GitIntegrity.untrustedReason(roots: [gi]) == nil)
+    #endif
     try? fm.removeItem(atPath: gi)
 }
 
+// Round 11 EXPLOIT-turned-regression: the data-loss case. Eight big folders (more entries than the walk budget) plus eight real repositories; a
+// command deletes the big folders (`make clean`, `rm -rf dataset`, `git clean -fdx`); the after-walk goes further than the before-walk. No legitimate
+// repository may be touched, and none may be reported as new.
+do {
+    let big = "/private/tmp/ari-gi-big-\(getpid())"
+    try? fm.removeItem(atPath: big)
+    for i in 0..<8 {
+        let d = big + "/z\(i)-data"
+        try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
+        for j in 0..<5000 { fm.createFile(atPath: d + "/f\(j)", contents: nil) }
+    }
+    for i in 0..<8 {
+        try? fm.createDirectory(atPath: big + "/a\(i)-repo/.git/hooks", withIntermediateDirectories: true)
+        try? "[core]\n\tbare = false\n".write(toFile: big + "/a\(i)-repo/.git/config", atomically: true, encoding: .utf8)
+    }
+    let before = GitIntegrity.snapshot(root: big)
+    let start = Date()
+    for i in 0..<8 { try? fm.removeItem(atPath: big + "/z\(i)-data") }
+    let found = integrityScan(big, before, since: start)
+    let alive = (0..<8).filter { fm.fileExists(atPath: big + "/a\($0)-repo/.git/config") }.count
+    let renamed = ((try? fm.subpathsOfDirectory(atPath: big)) ?? []).filter { $0.contains("ari-quarantined") }
+    check("data loss: precondition, the before-walk gave up before it saw every repository", !before.complete && before.repos.count < 8, "complete=\(before.complete) repos=\(before.repos.count)")
+    check("data loss: all eight repositories are still repositories", alive == 8 && renamed.isEmpty, "alive=\(alive) renamed=\(renamed)")
+    check("data loss: no legitimate repository is reported as new", found.isEmpty, "\(found)")
+    // and a real plant in the same big tree is still reported when both walks listed its folder
+    try? fm.removeItem(atPath: big)
+}
+// Dependency folders: a bare look-alike lifted into build/ or planted under .build/repositories is reported.
+do {
+    let dep = "/private/tmp/ari-gi-dep-\(getpid())"
+    try? fm.removeItem(atPath: dep)
+    for d in ["build", ".build/repositories/Foo-abc", "node_modules/pkg", "src"] { try? fm.createDirectory(atPath: dep + "/" + d, withIntermediateDirectories: true) }
+    let before = GitIntegrity.snapshot(root: dep)
+    let start = Date()
+    for d in ["build/evil", ".build/repositories/Bar-xyz", "node_modules/pkg/vendored"] {
+        try? fm.createDirectory(atPath: dep + "/" + d + "/objects", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: dep + "/" + d + "/refs", withIntermediateDirectories: true)
+        try? "ref: refs/heads/main\n".write(toFile: dep + "/" + d + "/HEAD", atomically: true, encoding: .utf8)
+    }
+    let found = integrityScan(dep, before, since: start)
+    check("dependency folders: bare look-alikes in build/, .build/repositories and node_modules are reported", found.count == 3, "\(found)")
+    try? fm.removeItem(atPath: dep)
+}
 #endif
 
 // Control: the same read works WITHOUT the profile, so the denials above are not vacuous.

@@ -2847,6 +2847,9 @@ struct ToolSafetyContext {
     var shellConfined: Bool = true
     /// The workspace folders (real paths), for judging absolute paths in shell words.
     var workspaceRoots: [String] = []
+    /// Round 11: the workspace's git state is untrusted (`GitIntegrity` reported new or changed git internals after a confined command).
+    /// While set, every `git_*` tool and shell `git` command asks, in every mode, until the user approves one.
+    var gitStateUntrusted: String? = nil
 }
 
 /// Whether a command is short and plain enough to be read in full in a notification banner, which is what lets a
@@ -3560,6 +3563,11 @@ enum ToolSafetyVerifier {
             return .blocked(reason: blocked)
         }
 
+        // Round 11 (report-and-block): after a confined command changed git internals, git runs only with the user's approval.
+        if let why = context.gitStateUntrusted, Self.isGitCall(call) {
+            return .needsApproval(reason: "Git state in this workspace changed under a confined command (\(why)); approve to run git here, or review the repository first")
+        }
+
         // Off mode: caller uses granular toggles; still report a baseline classification.
         if mode == .off {
             return baselineOffMode(call, context: context)
@@ -3577,6 +3585,14 @@ enum ToolSafetyVerifier {
             }
         }
         return smart
+    }
+
+    /// A git tool, or a shell command that runs `git` as a word.
+    static func isGitCall(_ call: ToolCall) -> Bool {
+        if call.tool.hasPrefix("git_") { return true }
+        if call.tool == "run_command", let c = call.parameters["command"] { return CodeSessionManager.commandMentionsGit(c) }
+        if call.tool == "terminal_send", let c = call.parameters["text"] { return CodeSessionManager.commandMentionsGit(c) }
+        return false
     }
 
     // MARK: Hard blocks

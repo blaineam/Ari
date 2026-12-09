@@ -749,8 +749,10 @@ class ShellExecutor {
         // Round 10: snapshot the git internals of the workspace so anything a confined command planted for a later UNCONFINED git
         // run (fsmonitor, hooks, redirects) is detected and set aside afterwards, whatever the seatbelt rules missed.
         let gitBefore: GitIntegrity.Snapshot? = seatbelt ? await Task.detached(priority: .userInitiated) { GitIntegrity.snapshot(root: root) }.value : nil
+        let commandStart = Date()
 
         var result: CommandResult
+        do {
         // Prefer helper whenever present — App Sandbox makes Process shells fragile.
         if Self.isHelperInstalled {
             do {
@@ -783,12 +785,16 @@ class ShellExecutor {
             onOutput?("[shell: process (install Shell Helper for reliable CLI)]\n", false)
             result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, agent: confined, onOutput: onOutput)
         }
+        } catch {
+            // Round 11: a timeout, a cancel or any other error still gets the integrity check (the helper's task cannot be killed, so a
+            // command that plants something and then sleeps past the timeout used to be scanned never).
+            if let before = gitBefore { _ = await Self.checkGitIntegrity(root: root, before: before, since: commandStart, onOutput: onOutput) }
+            throw error
+        }
 
         if let before = gitBefore {
-            let findings = await Task.detached(priority: .userInitiated) { GitIntegrity.scanAndQuarantine(root: root, before: before) }.value
-            let note = GitIntegrity.report(findings, root: root)
+            let note = await Self.checkGitIntegrity(root: root, before: before, since: commandStart, onOutput: onOutput)
             if !note.isEmpty {
-                onOutput?(note, true)
                 result = CommandResult(command: result.command, exitCode: result.exitCode == 0 ? 1 : result.exitCode, stdout: result.stdout,
                                        stderr: result.stderr + (result.stderr.isEmpty ? "" : "\n") + note, duration: result.duration)
             }
@@ -801,6 +807,21 @@ class ShellExecutor {
         }
 
         return result
+    }
+
+    /// Round 11: compares the workspace's git internals with the snapshot taken before the command and REPORTS (never repairs) what is new
+    /// or changed. A finding marks the workspace "untrusted git state": git actions there ask until the user acknowledges.
+    private static func checkGitIntegrity(root: String, before: GitIntegrity.Snapshot, since: Date, onOutput: OutputHandler?) async -> String {
+        let (findings, complete) = await Task.detached(priority: .userInitiated) { () -> ([GitIntegrity.Finding], Bool) in
+            let after = GitIntegrity.snapshot(root: root)
+            return (GitIntegrity.scan(root: root, before: before, since: since, after: after), before.complete && after.complete)
+        }.value
+        if !findings.isEmpty {
+            GitIntegrity.markUntrusted(root: root, reason: findings.prefix(3).map { ($0.path as NSString).lastPathComponent + ": " + $0.reason }.joined(separator: "; "))
+        }
+        let note = GitIntegrity.report(findings, root: root, complete: complete || findings.isEmpty)
+        if !findings.isEmpty { onOutput?(note, true) }
+        return findings.isEmpty ? "" : note
     }
 
     /// Process under App Sandbox only — **no nested seatbelt**.

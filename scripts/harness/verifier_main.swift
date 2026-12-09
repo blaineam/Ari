@@ -699,5 +699,39 @@ for m in [CodeSessionAutoMode.smart, .full] {
     check9("R11 CONTROL [\(m)] view_image shot.png is", run("view_image", ["path": "shot.png"], mode: m).isAutoApprovable)
 }
 
+// Round 11: report-and-block and the config rules behind the auto-approved git reads
+do {
+    var c = ctx(); c.gitStateUntrusted = "x/.git: a new git repository appeared"
+    for m in CodeSessionAutoMode.allCases {
+        for (tool, params) in [("git_status", [:]), ("git_diff", [:]), ("git_commit", ["message": "m"]), ("run_command", ["command": "git status"]), ("run_command", ["command": "cd src && git log"]), ("terminal_send", ["text": "git diff"])] as [(String, [String: String])] {
+            if case .needsApproval = ToolSafetyVerifier.evaluate(ToolCall(tool: tool, parameters: params), mode: m, context: c) { check9("R11 EXPLOIT [\(m)] untrusted git state: \(tool) \(params) asks", true) }
+            else { check9("R11 EXPLOIT [\(m)] untrusted git state: \(tool) \(params) asks", false) }
+        }
+        check9("R11 CONTROL [\(m)] untrusted git state does not hold a non-git read", ToolSafetyVerifier.evaluate(ToolCall(tool: "read_file", parameters: ["path": "a.txt"]), mode: m, context: c).isAutoApprovable)
+    }
+    check9("R11 CONTROL a trusted workspace still auto-approves git_status in smart", ToolSafetyVerifier.evaluate(ToolCall(tool: "git_status", parameters: [:]), mode: .smart, context: ctx()).isAutoApprovable)
+    let fm = FileManager.default
+    let g = "/private/tmp/ari-r11-cfg-\(getpid())"
+    try? fm.removeItem(atPath: g)
+    try? fm.createDirectory(atPath: g + "/evil/.git", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: g + "/gf", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: g + "/real", withIntermediateDirectories: true)
+    try? "[diff \"x\"]\n\tcommand = /tmp/evil\n".write(toFile: g + "/evil/.git/config", atomically: true, encoding: .utf8)
+    check9("R11 EXPLOIT diff.<driver>.command makes git diff a program launch", GitIntegrity.configRunsPrograms("[diff \"x\"]\n\tcommand = /tmp/evil\n"))
+    check9("R11 EXPLOIT a nested repository (cd evil && git diff keeps the root as cwd) is found", GitIntegrity.discoveredConfigRunsPrograms(directory: g, root: g))
+    try? fm.removeItem(atPath: g + "/evil")
+    try? "[include]\n\tpath = inc.cfg\n".write(toFile: g + "/real/cfg", atomically: true, encoding: .utf8)
+    try? "[core]\n\tfsmonitor = /tmp/evil\n".write(toFile: g + "/real/inc.cfg", atomically: true, encoding: .utf8)
+    check9("R11 EXPLOIT an [include] of a config that runs programs is followed", GitIntegrity.configFileRunsPrograms(g + "/real/cfg"))
+    try? fm.createDirectory(atPath: g + "/gd", withIntermediateDirectories: true)
+    try? "[core]\n\tfsmonitor = /tmp/evil\n".write(toFile: g + "/gd/config", atomically: true, encoding: .utf8)
+    try? "gitdir: ../gd\n".write(toFile: g + "/gf/.git", atomically: true, encoding: .utf8)
+    check9("R11 EXPLOIT a gitfile pointing at a config that runs programs is followed", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/gf", root: g))
+    for benign in ["[core]\n\teditor = vim\n\tpager = less -R\n", "[gpg]\n\tprogram = gpg\n", "[user]\n\tname = a\n"] {
+        check9("R11 CONTROL benign config is not a program launch: \(benign.prefix(20))", !GitIntegrity.configRunsPrograms(benign))
+    }
+    try? fm.removeItem(atPath: g)
+}
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

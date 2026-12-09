@@ -449,7 +449,8 @@ class CodeSessionManager: ObservableObject {
             envProtection: envProtection,
             openWebBrowsingEnabled: SandboxedBrowserManager.shared.openWebBrowsingEnabled,
             shellConfined: CodeSessionSandboxPolicy.shellIsConfined,
-            workspaceRoots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }
+            workspaceRoots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) },
+            gitStateUntrusted: GitIntegrity.untrustedReason(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
         )
     }
 
@@ -3079,6 +3080,10 @@ class CodeSessionManager: ObservableObject {
     func approveToolCall(_ call: ToolCall, alwaysAllow: Bool = false) {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
+            // Round 11: the user saw the "git state changed" card and approved a git action: the report is acknowledged.
+            if ToolSafetyVerifier.isGitCall(call) {
+                GitIntegrity.acknowledge(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
+            }
 
             if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"],
                let binary = Self.alwaysAllowableBinary(forCommand: cmd) {
