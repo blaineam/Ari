@@ -3,6 +3,35 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 15: fixed a build break and the git trust rules from round 14.
+  - Fixed: round 14 left a second copy of the CloudKit signal backend in the
+    source, so the app did not compile. Removed it and kept the busy-zone paging.
+  - Git 2.53 and newer can run programs named in a repository's config
+    ("hooks" in the config file). Ari now treats any such entry, and any config
+    setting that can name a program or comes from a section git does not
+    document, as running programs: shell git there asks first, and the
+    "Diff since here" snapshot stays off.
+  - Fixed: any project folder with about a hundred or more files and folders at
+    its top level could never be trusted, so every shell git command and every
+    terminal asked every time. Large folders and monorepos work again.
+  - A repository that contains another repository (an embedded clone with no
+    submodule file) now asks before a read-only git command, and git commands
+    run by the agent no longer descend into nested repositories at all. Behaviour
+    you will notice: git status in the agent shell no longer lists changes inside
+    nested repositories or submodules.
+  - A folder whose git config includes a file inside the project (outside .git)
+    cannot be trusted, because the agent could change it between the check and
+    the run.
+  - MCP servers: tool names, descriptions and parameter names are cleaned and
+    limited before they go into the coding agent's instructions (a server could
+    fake rules or a tool call there), and only plain tool names are offered.
+    A locked Keychain at launch no longer erases a stored MCP token or headers.
+  - Fixed: a device on your Wi-Fi advertising many fake peers can no longer make
+    the app dial and handshake in a loop (at most 8 dials, backoff, device-id
+    names only); a model endpoint that streams a huge response with no line
+    breaks no longer hangs the app; shell output containing accented, CJK or
+    emoji text no longer loses chunks; closing a terminal tab now reliably ends
+    a shell that ignores hang-up.
 * Security round 14: git that runs without you watching is now pinned to the
   repository you trusted, and a few more ways around the trust were closed.
   - The "Diff since here" snapshot runs git only when the project folder itself

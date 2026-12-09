@@ -15,6 +15,9 @@ final class MCPManager {
     struct T { var name: String; var description: String?; var inputSchema: Schema? }
     struct D { var tool: T; var serverName: String }
     var allTools: [D] { [] }
+    static func sanitizedForPrompt(_ t: String, limit: Int) -> String { String(t.prefix(limit)) }
+    static let maxToolsInPrompt = 100
+    static let maxPropertiesInPrompt = 30
 }
 enum LoopbackPorts { static func setServed(_ p: Int) {}; static func isTrusted(_ u: URL) -> Bool { false }; static func port(of u: URL) -> Int { u.port ?? 0 } }
 enum SandboxedBrowserManager {
