@@ -3128,21 +3128,30 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Approve a pending tool call
-    func approveToolCall(_ call: ToolCall, alwaysAllow: Bool = false) {
+    /// `bulk` is true for the "Approve All" button (round 14): one click on a batch must not trust a repository or acknowledge a git report the
+    /// person never looked at, so a bulk approval releases a held git call NO more than a remote approval does (the call is refused at the
+    /// executor and the model is told to ask again; the person approves its card on its own).
+    func approveToolCall(_ call: ToolCall, alwaysAllow: Bool = false, bulk: Bool = false) {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
             // Round 12: the set was never pruned; keep only ids that are still on the board once it grows.
             if userApprovedCallIDs.count > 500 { let live = Set(pendingToolCalls.map(\.id)); userApprovedCallIDs.formIntersection(live) }
             userApprovedCallIDs.insert(call.id)
             if locallyApprovedCallIDs.count > 500 { let live = Set(pendingToolCalls.map(\.id)); locallyApprovedCallIDs.formIntersection(live) }
-            locallyApprovedCallIDs.insert(call.id)
+            if !(bulk && heldGitCards[call.id] != nil) { locallyApprovedCallIDs.insert(call.id) }
             // Round 12: acknowledging is an explicit act on a card that showed the report. It needs (a) a card built while the report existed
             // (`heldGitCards`), (b) a call that really is a git invocation (not `echo git`), and clears only the reports that card showed.
             // `approveAllPendingCalls` (remote, notification) never reaches here; its git calls run once and the hold stays.
             // Round 13: the same card trusts the workspace layouts it showed (shell git only; a layout that changed since the card was built is not trusted).
-            if let shown = heldGitCards[call.id], ToolSafetyVerifier.isGitInvocation(call) {
-                GitIntegrity.acknowledge(generations: shown.generations)
-                if !call.tool.hasPrefix("git_") { WorkspaceTrust.trust(fingerprints: shown.trustFingerprints) }
+            // Round 14: a terminal card (`terminal_open`, `terminal_send`) trusts the layouts it showed too: its text says so, and the shell it starts
+            // runs git by itself. A bulk approval does neither.
+            if !bulk, let shown = heldGitCards[call.id] {
+                if ToolSafetyVerifier.isGitInvocation(call) {
+                    GitIntegrity.acknowledge(generations: shown.generations)
+                    if !call.tool.hasPrefix("git_") { WorkspaceTrust.trust(fingerprints: shown.trustFingerprints) }
+                } else if call.tool == "terminal_open" || call.tool == "terminal_send" {
+                    WorkspaceTrust.trust(fingerprints: shown.trustFingerprints)
+                }
             }
 
             if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"],

@@ -197,8 +197,8 @@ final class ConversationSnapshotManager: ObservableObject {
            !head.isEmpty {
             return .git(treeish: head)
         }
-        if !WorkspaceTrust.mayRunGitUnattended(root: WorkspaceSeatbelt.realPath(url.path)) {
-            return .unsupported(reason: "Per-turn diffs are off for this folder: git has not been trusted here (approve a git command in this folder once to trust it).")
+        if let why = WorkspaceTrust.unattendedUnavailableReason(root: WorkspaceSeatbelt.realPath(url.path)) {
+            return .unsupported(reason: why)
         }
         return .unsupported(reason: "Not a git repository. Run `git init` here to enable per-turn diffs.")
     }

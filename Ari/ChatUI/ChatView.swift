@@ -4566,7 +4566,7 @@ struct ChatView: View {
                             if pending.count > 1 {
                                 Button(action: {
                                     for c in pending {
-                                        codeSession.approveToolCall(c)
+                                        codeSession.approveToolCall(c, bulk: true)   // round 14: never trusts a repository
                                     }
                                 }) {
                                     Label("Approve All", systemImage: "checkmark.circle.fill")

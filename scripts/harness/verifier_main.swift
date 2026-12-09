@@ -991,5 +991,24 @@ do {
 }
 #endif
 
+#if ROUND14_API
+// ---- Round 14: a terminal tab is the person's login shell (its prompt runs git by itself), so it follows the workspace trust hold
+do {
+    var c = ctx(); c.gitTrustUntrusted = "Git has not been trusted in this folder yet [folder: /w]"
+    for (tool, params) in [("terminal_open", ["cwd": "."]), ("terminal_open", ["cwd": "evilrepo"]), ("terminal_send", ["text": "cd evilrepo"]), ("terminal_send", ["text": "ls"]), ("terminal_send", ["text": "git status"])] {
+        let call = ToolCall(tool: tool, parameters: params)
+        for m in CodeSessionAutoMode.allCases {
+            check9("R14 EXPLOIT [\(m)] an untrusted workspace holds \(tool) \(params)", ToolSafetyVerifier.gitHoldReason(call, context: c) != nil && askedV(ToolSafetyVerifier.evaluate(call, mode: m, context: c)))
+        }
+    }
+    for tool in ["terminal_list", "terminal_read", "terminal_key"] {
+        check9("R14 CONTROL \(tool) is not held by trust", ToolSafetyVerifier.gitHoldReason(ToolCall(tool: tool, parameters: ["id": "1"]), context: c) == nil)
+    }
+    let trusted = ctx()
+    check9("R14 CONTROL a trusted workspace does not hold terminal_open", ToolSafetyVerifier.gitHoldReason(ToolCall(tool: "terminal_open", parameters: [:]), context: trusted) == nil)
+    check9("R14 EXPLOIT terminal_open is not a git invocation (cannot acknowledge a git-state report)", !ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "terminal_open", parameters: [:])))
+}
+#endif
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

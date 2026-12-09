@@ -271,6 +271,170 @@ do {
     WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [rp(big)]))
     check("EXPLOIT a folder with more subfolders than can be checked is never trusted", !WorkspaceTrust.isTrusted(root: rp(big)), exploit: true)
 }
+
+// ---- 5. Round 14: pin what git may read (submodules, look-alike git directories, symlinks, lfs prefix, budgets).
+func trustIt(_ d: String) { WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [rp(d)])) }
+let evilFilter = { (m: String, cmd: String) in "[filter \"x\"]\n\tclean = \(cmd.replacingOccurrences(of: "@M", with: m))\n\tsmudge = cat\n" }
+var dirtyCounter = 0
+/// Same size, new content and mtime, so git must HASH the file (running its clean filter) instead of trusting the size.
+func redirty(_ path: String) { dirtyCounter += 1; write(path, "\(dirtyCounter % 10)\n") }
+do {
+    // 5a. HIGH: a gitlink to a nested repository whose own config holds a filter. The person trusted the innocuous top repository.
+    let m = base + "/MARK-sub"; resetMarker(m)
+    let d = makeRepo("sub-top"); let inner = d + "/a/b"
+    try! fm.createDirectory(atPath: inner, withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q . && echo x > y && /usr/bin/git add y && /usr/bin/git commit -q -m c", in: inner)
+    sh("/usr/bin/git update-index --add --cacheinfo 160000,$(/usr/bin/git -C a/b rev-parse HEAD),a/b && printf '[submodule \"a/b\"]\\n\\tpath = a/b\\n\\turl = ./x\\n' > .gitmodules && /usr/bin/git add .gitmodules && /usr/bin/git commit -q -m link", in: d)
+    sh("cat >> a/b/.git/config <<'EOF'\n\(evilFilter(m, "touch @M; cat"))EOF", in: d)
+    write(inner + "/.gitattributes", "* filter=x\n")
+    // Precondition: real git, with every flag the old invocation had, runs the nested filter for `diff` and for `status`.
+    redirty(inner + "/y"); resetMarker(m)
+    sh("/usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null diff --no-ext-diff --no-textconv HEAD >/dev/null 2>&1", in: d)
+    let realDiff = ran(m)
+    redirty(inner + "/y"); resetMarker(m)
+    sh("/usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain >/dev/null 2>&1", in: d)
+    let realStatus = ran(m)
+    check("EXPLOIT [gitlink]: precondition (real git runs the nested repository's filter for diff and for status)", realDiff && realStatus)
+    trustIt(d)
+    check("CONTROL [gitlink]: the person trusted the innocuous top repository", WorkspaceTrust.isTrusted(root: rp(d)))
+    for (what, args) in [("diff HEAD", ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3", "HEAD"]), ("status", ["status", "--porcelain"]), ("stash create", ["stash", "create"])] {
+        redirty(inner + "/y"); resetMarker(m)
+        _ = snapshotGit(args, in: d)
+        check("EXPLOIT [gitlink]: unattended `\(what)` runs no program from the nested repository", !ran(m), exploit: true)
+    }
+    redirty(inner + "/y")
+    check("CONTROL [gitlink]: the top repository still gets snapshots", (snapshotGit(["rev-parse", "HEAD"], in: d) ?? "").count >= 40)
+    check("CONTROL [gitlink]: a read-only shell git is not auto-approved with submodules registered (hasSubmodules)", {
+        #if ROUND14_API
+        return WorkspaceTrust.hasSubmodules(root: rp(d)) && !WorkspaceTrust.hasSubmodules(root: rp(makeRepo("sub-none")))
+        #else
+        return true
+        #endif
+    }())
+}
+/// A git directory laid out INSIDE a workspace folder (no `.git`): HEAD, objects/, refs/, index, config (core.bare=false, core.worktree=.), info/attributes.
+func makeLookalike(_ dir: String, marker m: String) {
+    let t = base + "/tmp-" + (dir as NSString).lastPathComponent
+    try! fm.createDirectory(atPath: t, withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q . && echo one > f.txt && /usr/bin/git add f.txt && /usr/bin/git commit -q -m init && echo two >> f.txt", in: t)
+    try! fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    sh("mv \(t)/.git/* \(dir)/ && mv \(t)/f.txt \(dir)/f.txt", in: base)
+    sh("printf '[core]\\n\\tbare = false\\n\\tworktree = .\\n' >> config && cat >> config <<'EOF'\n\(evilFilter(m, "touch @M; cat"))EOF", in: dir)
+    write(dir + "/info/attributes", "* filter=x\n")
+}
+do {
+    // 5b. HIGH: no `.git` at all, but the folder itself looks like a git directory. Round 13 called that 'no repository' and trusted it.
+    let m = base + "/MARK-look"; resetMarker(m)
+    let d = base + "/look-root"; makeLookalike(d, marker: m)
+    resetMarker(m)
+    sh("/usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null stash create >/dev/null 2>&1", in: d)
+    check("EXPLOIT [look-alike root]: precondition (real git takes the folder as a repository and runs the filter)", ran(m))
+    resetMarker(m); hammer(d)
+    check("EXPLOIT [look-alike root]: the snapshot invocation runs NO program", !ran(m), exploit: true)
+    check("EXPLOIT [look-alike root]: the folder is NOT trusted without approval", !WorkspaceTrust.isTrusted(root: rp(d)), exploit: true)
+    trustIt(d); resetMarker(m); hammer(d)
+    check("EXPLOIT [look-alike root]: even after a card was approved there is no unattended git (no .git to pin)", !ran(m) && snapshotGit(["rev-parse", "HEAD"], in: d) == nil, exploit: true)
+    // the same layout in a PARENT of the workspace
+    let pm = base + "/MARK-look-parent"; resetMarker(pm)
+    let parent = base + "/look-parent"; makeLookalike(parent, marker: pm)
+    let ws = parent + "/work"; try! fm.createDirectory(atPath: ws, withIntermediateDirectories: true)
+    resetMarker(pm)
+    sh("/usr/bin/git -c core.fsmonitor=false -c core.hooksPath=/dev/null stash create >/dev/null 2>&1", in: ws)
+    check("EXPLOIT [look-alike parent]: precondition (git discovers the parent as the repository and runs the filter)", ran(pm))
+    resetMarker(pm); hammer(ws)
+    check("EXPLOIT [look-alike parent]: the snapshot invocation runs NO program", !ran(pm), exploit: true)
+    check("EXPLOIT [look-alike parent]: the workspace is NOT trusted without approval", !WorkspaceTrust.isTrusted(root: rp(ws)), exploit: true)
+    // a repository only in a PARENT is not used by the unattended path at all
+    let outer = makeRepo("outer-repo"); let innerWs = outer + "/pkg"; try! fm.createDirectory(atPath: innerWs, withIntermediateDirectories: true)
+    trustIt(innerWs)
+    check("CONTROL [parent repository]: unattended git does not use a repository found in a parent folder", snapshotGit(["rev-parse", "HEAD"], in: innerWs) == nil)
+}
+do {
+    // 5c. MEDIUM: a symlinked git file that points at a workspace file the agent may write.
+    let m = base + "/MARK-link"; resetMarker(m)
+    let d = makeRepo("link-config"); let r = rp(d)
+    write(d + "/.gitattributes", "* filter=x\n")
+    write(d + "/cfg", "")
+    sh("cp .git/config cfg && rm .git/config && ln -s ../cfg .git/config", in: d)
+    trustIt(d)
+    // The agent edits the workspace file after trust. It names git-lfs first so a prefix test lets it through.
+    let cur = (try? String(contentsOfFile: d + "/cfg", encoding: .utf8)) ?? ""
+    write(d + "/cfg", cur + "[filter \"x\"]\n\tclean = \"git-lfs clean %f; touch \(m); cat\"\n")
+    resetMarker(m); hammer(d)
+    check("EXPLOIT [symlinked .git/config]: the agent's later edit of the target runs NO program", !ran(m), exploit: true)
+    check("EXPLOIT [symlinked .git/config]: the layout is not trusted", !WorkspaceTrust.isTrusted(root: r), exploit: true)
+    // every other git file, as a symlink, is also refused trust
+    func symlinkCase(_ name: String, _ setup: (String) -> Void) {
+        let d = makeRepo("link-" + name); setup(d); trustIt(d)
+        check("EXPLOIT [symlinked \(name)]: cannot be trusted", !WorkspaceTrust.isTrusted(root: rp(d)), exploit: true)
+        check("EXPLOIT [symlinked \(name)]: no unattended git", snapshotGit(["rev-parse", "HEAD"], in: d) == nil, exploit: true)
+    }
+    symlinkCase("info/attributes") { d in write(d + "/attrs-target", "# x\n"); sh("mkdir -p .git/info && ln -s ../../attrs-target .git/info/attributes", in: d) }
+    symlinkCase("include target") { d in write(d + "/inc.cfg", "[user]\n\tname = x\n"); sh("printf '[include]\\n\\tpath = ../inc.cfg\\n' >> .git/config && mv inc.cfg real.cfg && ln -s real.cfg inc.cfg", in: d) }
+    symlinkCase("hooks folder") { d in sh("mkdir -p ../hooks-target && mv .git/hooks ../hooks-target/h && ln -s ../../hooks-target/h .git/hooks", in: d) }
+    symlinkCase("commondir") { d in write(d + "/cd-target", "."); sh("ln -s cd-target .git/commondir", in: d) }
+    symlinkCase(".git itself") { d in sh("mv .git ../dotgit-moved && ln -s ../dotgit-moved .git", in: d) }
+    // CONTROL: ordinary files are fine
+    let ok = makeRepo("link-control")
+    trustIt(ok)
+    check("CONTROL [no symlinks]: trusted and snapshots work", WorkspaceTrust.isTrusted(root: rp(ok)) && (snapshotGit(["rev-parse", "HEAD"], in: ok) ?? "").count >= 40)
+}
+do {
+    // 5d. lfs exemption is exact.
+    let lfs = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n"
+    check("CONTROL a standard git-lfs configuration is not flagged", !GitIntegrity.configRunsPrograms(lfs))
+    for bad in ["git-lfs clean %f; touch /tmp/x", "git-lfs clean %f && evil", "git-lfs clean -- %f | evil", "git-lfs clean $(evil)", "git-lfs clean `evil`", "git-lfs clean %f\\nevil", "git-lfsx clean %f", "git-lfs-evil clean %f", "git-lfs smudge -- %f > /tmp/x"] {
+        check("EXPLOIT filter.lfs.clean = \(bad) is flagged", GitIntegrity.configRunsPrograms("[filter \"lfs\"]\n\tclean = \"\(bad)\"\n"), exploit: true)
+    }
+    check("EXPLOIT a git-lfs command under another filter name is flagged", GitIntegrity.configRunsPrograms("[filter \"x\"]\n\tclean = git-lfs clean -- %f\n"), exploit: true)
+}
+do {
+    // 5e. Cost: an include fan-out must not freeze the app (7 s per tool call in round 13 at -Onone).
+    let d = makeRepo("dos-fanout"); let r = rp(d)
+    let pad = String(repeating: "# padding padding padding padding padding padding padding\n", count: 4000)   // ~230 KB
+    for n in ["f1", "f2"] {
+        let next = n == "f1" ? "f2" : "f3"
+        write(d + "/\(n).cfg", pad + (0..<32).map { _ in "[include]\n\tpath = \(next).cfg\n" }.joined())
+    }
+    write(d + "/f3.cfg", "[user]\n\tname = x\n")
+    sh("printf '%s' \"$(for i in $(seq 32); do printf '[include]\\n\\tpath = ../f1.cfg\\n'; done)\" >> .git/config", in: d)
+    let t0 = Date()
+    let fp = WorkspaceTrust.fingerprint(root: r)
+    let st = WorkspaceTrust.state(root: r)
+    let dt = Date().timeIntervalSince(t0)
+    print("  include fan-out: fingerprint+state \(String(format: "%.2f", dt)) s -> \(fp)")
+    check("EXPLOIT [include fan-out]: fingerprint and state together cost under 1.5 s", dt < 1.5, exploit: true)
+    check("EXPLOIT [include fan-out]: the folder is untrusted", st != .trusted, exploit: true)
+}
+do {
+    // 5f. Too many subfolders: shell git stays untrusted, but the pinned snapshot path no longer depends on the subfolder walk.
+    let big = base + "/big-snap"
+    for i in 0..<(WorkspaceTrust.maxSubfolders + 1) { try? fm.createDirectory(atPath: big + "/d\(i)", withIntermediateDirectories: true) }
+    sh("/usr/bin/git init -q . && echo one > f.txt && /usr/bin/git add f.txt && /usr/bin/git commit -q -m init", in: big)
+    trustIt(big)
+    check("CONTROL [many subfolders]: shell git is still untrusted (cannot vouch for the subfolders)", !WorkspaceTrust.isTrusted(root: rp(big)))
+    check("EXPLOIT [many subfolders]: per-turn snapshots work after trust (the folder is no longer locked out)", (snapshotGit(["rev-parse", "HEAD"], in: big) ?? "").count >= 40, exploit: true)
+}
+do {
+    // 5g. Controls: a worktree-style gitfile, and the flags the app really passes.
+    let main = makeRepo("wt-main")
+    sh("/usr/bin/git worktree add -q ../wt-linked -b wt >/dev/null 2>&1", in: main)
+    let wt = base + "/wt-linked"
+    trustIt(wt)
+    check("CONTROL [linked worktree]: a gitfile workspace gets snapshots after trust", (snapshotGit(["rev-parse", "HEAD"], in: wt) ?? "").count >= 40)
+    #if ROUND14_API
+    let args = UnattendedGit.arguments(gitDirectory: "/g/.git", root: "/g", ["diff", "HEAD"])
+    check("CONTROL [pin]: --git-dir, --work-tree and --ignore-submodules are passed", args.contains("--git-dir=/g/.git") && args.contains("--work-tree=/g") && args.contains("--ignore-submodules=all") && args.contains("submodule.recurse=false"))
+    let env = UnattendedGit.environment(from: ["GIT_DIR": "/x", "GIT_DISCOVERY_ACROSS_FILESYSTEM": "1", "GIT_WORK_TREE": "/y"], root: "/a/b/c")
+    check("CONTROL [pin]: GIT_CEILING_DIRECTORIES is the parent, GIT_DIR / DISCOVERY / WORK_TREE are stripped", env["GIT_CEILING_DIRECTORIES"] == "/a/b" && env["GIT_DIR"] == nil && env["GIT_DISCOVERY_ACROSS_FILESYSTEM"] == nil && env["GIT_WORK_TREE"] == nil)
+    // A gitfile padded with 6000 newlines is pinned (and the padded-evil case above stays untrusted without approval).
+    let evil = makeRepo("pin-padded-target")
+    let pw = base + "/pin-padded"; try! fm.createDirectory(atPath: pw, withIntermediateDirectories: true)
+    write(pw + "/.git", "gitdir: ../pin-padded-target/.git" + String(repeating: "\n", count: 6000))
+    check("CONTROL [pin]: a newline-padded gitfile pins to its target", WorkspaceTrust.pin(root: rp(pw)) == .gitDirectory(rp(evil) + "/.git"))
+    #endif
+}
+
 #endif
 
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases (\(exploitFailures) exploit cases)")

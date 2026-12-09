@@ -136,6 +136,9 @@ class ShellExecutor {
                 if GitIntegrity.discoveredConfigRunsPrograms(directory: currentWorkingDirectory.path, root: workingDirectory.path) { return false }
                 // Round 13 (workspace trust): the parser above is defence in depth; the decision is whether a person trusted this folder's git layout.
                 if !WorkspaceTrust.isTrusted(root: WorkspaceSeatbelt.realPath(workingDirectory.path)) { return false }
+                // Round 14: `git status`/`git diff` follow gitlinks into nested repositories and start a git there that reads THEIR config and
+                // attributes, which the layout fingerprint does not cover; with submodules registered, a person approves the command.
+                if WorkspaceTrust.hasSubmodules(root: WorkspaceSeatbelt.realPath(workingDirectory.path)) { return false }
                 // Round 11: `git show HEAD:.env` / `git show :.env` / `git show <rev>:keys/id_rsa` print the committed blob raw (no
                 // `diff --git` header for the output filter to recognise), so the credential check is on the `<rev>:<path>` operand.
                 if args.contains(where: { Self.gitRevisionPathNamesCredential($0) }) { return false }

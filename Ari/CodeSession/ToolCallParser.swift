@@ -3626,7 +3626,10 @@ enum ToolSafetyVerifier {
     /// A shell command (or terminal keystrokes) that may run `git` (not a `git_*` tool: those are libgit2 in-process).
     static func isShellGitCall(_ call: ToolCall) -> Bool {
         if call.tool == "run_command", let c = call.parameters["command"] { return commandRunsGit(c, strict: false) }
-        if call.tool == "terminal_send", let c = call.parameters["text"] { return commandRunsGit(c, strict: false) }
+        // Round 14: a terminal tab is the person's own login shell, and a git-aware prompt (oh-my-zsh, starship, git-prompt.sh) runs `git status`
+        // by itself in whatever folder it sits in, so opening one in an untrusted folder (or typing anything, such as `cd evilrepo`, into one) is
+        // the same decision as running git there.
+        if call.tool == "terminal_open" || call.tool == "terminal_send" { return true }
         return false
     }
 

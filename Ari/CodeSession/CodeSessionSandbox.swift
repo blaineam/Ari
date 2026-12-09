@@ -634,6 +634,12 @@ enum GitIntegrity {
         return out
     }
 
+    /// The whole values `git lfs install` writes for `filter.lfs.clean|smudge|process`, and nothing else (no shell metacharacters can ride along).
+    static let lfsFilterCommands: Set<String> = [
+        "git-lfs clean -- %f", "git-lfs clean %f", "git-lfs smudge -- %f", "git-lfs smudge %f",
+        "git-lfs smudge --skip -- %f", "git-lfs smudge --skip %f", "git-lfs filter-process", "git-lfs filter-process --skip"
+    ]
+
     /// Whether these entries make git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
     /// `core.hooksPath`, `core.sshCommand`, `core.askPass`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `!` aliases,
     /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to report a changed config and to hold the auto-approved
@@ -657,7 +663,8 @@ enum GitIntegrity {
             case "command":
                 if sec == "diff" || sec == "difftool" || sec == "mergetool" || sec == "merge", !value.isEmpty { return true }
             case "clean", "smudge", "process":
-                if sec == "filter", !value.hasPrefix("git-lfs") { return true }
+                // Round 14: exact match. `hasPrefix("git-lfs")` passed `git-lfs clean %f; evil`; only the fixed spellings `git lfs install` writes are exempt.
+                if sec == "filter", !(e.subsection == "lfs" && lfsFilterCommands.contains(e.value)) { return true }
             case "uploadpack", "receivepack", "upload-pack", "receive-pack", "cmd", "helper":
                 if sec == "remote" || sec == "uploadpack" || key == "cmd" { return true }
             default:
@@ -718,7 +725,8 @@ enum GitIntegrity {
         let budget = budget ?? ConfigBudget()
         guard depth < 3 else { return true }
         var st = stat()
-        guard stat(path, &st) == 0 else { return false }     // absent: git ignores a missing config or include
+        guard lstat(path, &st) == 0 else { return false }    // absent: git ignores a missing config or include
+        // Round 14: a symlink cannot be vouched for (its target can be a file the agent may write); fail closed.
         guard (st.st_mode & S_IFMT) == S_IFREG else { return true }
         guard budget.take() else { return true }
         guard st.st_size <= off_t(maxConfigBytes) else { return true }
@@ -788,6 +796,20 @@ enum GitIntegrity {
         }
     }
 
+    /// Whether the configuration of ONE git directory (config, config.worktree, the common directory's config, every include) names a program.
+    static func gitDirectoryRunsPrograms(_ gd: String, budget: ConfigBudget? = nil, ignoring: Set<String> = []) -> Bool {
+        let budget = budget ?? ConfigBudget()
+        if configFileRunsPrograms(gd + "/config", budget: budget, ignoring: ignoring) || configFileRunsPrograms(gd + "/config.worktree", budget: budget, ignoring: ignoring) { return true }
+        var st = stat()
+        if lstat(gd + "/commondir", &st) == 0 {
+            guard (st.st_mode & S_IFMT) == S_IFREG, let c = readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) else { return true }
+            var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !common.hasPrefix("/") { common = gd + "/" + common }
+            if configFileRunsPrograms(common + "/config", budget: budget, ignoring: ignoring) { return true }
+        }
+        return false
+    }
+
     /// Whether the repository configs git will discover from `directory` (up to `root`), and from the immediate subfolders of `root`
     /// (`cd evilrepo && git diff` keeps the executor's folder at the root), run programs. Gitfiles, `commondir` and includes are followed.
     /// One time/fan-out budget covers the whole call; a root with more than 300 subfolders counts as running programs (round 12: the
@@ -797,20 +819,15 @@ enum GitIntegrity {
         func repoRunsPrograms(_ dir: String) -> Bool {
             let gd: String
             switch gitEntry(dir + "/.git") {
-            case .absent: return false
+            case .absent:
+                // Round 14: a folder that itself looks like a git directory (HEAD, objects/, refs/) is the repository git finds when there is no `.git`.
+                guard isBareLookalike(dir) else { return false }
+                gd = dir
             case .unreadable: return true          // round 13: fail closed (a padded or oversize gitfile is still a gitfile to git)
             case .directory(let d), .gitfile(let d): gd = d
             }
             budget.files = 0   // the fan-out cap is per repository; the time budget is shared by the whole call
-            if configFileRunsPrograms(gd + "/config", budget: budget, ignoring: ignoring) || configFileRunsPrograms(gd + "/config.worktree", budget: budget, ignoring: ignoring) { return true }
-            var st = stat()
-            if stat(gd + "/commondir", &st) == 0 {
-                guard let c = readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) else { return true }
-                var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !common.hasPrefix("/") { common = gd + "/" + common }
-                if configFileRunsPrograms(common + "/config", budget: budget, ignoring: ignoring) { return true }
-            }
-            return false
+            return gitDirectoryRunsPrograms(gd, budget: budget, ignoring: ignoring)
         }
         var dir = directory
         var steps = 0
@@ -1019,28 +1036,35 @@ enum GitIntegrity {
     }
 }
 
-// MARK: - Workspace trust (round 13)
+// MARK: - Workspace trust (round 13, pinned in round 14)
 
 /// An explicit, per-folder decision whether git may run programs there.
 ///
 /// Rounds 10 to 12 each found another way a repository folder that ARRIVED (clone, sync, download, shared project) makes git run a program,
 /// because the code tried to PARSE `.git/config`, `.gitattributes` and gitfiles to predict whether git would execute something, and git has more
-/// ways than any parser lists (clean/smudge filters, includes, `~user` paths, padded gitfiles, aliases). The parser stays as defence in depth;
-/// the primary control is now a decision a person made:
+/// ways than any parser lists. Round 14 stopped predicting what git DISCOVERS for the unattended path and PINS it instead:
 ///
-///  * A workspace is TRUSTED when its git layout is exactly the one the person trusted (`trust(root:fingerprint:)`, recorded when the person
-///    approves the git card shown for it in this app), or when it holds no git repository at all. The layout is a cheap, size-capped
-///    fingerprint of the few files git reads before it runs anything: every discoverable `.git` entry (the first one found walking up from the
-///    folder, and those of its immediate subfolders), gitfile targets, `config`, `config.worktree`, `commondir`, `gitdir`, `info/attributes`,
-///    the hooks, the work tree's `.gitattributes` and every `[include]` target. Any change (size, modification or change time, inode) revokes trust.
-///  * In an UNTRUSTED workspace Ari never starts an unconfined git process, and a shell command that runs git asks first. The `git_*` tools use
-///    libgit2 in-process (no filters, fsmonitor, hooks or aliases exist there) and are unaffected.
+///  * UNATTENDED git (the per-message snapshot) runs only when `<root>/.git` is a real folder or a valid gitfile (never a symlink, never a
+///    folder that merely looks like a git directory, never a repository found in a parent). Ari then names the git directory itself
+///    (`--git-dir=<resolved> --work-tree=<root>`), sets `GIT_CEILING_DIRECTORIES`, and switches submodules off, so git reads exactly the files
+///    that were fingerprinted and nothing else (no discovery, no nested repository's config).
+///  * A workspace is TRUSTED when its git layout is exactly the one the person trusted (recorded when the person approves the git card shown for
+///    it in this app), or when it holds no git repository at all (and no folder that looks like one, here or in a parent). The layout is a cheap,
+///    size-capped fingerprint of the few files git reads before it runs anything: the git directory's `config`, `config.worktree`, `commondir`,
+///    `gitdir`, `info/attributes`, the hooks, the work tree's `.gitattributes` and every `[include]` target. Any change (size, modification or
+///    change time, inode) revokes trust. A SYMLINK among those cannot be vouched for (its target can be a file the agent may write): the folder is
+///    untrusted and trust is not offered.
+///  * In an UNTRUSTED workspace Ari never starts an unconfined git process, and a shell command or terminal that may run git asks first. The
+///    `git_*` tools use libgit2 in-process (no filters, fsmonitor, hooks or aliases exist there) and are unaffected.
 ///  * Trust is granted only by the person approving the card in this app: never by a remote or bulk approval, a Shortcut, an iCloud dispatch or a peer.
 enum WorkspaceTrust {
-    /// Cap on the subfolders listed for nested repositories (a folder with more cannot be vouched for and stays untrusted).
+    /// Cap on the subfolders listed for nested repositories (a folder with more cannot be vouched for by the shell-git decision).
     static let maxSubfolders = 5_000
+    /// One shared time budget for every fingerprint (round 14: a hostile include fan-out used to cost seconds per tool call).
     static let maxSeconds: TimeInterval = 0.3
-    static let storeKey = "WorkspaceTrust_Fingerprints_v1"
+    /// One shared file budget for a fingerprint: include targets, hooks and the config files themselves.
+    static let maxSignatureFiles = 96
+    static let storeKey = "WorkspaceTrust_Fingerprints_v2"
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var memory: [String: String] = [:]
@@ -1054,126 +1078,261 @@ enum WorkspaceTrust {
         if usesMemoryStore { memory = d } else { UserDefaults.standard.set(d, forKey: storeKey) }
     }
 
-    /// Everything git could pick up as a repository for commands run in `root`: the first `.git` found from `root` upward, and the `.git` of each immediate
-    /// subfolder (`cd evilrepo && git status` keeps the executor's folder at the root). Nil when the folder has too many subfolders to look at in time.
-    static func repositoryEntries(root: String) -> [String]? {
-        var found: [String] = []
+    /// The shared state of one fingerprint run: the file/time budget, whether a symlink was met, and the include files already signed.
+    final class Context {
+        var unvouchable = false
+        var overflow = false
+        private var files = 0
+        var seenIncludes: Set<String> = []
+        private let deadline: TimeInterval
+        init(seconds: TimeInterval = WorkspaceTrust.maxSeconds) { deadline = ProcessInfo.processInfo.systemUptime + seconds }
+        /// Spend one file of the budget; false (and `overflow`) when it is gone.
+        @discardableResult func tick() -> Bool {
+            files += 1
+            if files > WorkspaceTrust.maxSignatureFiles || ProcessInfo.processInfo.systemUptime > deadline { overflow = true }
+            return !overflow
+        }
+        /// `lstat` signature of one file the layout depends on. A symlink is never signed by its own metadata (the target is what git reads and
+        /// what an agent may write): it marks the layout unvouchable.
+        func sig(_ path: String) -> String {
+            var st = stat()
+            guard lstat(path, &st) == 0 else { return "-" }
+            if (st.st_mode & S_IFMT) == S_IFLNK { unvouchable = true; return "symlink" }
+            return GitIntegrity.statSignature(path)
+        }
+        func requireNotSymlink(_ path: String) {
+            var st = stat()
+            if lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK { unvouchable = true }
+        }
+    }
+
+    /// One thing git could pick up as a repository for commands run in `root`.
+    enum RepoEntry: Equatable {
+        /// `<dir>/.git` (a folder or a gitfile).
+        case dotGit(String)
+        /// `<dir>` itself, which holds HEAD, objects/ and refs/ and has no `.git`: git takes such a folder as a (bare) repository.
+        case lookalike(String)
+    }
+
+    /// Everything git could pick up as a repository for commands run in `root`: the first `.git` (or git-directory look-alike) found from `root`
+    /// upward, and the same for each immediate subfolder (`cd evilrepo && git status` keeps the executor's folder at the root). Nil when there
+    /// are too many subfolders to look at in time.
+    static func repositoryEntries(root: String, ctx: Context = Context()) -> [RepoEntry]? {
+        var found: [RepoEntry] = []
         var dir = root
         for _ in 0..<64 {
             var st = stat()
-            if lstat(dir + "/.git", &st) == 0 { found.append(dir + "/.git"); break }
+            if lstat(dir + "/.git", &st) == 0 { found.append(.dotGit(dir + "/.git")); break }
+            if GitIntegrity.isBareLookalike(dir) { found.append(.lookalike(dir)); break }
             let parent = (dir as NSString).deletingLastPathComponent
             if parent == dir || parent.isEmpty { break }
             dir = parent
         }
-        let start = Date()
         if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
             let candidates = kids.filter { !GitIntegrity.skippedFolders.contains($0) && $0.lowercased() != ".git" }
             if candidates.count > maxSubfolders { return nil }
             for k in candidates.sorted() {
-                if Date().timeIntervalSince(start) > maxSeconds { return nil }
+                if !ctx.tick() { return nil }
                 var st = stat()
-                if lstat(root + "/" + k + "/.git", &st) == 0 { found.append(root + "/" + k + "/.git") }
+                let sub = root + "/" + k
+                if lstat(sub + "/.git", &st) == 0 { found.append(.dotGit(sub + "/.git")) }
+                else if GitIntegrity.isBareLookalike(sub) { found.append(.lookalike(sub)) }
             }
         }
         return found
     }
 
     /// Signature of one git directory: the files git reads before it runs anything, with `[include]` targets.
-    private static func gitDirectorySignature(_ gd: String, depth: Int = 0) -> String {
+    private static func gitDirectorySignature(_ gd: String, ctx: Context, depth: Int = 0) -> String {
         var parts: [String] = []
+        for dir in [gd, gd + "/info", gd + "/hooks"] { ctx.requireNotSymlink(dir) }
         for name in ["config", "config.worktree", "commondir", "gitdir", "info/attributes", "info/exclude"] {
-            parts.append(name + "=" + GitIntegrity.statSignature(gd + "/" + name))
+            ctx.tick()
+            parts.append(name + "=" + ctx.sig(gd + "/" + name))
         }
         if let hooks = try? FileManager.default.contentsOfDirectory(atPath: gd + "/hooks") {
             let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasPrefix(".") }.sorted()
-            parts.append("hooks=\(live.count):" + live.prefix(GitIntegrity.maxHookFiles).map { $0 + ":" + GitIntegrity.statSignature(gd + "/hooks/" + $0) }.joined(separator: ","))
+            if live.count > GitIntegrity.maxHookFiles { ctx.overflow = true }
+            parts.append("hooks=\(live.count):" + live.prefix(GitIntegrity.maxHookFiles).map { ctx.tick(); return $0 + ":" + ctx.sig(gd + "/hooks/" + $0) }.joined(separator: ","))
         }
-        for cfg in [gd + "/config", gd + "/config.worktree"] { parts.append(contentsOf: includeSignatures(of: cfg, depth: 0)) }
-        if depth == 0, let c = GitIntegrity.readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) {
+        for cfg in [gd + "/config", gd + "/config.worktree"] { parts.append(contentsOf: includeSignatures(of: cfg, ctx: ctx, depth: 0)) }
+        if depth == 0, !ctx.overflow, let c = GitIntegrity.readBounded(gd + "/commondir", limit: 4096), let t = String(data: c, encoding: .utf8) {
             var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
             if !common.hasPrefix("/") { common = gd + "/" + common }
-            parts.append("common{" + gitDirectorySignature(common, depth: 1) + "}")
+            parts.append("common{" + gitDirectorySignature(common, ctx: ctx, depth: 1) + "}")
         }
         return parts.joined(separator: ";")
     }
 
-    private static func includeSignatures(of cfg: String, depth: Int) -> [String] {
-        guard depth < 3, let d = GitIntegrity.readBounded(cfg, limit: GitIntegrity.maxConfigBytes), let t = String(data: d, encoding: .utf8),
+    /// Round 14: each include file is signed and parsed ONCE (a fan-out of includes of one file cost 1056 parses), within the shared budget.
+    private static func includeSignatures(of cfg: String, ctx: Context, depth: Int) -> [String] {
+        guard depth < 3, !ctx.overflow, ctx.tick(), let d = GitIntegrity.readBounded(cfg, limit: GitIntegrity.maxConfigBytes), let t = String(data: d, encoding: .utf8),
               let entries = GitIntegrity.parseConfig(t) else { return [] }
         var out: [String] = []
-        for e in entries.filter({ $0.section.hasPrefix("include") && $0.key == "path" }).prefix(GitIntegrity.maxConfigFiles) {
+        for e in entries.filter({ $0.section.hasPrefix("include") && $0.key == "path" }) {
+            if ctx.overflow { break }
             guard let inc = GitIntegrity.resolveInclude(e.value, includingFile: cfg) else { out.append("include?" + e.value); continue }
-            out.append("inc:" + inc + "=" + GitIntegrity.statSignature(inc))
-            out.append(contentsOf: includeSignatures(of: inc, depth: depth + 1))
+            if !ctx.seenIncludes.insert(inc).inserted { continue }
+            out.append("inc:" + inc + "=" + ctx.sig(inc))
+            out.append(contentsOf: includeSignatures(of: inc, ctx: ctx, depth: depth + 1))
         }
+        if entries.filter({ $0.section.hasPrefix("include") && $0.key == "path" }).count > GitIntegrity.maxConfigFiles { ctx.overflow = true }
         return out
     }
 
-    /// The layout fingerprint of the git state `root` would use: "norepo" when there is none, "overflow" when it cannot be looked at in bounds.
-    static func fingerprint(root: String) -> String {
-        guard let entries = repositoryEntries(root: root) else { return "overflow" }
-        if entries.isEmpty { return "norepo" }
-        var parts: [String] = []
-        for entry in entries.sorted() {
-            let workTree = (entry as NSString).deletingLastPathComponent
-            // A `.git` FOLDER's own stat is not part of it: its modification time changes with every index lock git takes.
-            var p = entry + "|attr=" + GitIntegrity.statSignature(workTree + "/.gitattributes")
-            switch GitIntegrity.gitEntry(entry) {
-            case .absent: p += "|absent"
-            case .unreadable: p += "|unreadable|" + GitIntegrity.statSignature(entry)
-            case .directory(let g): p += "|dir|" + gitDirectorySignature(g)
-            case .gitfile(let g): p += "|file>" + g + "|" + GitIntegrity.statSignature(entry) + "|" + gitDirectorySignature(g)
-            }
-            parts.append(p)
-        }
+    private static func finish(_ parts: [String], _ ctx: Context) -> String {
+        if ctx.overflow { return "overflow" }
+        if ctx.unvouchable { return "unvouchable" }
         // A short stable digest keeps what is stored small; the layout itself is not secret.
         return String(GitIntegrity.stableHash(Data(parts.joined(separator: "\n").utf8)), radix: 16) + ":\(parts.count)"
     }
 
+    /// How `<root>/.git` can be pinned for unattended git.
+    enum Pin: Equatable {
+        /// No `.git` at the root (or one git would not take as a repository): no unattended git.
+        case none
+        /// A symlink or an unreadable entry: it cannot be vouched for.
+        case unvouchable
+        /// The resolved git directory.
+        case gitDirectory(String)
+    }
+
+    /// `<root>/.git` as unattended git may use it: a real folder, or a regular gitfile naming a real folder. Never a symlink, never a folder that
+    /// only looks like a git directory, never a repository found in a parent (round 14).
+    static func pin(root: String) -> Pin {
+        var st = stat()
+        let entry = root + "/.git"
+        guard lstat(entry, &st) == 0 else { return .none }
+        let gd: String
+        switch st.st_mode & S_IFMT {
+        case S_IFDIR: gd = entry
+        case S_IFREG:
+            guard case .gitfile(let g) = GitIntegrity.gitEntry(entry) else { return .unvouchable }
+            gd = g
+        default: return .unvouchable
+        }
+        var gst = stat()
+        guard lstat(gd, &gst) == 0, (gst.st_mode & S_IFMT) == S_IFDIR else { return .unvouchable }
+        guard let resolved = realpath(gd, nil) else { return .unvouchable }
+        defer { free(resolved) }
+        return .gitDirectory(String(cString: resolved))
+    }
+
+    /// The fingerprint of exactly what a PINNED git reads: the git directory, the work tree's `.gitattributes`, the gitfile. "none" without a pinnable
+    /// `.git`, "unvouchable" with a symlink among the files, "overflow" when it cannot be signed within the budget.
+    static func pinnedFingerprint(root: String) -> String {
+        guard case .gitDirectory(let gd) = pin(root: root) else { return pin(root: root) == .none ? "none" : "unvouchable" }
+        let ctx = Context()
+        var parts = ["gd=" + gd, "gitfile=" + ctx.sig(root + "/.git"), "attr=" + ctx.sig(root + "/.gitattributes")]
+        var st = stat()
+        if lstat(root + "/.git", &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR { parts[1] = "gitdir" }   // a folder's own stat changes with every index lock
+        parts.append(gitDirectorySignature(gd, ctx: ctx))
+        return finish(parts, ctx)
+    }
+
+    /// The layout fingerprint of the git state shell commands in `root` would use: "norepo" when there is none, "overflow" when it cannot be looked
+    /// at in bounds, "unvouchable" when a symlink is among the files git reads.
+    static func fingerprint(root: String) -> String {
+        let ctx = Context()
+        guard let entries = repositoryEntries(root: root, ctx: ctx) else { return "overflow" }
+        if entries.isEmpty { return "norepo" }
+        var parts: [String] = []
+        for entry in entries.sorted(by: { "\($0)" < "\($1)" }) {
+            switch entry {
+            case .lookalike(let dir):
+                parts.append("bare:" + dir + "|attr=" + ctx.sig(dir + "/.gitattributes") + "|" + gitDirectorySignature(dir, ctx: ctx))
+            case .dotGit(let path):
+                let workTree = (path as NSString).deletingLastPathComponent
+                // A `.git` FOLDER's own stat is not part of it: its modification time changes with every index lock git takes.
+                var p = path + "|attr=" + ctx.sig(workTree + "/.gitattributes")
+                ctx.requireNotSymlink(path)
+                switch GitIntegrity.gitEntry(path) {
+                case .absent: p += "|absent"
+                case .unreadable: p += "|unreadable|" + ctx.sig(path)
+                case .directory(let g): p += "|dir|" + gitDirectorySignature(g, ctx: ctx)
+                case .gitfile(let g): p += "|file>" + g + "|" + ctx.sig(path) + "|" + gitDirectorySignature(g, ctx: ctx)
+                }
+                parts.append(p)
+            }
+            if ctx.overflow { break }
+        }
+        return finish(parts, ctx)
+    }
+
+    /// Fingerprints that cannot be trusted and are never stored.
+    private static let unstorable: Set<String> = ["overflow", "norepo", "unvouchable", "none", "-"]
+
+    /// What a card shows and trust stores for one folder: the shell-git layout and the pinned layout, `full|pinned`.
+    static func record(root: String) -> String { fingerprint(root: root) + "|" + pinnedFingerprint(root: root) }
+
+    private static func split(_ record: String) -> (full: String, pinned: String) {
+        let p = record.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        return (p.first ?? "-", p.count > 1 ? p[1] : "-")
+    }
+
     enum State: Equatable {
         case trusted
-        /// Not trusted, with the card text and the fingerprint a card would show.
+        /// Not trusted, with the card text and the record a card would show.
         case untrusted(reason: String, fingerprint: String)
     }
 
     static func state(root: String) -> State {
-        let fp = fingerprint(root: root)
-        if fp == "norepo" { return .trusted }
+        let full = fingerprint(root: root)
+        if full == "norepo" { return .trusted }
+        let rec = full + "|" + pinnedFingerprint(root: root)
         lock.lock(); let stored = load()[root]; lock.unlock()
-        if fp == "overflow" {
-            return .untrusted(reason: "This folder has too many subfolders to check for git repositories, so it cannot be trusted for git commands", fingerprint: fp)
+        if full == "overflow" {
+            return .untrusted(reason: "This folder has too many subfolders, includes or hooks to check for git repositories, so it cannot be trusted for git commands", fingerprint: rec)
         }
-        if stored == fp { return .trusted }
+        if full == "unvouchable" {
+            return .untrusted(reason: "A git file here (its config, includes, hooks, attributes or .git itself) is a symbolic link, which cannot be checked, so git cannot be trusted in this folder", fingerprint: rec)
+        }
+        if let stored, split(stored).full == full { return .trusted }
         var why = stored == nil
             ? "Git has not been trusted in this folder yet: a repository's own settings, filters and hooks can run programs on your Mac"
             : "The git settings, hooks or attributes in this folder changed since you trusted it"
         if GitIntegrity.discoveredConfigRunsPrograms(directory: root, root: root) { why += "; its configuration here DOES name programs to run, so look at it before you approve" }
-        return .untrusted(reason: why, fingerprint: fp)
+        return .untrusted(reason: why, fingerprint: rec)
     }
 
-    /// The reason git must ask under any of `roots`, or nil when every root is trusted.
+    /// Whether this folder's state can ever be trusted (a symlink or too many files cannot, so no trust is offered and approving a card does not store it).
+    static func canBeTrusted(root: String) -> Bool {
+        let f = fingerprint(root: root)
+        return f != "overflow" && f != "unvouchable"
+    }
+
+    /// The reason git must ask under any of `roots`, or nil when every root is trusted. Names the folder (round 14: the card used to say nothing
+    /// about WHICH workspace was untrusted, and approving it trusted all of them).
     static func untrustedReason(roots: [String]) -> String? {
+        var reasons: [String] = []
         for r in roots {
             #if ARI_TEST_HOOKS
             if let f = forceTrustedForTests, f { continue }
             #endif
-            if case .untrusted(let why, _) = state(root: r) { return why }
+            if case .untrusted(let why, _) = state(root: r) { reasons.append("\(why) [folder: \(r)]") }
         }
-        return nil
+        if reasons.isEmpty { return nil }
+        return reasons.prefix(3).joined(separator: " | ") + (reasons.count > 3 ? " | and \(reasons.count - 3) more folders" : "")
     }
 
-    /// The fingerprints a card built now shows, for the untrusted roots only.
+    /// The records a card built now shows, for the untrusted roots only.
     static func untrustedFingerprints(roots: [String]) -> [String: String] {
         var out: [String: String] = [:]
         for r in roots { if case .untrusted(_, let fp) = state(root: r) { out[r] = fp } }
         return out
     }
 
-    /// The person approved a card that showed `fingerprints`: trust exactly those layouts. A folder whose layout changed since stays untrusted.
+    /// The person approved a card that showed `records`: trust exactly those layouts. A folder whose layout changed since stays untrusted.
+    /// A part that cannot be vouched for (overflow, a symlink, no repository) is never stored.
     static func trust(fingerprints: [String: String]) {
         lock.lock(); var d = load()
-        for (root, fp) in fingerprints where fp != "overflow" && fp != "norepo" { d[root] = fp }
+        for (root, rec) in fingerprints {
+            let (full, pinned) = split(rec)
+            let f = unstorable.contains(full) ? "-" : full
+            let p = unstorable.contains(pinned) ? "-" : pinned
+            if f == "-" && p == "-" { continue }
+            d[root] = f + "|" + p
+        }
         save(d); lock.unlock()
     }
 
@@ -1183,7 +1342,7 @@ enum WorkspaceTrust {
 
     #if ARI_TEST_HOOKS
     /// Harness only (the app never defines ARI_TEST_HOOKS): lets the older exploit corpora, which rewrite `.git/config` hundreds of times, keep
-    /// judging the verifier's other rules. The round 13 harness leaves it nil and uses the real decision.
+    /// judging the verifier's other rules. The round 13 and 14 harnesses leave it nil and use the real decision.
     nonisolated(unsafe) static var forceTrustedForTests: Bool? = nil
     #endif
 
@@ -1197,44 +1356,87 @@ enum WorkspaceTrust {
     /// Settings the unattended invocation overrides on its own command line, so a repository setting for them is not a reason to refuse.
     static let neutralizedKeys: Set<String> = ["fsmonitor", "hookspath", "pager"]
 
-    /// Whether Ari may start a git process in `root` with nobody watching (the per-message snapshot): the folder is trusted AND, as defence in depth,
-    /// its configuration names no program other than the ones the invocation switches off.
-    static func mayRunGitUnattended(root: String) -> Bool {
-        guard isTrusted(root: root) else { return false }
-        return !GitIntegrity.discoveredConfigRunsPrograms(directory: root, root: root, ignoring: neutralizedKeys)
+    /// The git directory UNATTENDED git must be pinned to in `root`, or nil when it may not run there: `<root>/.git` is not a real folder or a valid
+    /// gitfile (no `.git`, a symlink, a look-alike folder, a repository only in a parent), the layout is not the one a person trusted, or, as defence
+    /// in depth, its configuration names a program other than the ones the invocation switches off.
+    static func unattendedGitDirectory(root: String) -> String? {
+        guard case .gitDirectory(let gd) = pin(root: root) else { return nil }
+        #if ARI_TEST_HOOKS
+        if let f = forceTrustedForTests { return f ? gd : nil }
+        #endif
+        let fp = pinnedFingerprint(root: root)
+        guard !unstorable.contains(fp) else { return nil }
+        lock.lock(); let stored = load()[root]; lock.unlock()
+        guard let stored, split(stored).pinned == fp else { return nil }
+        if GitIntegrity.gitDirectoryRunsPrograms(gd, ignoring: neutralizedKeys) { return nil }
+        return gd
+    }
+
+    /// Whether `root` registers submodules (`.gitmodules`, or `.git/modules`): `git status` and `git diff` then start a child git in each nested
+    /// repository, which reads ITS config and attributes (round 14), so a read-only git command is not auto-approved there.
+    static func hasSubmodules(root: String) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: root + "/.gitmodules") || fm.fileExists(atPath: root + "/.git/modules")
+    }
+
+    /// Whether Ari may start a git process in `root` with nobody watching (the per-message snapshot).
+    static func mayRunGitUnattended(root: String) -> Bool { unattendedGitDirectory(root: root) != nil }
+
+    /// Why per-turn diffs are off for `root`, in words for the person (nil when unattended git is allowed).
+    static func unattendedUnavailableReason(root: String) -> String? {
+        switch pin(root: root) {
+        case .none: return "Per-turn diffs need a git repository in the workspace folder itself (a repository in a parent folder is not used). Run `git init` here to enable them."
+        case .unvouchable: return "Per-turn diffs are off for this folder: its .git is a link or cannot be read, so it cannot be vouched for."
+        case .gitDirectory:
+            return unattendedGitDirectory(root: root) == nil
+                ? "Per-turn diffs are off for this folder: git has not been trusted here (approve a git command in this folder once to trust it)."
+                : nil
+        }
     }
 }
 
 #if os(macOS)
-/// The one place Ari starts `/usr/bin/git` outside the confined shell: unattended, so it refuses unless `WorkspaceTrust.mayRunGitUnattended`.
-/// Whatever the repository's config or attributes say, the hardened invocation switches off the settings that name programs; a clean/smudge
-/// filter (which the command line cannot disable) is what trust and the configuration check guard.
+/// The one place Ari starts `/usr/bin/git` outside the confined shell: unattended, so it refuses unless `WorkspaceTrust.unattendedGitDirectory`.
+/// Round 14: git is PINNED, not left to discover a repository: `--git-dir` names the fingerprinted git directory, `--work-tree` the workspace,
+/// `GIT_CEILING_DIRECTORIES` stops any upward search, and submodules are switched off (a nested repository's config and attributes are never read).
+/// Whatever the repository's config says, the hardened invocation switches off the settings that name programs; a clean/smudge filter (which the
+/// command line cannot disable) is what trust and the configuration check guard.
 enum UnattendedGit {
     static let hardenedArguments = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
-                                    "-c", "core.pager=cat", "-c", "diff.external=", "-c", "protocol.ext.allow=never", "--no-pager"]
+                                    "-c", "core.pager=cat", "-c", "diff.external=", "-c", "protocol.ext.allow=never", "-c", "diff.ignoreSubmodules=all",
+                                    "-c", "status.submoduleSummary=false", "-c", "submodule.recurse=false", "--no-pager"]
 
-    static func environment(from base: [String: String]) -> [String: String] {
+    static func environment(from base: [String: String], root: String? = nil) -> [String: String] {
         var env = base
         for sensitive in ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY", "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"] {
             for k in env.keys where k.uppercased().contains(sensitive) { env.removeValue(forKey: k) }
         }
-        for k in env.keys where k.hasPrefix("GIT_") { env.removeValue(forKey: k) }   // GIT_DIR, GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND, GIT_CONFIG_*...
+        for k in env.keys where k.hasPrefix("GIT_") { env.removeValue(forKey: k) }   // GIT_DIR, GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND, GIT_DISCOVERY_ACROSS_FILESYSTEM...
         env["LANG"] = "C"; env["LC_ALL"] = "C"
         env["GIT_PAGER"] = "cat"; env["GIT_EDITOR"] = ":"
         env["GIT_CONFIG_NOSYSTEM"] = "1"; env["GIT_CONFIG_GLOBAL"] = "/dev/null"; env["GIT_ATTR_NOSYSTEM"] = "1"
         env["GIT_OPTIONAL_LOCKS"] = "0"; env["GIT_TERMINAL_PROMPT"] = "0"
+        if let root { env["GIT_CEILING_DIRECTORIES"] = (root as NSString).deletingLastPathComponent }
         return env
+    }
+
+    /// The arguments of a pinned invocation: the pin, the hardening, and `--ignore-submodules=all` where the subcommand takes it.
+    static func arguments(gitDirectory: String, root: String, _ args: [String]) -> [String] {
+        var tail = args
+        if let sub = tail.first, ["diff", "status"].contains(sub), !tail.contains(where: { $0.hasPrefix("--ignore-submodules") }) { tail.insert("--ignore-submodules=all", at: 1) }
+        return ["--git-dir=" + gitDirectory, "--work-tree=" + root] + hardenedArguments + tail
     }
 
     /// Runs `git <args>` in the workspace folder `cwd`. Nil when the folder is not trusted for unattended git, git could not start, it timed out
     /// or it exited non-zero. Synchronous; call from a background queue.
     static func run(_ args: [String], in cwd: URL, timeout: TimeInterval = 15) -> String? {
-        guard WorkspaceTrust.mayRunGitUnattended(root: WorkspaceSeatbelt.realPath(cwd.path)) else { return nil }
+        let root = WorkspaceSeatbelt.realPath(cwd.path)
+        guard let gd = WorkspaceTrust.unattendedGitDirectory(root: root) else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = hardenedArguments + args
-        process.currentDirectoryURL = cwd
-        process.environment = environment(from: ProcessInfo.processInfo.environment)
+        process.arguments = arguments(gitDirectory: gd, root: root, args)
+        process.currentDirectoryURL = URL(fileURLWithPath: root)
+        process.environment = environment(from: ProcessInfo.processInfo.environment, root: root)
         let stdoutPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = FileHandle.nullDevice
