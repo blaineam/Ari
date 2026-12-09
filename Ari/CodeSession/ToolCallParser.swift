@@ -2903,6 +2903,141 @@ enum ShellWords {
     }
 }
 
+/// Places where a write makes code run later without anyone asking again: shell
+/// startup files, login items and LaunchAgents/Daemons, the user's git config
+/// (`core.fsmonitor`, aliases, `core.sshCommand`), ssh keys and config, cron, and
+/// the system `/etc`. `cp x ~/.zshrc`, `mv`, `tee`, `sed -i` and `>> ~/.zprofile`
+/// are all "whitelisted" binaries in Full Auto, so the command text has to be
+/// checked here, in every mode, rather than leaving it to the binary list.
+enum PersistenceTargets {
+    enum Mention: Equatable {
+        case none
+        /// A bare or workspace-relative name (`.zshrc` after a `cd ~`): held for review.
+        case relative
+        /// Rooted at the home folder, a variable or an absolute path: a write is blocked.
+        case homeRooted
+    }
+
+    /// Home-relative names, lowercased. Matched as whole path parts.
+    static let homeRelative: [String] = [
+        ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".bash_login",
+        ".bash_logout", ".profile", ".cshrc", ".tcshrc", ".login", ".logout", ".kshrc", ".inputrc", ".xinitrc",
+        ".xprofile", ".gitconfig", ".config/git", ".config/fish", ".config/autostart", ".config/nvim", ".vimrc",
+        ".vim", ".exrc", ".emacs", ".emacs.d", ".tmux.conf", ".lldbinit", ".gdbinit", ".curlrc", ".wgetrc",
+        ".mailrc", ".forward", ".ssh", ".zsh", ".oh-my-zsh", ".zshrc.d", ".zfunc", ".hushlogin",
+        ".config/environment.d", ".pam_environment", ".npmrc", ".yarnrc", ".bunfig.toml", ".cargo/config",
+        ".cargo/config.toml", ".config/pip", ".config/starship.toml",
+        "library/launchagents", "library/launchdaemons", "library/loginitems", "library/startupitems",
+        "library/scripts", "library/services", "library/workflows", "library/automator", "library/colorpickers",
+        "library/input methods", "library/internet plug-ins", "library/screen savers", "library/preferencepanes",
+        "library/spotlight", "library/preferences/com.apple.loginitems.plist",
+        "library/application support/com.apple.backgroundtaskmanagementagent",
+        "library/application scripts", "library/dictionaries", "library/audio/plug-ins",
+        "library/application support/crashreporter", "library/safari/extensions",
+    ]
+
+    /// Absolute system locations (lowercased prefixes, matched on a path-part boundary).
+    static let systemPaths: [String] = [
+        "/etc", "/private/etc", "/library/launchagents", "/library/launchdaemons", "/library/startupitems",
+        "/library/scripts", "/library/preferences", "/var/at", "/private/var/at", "/var/spool/cron",
+        "/usr/lib/cron", "/usr/local/etc", "/opt/homebrew/etc", "/library/security", "/library/extensions",
+        "/library/privilegedhelpertools", "/library/application support/com.apple.tcc",
+    ]
+
+    /// Binaries that only read; a mention next to nothing but these is held, not blocked.
+    private static let readers: Set<String> = [
+        "ls", "cat", "head", "tail", "wc", "file", "stat", "grep", "rg", "ag", "diff", "pwd", "echo", "test", "[",
+        "realpath", "basename", "dirname", "less", "more", "which", "cd", "true", ":", "printf", "type", "shasum",
+        "md5", "du", "readlink",
+    ]
+
+    private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ";|&<>()=:,`{}"))
+
+    /// The command read the way the shell hands it to the program: line
+    /// continuations joined, quotes and backslashes removed (`~/.z""shrc`),
+    /// `$@` and `$*` dropped.
+    static func normalisedForms(_ rawCommand: String) -> [String] {
+        let command = ShellWords.removingLineContinuations(rawCommand)
+        let cleaned = command.filter { !"'\"\\".contains($0) }
+        let bare = cleaned.replacingOccurrences(of: "$@", with: "").replacingOccurrences(of: "$*", with: "")
+        var out = [command]
+        for t in [cleaned, bare] where !out.contains(t) { out.append(t) }
+        return out
+    }
+
+    /// The path relative to the home folder, and whether the word was rooted
+    /// somewhere other than the workspace (`~`, `$VAR`, absolute, or climbing out with `..`).
+    private static func split(_ word: String) -> (rel: String, rooted: Bool) {
+        var w = word.lowercased()
+        let home = NSHomeDirectory().lowercased()
+        var rooted = false
+        for prefix in ["${home}", "$home", "~", home] where w == prefix || w.hasPrefix(prefix + "/") {
+            w = String(w.dropFirst(prefix.count)); rooted = true; break
+        }
+        if !rooted, w.hasPrefix("$") || w.hasPrefix("/") || w.hasPrefix("..") || w.contains("/../") { rooted = true }
+        // `$X/.zshrc`, `$(echo ~)/.zshrc` and `${H}/.zshrc`: whatever the variable is, the tail is what counts.
+        if let dollar = w.firstIndex(of: "$"), let slash = w[dollar...].firstIndex(of: "/") { w = String(w[slash...]); rooted = true }
+        let parts = w.split(separator: "/").filter { $0 != "." && !$0.isEmpty }
+        return (parts.joined(separator: "/"), rooted)
+    }
+
+    private static func matchesPersistence(rel: String, absolute: String) -> Bool {
+        for p in homeRelative {
+            if rel == p || rel.hasPrefix(p + "/") || rel.contains("/" + p + "/") || rel.hasSuffix("/" + p) { return true }
+        }
+        for s in systemPaths where absolute == s || absolute.hasPrefix(s + "/") { return true }
+        return false
+    }
+
+    static func mention(in rawCommand: String) -> Mention {
+        var result = Mention.none
+        for text in normalisedForms(rawCommand) {
+            for word in text.components(separatedBy: separators) where !word.isEmpty {
+                let lower = word.lowercased()
+                let parts = split(word)
+                let absolute = lower.hasPrefix("/") ? "/" + parts.rel : ""
+                var hit = matchesPersistence(rel: parts.rel, absolute: absolute)
+                if !hit, word.contains(where: { "*?[".contains($0) }) {
+                    hit = ToolSafetyVerifier.globCouldName(word, among: homeRelative)
+                        || systemPaths.contains { ToolSafetyVerifier.globCouldName(word, among: [$0]) }
+                }
+                if hit {
+                    if parts.rooted || lower.hasPrefix("~") { return .homeRooted }
+                    result = .relative
+                }
+            }
+        }
+        return result
+    }
+
+    /// Whether the command might write (a redirect, or anything but a reader).
+    static func mayWrite(_ rawCommand: String) -> Bool {
+        for text in normalisedForms(rawCommand) {
+            if text.contains(">") { return true }
+        }
+        guard let segments = ToolSafetyVerifier.shellSegments(rawCommand) else { return true }
+        for segment in segments {
+            guard let words = ShellWords.split(segment), let first = words.first else { return true }
+            if !readers.contains((first.text as NSString).lastPathComponent) { return true }
+        }
+        return false
+    }
+
+    /// Whether a tool path (workspace-relative unless rooted) is one of these places.
+    static func pathIsPersistence(_ path: String) -> Bool {
+        let p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = split(p)
+        guard parts.rooted else { return false }
+        return matchesPersistence(rel: parts.rel, absolute: p.lowercased().hasPrefix("/") ? "/" + parts.rel : "")
+    }
+
+    /// A reason to block this command outright, or nil.
+    static func blockReason(for command: String) -> String? {
+        guard mention(in: command) == .homeRooted, mayWrite(command) else { return nil }
+        return "Writes to a startup, login-item, LaunchAgent, git-config, ssh or /etc location, which would run code later"
+    }
+}
+
 /// Claude-style safety checks for tool calls. Pure logic — no UI, no execution.
 enum ToolSafetyVerifier {
 
@@ -2949,6 +3084,16 @@ enum ToolSafetyVerifier {
             if matchesAny(cmd, patterns: hardBlockedCommandPatterns) {
                 return "Command matches a hard-blocked destructive or exfiltration pattern"
             }
+            if let reason = PersistenceTargets.blockReason(for: cmd) { return reason }
+            return nil
+
+        case "terminal_send":
+            // Keystrokes into a live shell are a command line like any other.
+            guard let text = call.parameters["text"] else { return nil }
+            if matchesAny(text, patterns: hardBlockedCommandPatterns) {
+                return "Command matches a hard-blocked destructive or exfiltration pattern"
+            }
+            if let reason = PersistenceTargets.blockReason(for: text) { return reason }
             return nil
 
         case "git_push":
@@ -2973,6 +3118,15 @@ enum ToolSafetyVerifier {
                     }
                 }
             }
+            // A write to a startup file, LaunchAgent, git config or ssh key runs code later.
+            // Reading those is ordinary; only the tools that write are blocked.
+            if ["write_file", "edit_file", "multiedit", "document_create", "image_resize", "image_convert", "image_adjust"].contains(call.tool) {
+                for key in ["path", "output"] {
+                    if let path = call.parameters[key], PersistenceTargets.pathIsPersistence(path) {
+                        return "Writing to a startup, login-item, LaunchAgent, git-config or ssh location is blocked (\(path))"
+                    }
+                }
+            }
             return nil
 
         case "patch":
@@ -2984,6 +3138,12 @@ enum ToolSafetyVerifier {
                 if let hit = paths.first(where: isSensitiveCredentialPath) {
                     return "Patch touches protected credential path (\(hit))"
                 }
+            }
+            if let changesJSON = call.parameters["changes"],
+               let data = changesJSON.data(using: .utf8),
+               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+               let hit = changes.compactMap({ $0["path"] as? String }).first(where: PersistenceTargets.pathIsPersistence) {
+                return "Patch writes to a startup, LaunchAgent, git-config or ssh location (\(hit))"
             }
             return nil
 
@@ -3024,6 +3184,7 @@ enum ToolSafetyVerifier {
         // `cat ~/.aws/credentials` is "read-only", but its output goes straight to
         // the model provider (and from there anywhere a fetch can reach).
         if context.envProtection && commandMentionsCredentialPath(command) { return false }
+        if PersistenceTargets.mention(in: command) != .none { return false }
         guard let segments = shellSegments(command) else { return false }
         return segments.allSatisfy { isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }
     }
@@ -3226,6 +3387,7 @@ enum ToolSafetyVerifier {
             // credentials path; a whitelisted binary must not undo that
             // (`cat ~/.aws/credentials` is `cat`).
             if context.envProtection && commandMentionsCredentialPath(cmd) { return nil }
+            if PersistenceTargets.mention(in: cmd) != .none { return nil }
             // Every segment of a compound command gets the same scrutiny; a
             // whitelisted first word must not carry a dangerous second one.
             guard let segments = shellSegments(cmd) else { return nil }
@@ -3271,6 +3433,9 @@ enum ToolSafetyVerifier {
         guard !cmd.isEmpty else { return .needsApproval(reason: "Empty command") }
         if context.envProtection && commandMentionsCredentialPath(cmd) {
             return .needsApproval(reason: "Command touches a credentials or secrets path")
+        }
+        if PersistenceTargets.mention(in: cmd) != .none {
+            return .needsApproval(reason: "Command names a startup file, LaunchAgent, git config, ssh or /etc location")
         }
 
         // Classify by what the shell will actually run, not by the first word.
@@ -3584,9 +3749,28 @@ enum ToolSafetyVerifier {
         "library/keychains", ".git-credentials", ".netrc", ".azure", ".oci", ".password-store", ".vault-token",
         ".terraform.d/credentials", ".config/git/credentials", ".config/doctl", ".npmrc", ".pypirc",
         "library/cookies", ".zsh_history", ".bash_history",
+        // Personal data stores and browser profiles (cookies, saved logins, history).
+        "library/messages", "library/mail", "library/safari", "library/group containers", "library/containers",
+        "library/application support/addressbook", "library/application support/com.apple.tcc",
+        "library/application support/google/chrome", "library/application support/chromium",
+        "library/application support/firefox", "library/application support/microsoft edge",
+        "library/application support/brave", "library/application support/arc",
+        "library/application support/vivaldi", "library/application support/com.operasoftware",
+        ".mozilla", ".config/google-chrome", ".config/chromium", ".config/bravesoftware",
+        // Package-registry, cloud-CLI and tool-auth files.
+        ".cargo/credentials", ".config/rclone", "rclone.conf", ".claude.json", ".claude/.credentials.json",
+        ".codex/auth.json", ".gemini/oauth_creds.json", ".config/azure", ".config/helm", ".config/hub",
+        ".config/netlify", ".config/stripe", ".config/heroku", "_netrc", ".pgpass", ".my.cnf", ".s3cfg", ".boto",
+        ".gem/credentials", ".bundle/config", ".m2/settings.xml", ".gradle/gradle.properties", ".fly/config.yml",
+        ".config/pip/pip.conf", ".config/github-copilot", ".ngrok2", ".config/ngrok", ".cloudflared",
+        ".config/containers/auth.json", ".config/1password", ".config/bitwarden",
     ]
 
     private static func credentialWordCheck(_ command: String) -> Bool {
+        // Folder names with a space (`Application Support`) are split into two words
+        // above; look for them in the whole text.
+        let whole = command.lowercased()
+        for folder in credentialFolders where folder.contains(" ") && whole.contains("/" + folder) { return true }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`=:,;|&<>()"))
         for word in command.components(separatedBy: separators) where !word.isEmpty {
             if isSensitiveCredentialPath(word) { return true }
@@ -3606,13 +3790,21 @@ enum ToolSafetyVerifier {
         ".aws/config", ".gnupg", ".gnupg/private-keys-v1.d", ".kube", ".kube/config", ".docker/config.json",
         ".config/gcloud", ".config/gcloud/credentials.db", ".config/gh", ".config/gh/hosts.yml",
         "library/keychains", "library/keychains/login.keychain-db", ".git-credentials", ".netrc", ".npmrc",
-        ".pypirc", ".env", ".env.local",
+        ".pypirc", ".env", ".env.local", ".cargo/credentials", ".config/rclone", ".config/rclone/rclone.conf",
+        "library/messages", "library/messages/chat.db", "library/mail", "library/safari", "library/safari/history.db",
+        "library/application support/google/chrome", "library/application support/firefox", ".azure", ".pgpass",
+        ".claude.json", ".codex/auth.json",
     ]
 
     /// Whether a shell glob (`~/.s?h/id_*`, `.ss[h]/*`, `~/.*`) can expand to a
     /// credential path. A wildcard at the start of a name never matches a dot
     /// file, as in the shell.
     static func globCouldNameCredential(_ word: String) -> Bool {
+        globCouldName(word, among: credentialSamples)
+    }
+
+    /// The glob test, against any list of home-relative sample paths.
+    static func globCouldName(_ word: String, among samples: [String]) -> Bool {
         let w = word.lowercased()
         let home = NSHomeDirectory().lowercased() + "/"
         var regex = "^"
@@ -3635,7 +3827,7 @@ enum ToolSafetyVerifier {
         }
         regex += "$"
         guard let re = try? NSRegularExpression(pattern: regex) else { return true }
-        for sample in credentialSamples {
+        for sample in samples {
             for prefix in ["", "~/", "$home/", "${home}/", home] {
                 let candidate = prefix + sample
                 if re.firstMatch(in: candidate, options: [], range: NSRange(candidate.startIndex..., in: candidate)) != nil {
@@ -3679,7 +3871,12 @@ enum ToolSafetyVerifier {
             ".env", ".env.local", ".env.production", ".env.staging",
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".pem", ".key", ".p12", ".pfx", ".p8", ".keystore",
             "credentials.json", "service-account", "secrets.json",
-            ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".htpasswd", "aws/credentials", "gcloud/credentials"
+            ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".htpasswd", "aws/credentials", "gcloud/credentials",
+            ".cargo/credentials", "rclone.conf", ".pgpass", ".claude.json", ".claude/.credentials.json",
+            ".codex/auth.json", ".docker/config.json", "gh/hosts.yml", ".config/gcloud/", ".ssh/", ".gnupg/", ".aws/",
+            ".kube/config", "library/messages/", "library/mail/", "library/safari/", "library/keychains/",
+            "library/cookies/", "application support/google/chrome/", "application support/firefox/",
+            ".keychain-db", ".keychain", ".kdbx", "authorized_keys",
         ]
         if names.contains(where: { p.hasSuffix($0) || p.contains("/\($0)") || p == $0 }) {
             return true
