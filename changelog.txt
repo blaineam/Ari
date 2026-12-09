@@ -3,6 +3,20 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 8. Shell approval now judges real paths (symlinks, the Data volume
+  firmlink, /var/folders), checks every word and flag value, and no longer treats a
+  bare cd as harmless. The Terminal tab auto-types only one simple read-only command
+  (no cd, no chaining). env, printenv and $TOKEN/$KEY expansions always ask, and
+  secret variables are removed from sandboxed commands. The sandbox protects .git
+  hooks, config and .gitmodules at any depth and blocks creating or renaming .git
+  (confined git init/clone now fail: use the git tools). Shell Helper updates to v4.
+* Remote control over iCloud can no longer widen auto-approve, whitelist programs,
+  change workspaces or type into the terminal. Approval cards show every parameter,
+  Always Allow is not offered for shells and interpreters, notification Approve
+  needs a plain command of up to 100 characters, and private conversations are not
+  sent to the phone. LAN attachment sync never overwrites an existing file. Image
+  resize is capped at 8192 pixels and oversized documents and images are refused.
+
 * Code Session Local Sandbox is now real. Until now the macOS sandbox profile was
   never applied once the Shell Helper was installed, so agent commands ran with all
   of your file and network rights. In Local Sandbox mode every agent command now

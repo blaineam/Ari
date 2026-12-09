@@ -3127,9 +3127,7 @@ class CodeSessionManager: ObservableObject {
                                   // `defaults write`, `launchctl load` or `tar xf` run unasked.
                                   "rm", "mv", "ln", "dd", "chmod", "chown", "chgrp", "launchctl", "defaults", "security", "tar", "zip",
                                   "unzip", "ditto", "rsync", "sqlite3", "kill", "pkill", "killall", "cp", "install", "tee", "truncate",
-                                  "shred", "diskutil", "hdiutil", "crontab", "at", "pbcopy", "say", "source", "pushd", "popd", "cd",
-                                  "git", "gh", "docker", "kubectl", "pip", "pip3", "npm", "npx", "yarn", "pnpm", "brew", "make",
-                                  "cargo", "go", "swift", "xcodebuild", "xcrun", "gem", "bundle", "sed", "awk", "find", "sort"]
+                                  "shred", "diskutil", "hdiutil", "crontab", "at", "pbcopy", "say", "source", "pushd", "popd", "cd"]
         return exact.contains(name) || name.hasPrefix("python")
     }
 

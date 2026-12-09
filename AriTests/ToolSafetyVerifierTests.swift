@@ -318,7 +318,9 @@ final class ToolSafetyVerifierTests: XCTestCase {
     #if os(macOS)
     func testEnvAndFindOnlyAutoApproveWhenTheyCannotRunOrDeleteAnything() {
         let executor = ShellExecutor(workingDirectory: FileManager.default.temporaryDirectory)
-        XCTAssertTrue(executor.isSafeReadOnlyCommand("env"))
+        // Round 8: a bare `env` prints every exported secret (GITHUB_TOKEN, AWS_*) to the model: not auto-approved.
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("env"))
+        XCTAssertFalse(executor.isSafeReadOnlyCommand("printenv"))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("env sh -c evil"))
         XCTAssertTrue(executor.isSafeReadOnlyCommand("find . -name '*.swift'"))
         XCTAssertFalse(executor.isSafeReadOnlyCommand("find . -exec sh {} ;"))
