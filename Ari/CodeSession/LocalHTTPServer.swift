@@ -366,13 +366,24 @@ final class LocalHTTPServer: ObservableObject {
              ])
     }
 
+    /// File and folder names come from the workspace (possibly a cloned repo),
+    /// so they are data, never markup.
+    nonisolated static func escapeHTML(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
     private func directoryListing(at dir: URL, requestPath: String) -> String {
+        let requestPath = Self.escapeHTML(requestPath)
         let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
         let rows = items.sorted { $0.lastPathComponent < $1.lastPathComponent }.map { url -> String in
             let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let name = url.lastPathComponent + (isDir ? "/" : "")
             let href = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-            return "<li><a href=\"\(href)\">\(name)</a></li>"
+            return "<li><a href=\"\(Self.escapeHTML(href))\">\(Self.escapeHTML(name))</a></li>"
         }.joined(separator: "\n")
         return """
         <!doctype html><html><head><meta charset="utf-8"><title>\(requestPath)</title>

@@ -9,6 +9,13 @@ Ari Changelog
   stays on disk and only the rows each word needs are read (SSD offload), so about
   22 GB of memory is used instead of 35 GB. Download "Qwen4-35B-A3B-oQ4e" from
   Model Management; any Qwen4 MLX repo can also be added with Custom Model.
+* Security hardening. Code Session now checks every part of a chained shell
+  command (after ;, &&, | and so on) instead of only the first word, so a
+  harmless-looking command can no longer carry a dangerous one past auto-approve;
+  commands with substitutions or file redirects ask first. A link can no longer
+  open your home folder, system folders or credential folders as a Code Session
+  workspace. Exported conversation pages no longer run HTML or scripts that a
+  reply contained.
 
 7.4.0
 --------------------
