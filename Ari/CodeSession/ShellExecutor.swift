@@ -692,6 +692,13 @@ class ShellExecutor {
             return CommandResult(command: command, exitCode: -1, stdout: "", stderr: "[BLOCKED] \(reason)", duration: 0)
         }
 
+        // A write through an expansion that could spell a startup/LaunchAgent/ssh/git-config path
+        // (`cp x ~/.zsh$9rc`): never run, approved or not.
+        if let reason = ShellPathAudit.persistenceExpansionBlock(command) {
+            onOutput?("[BLOCKED] \(reason)\n", true)
+            return CommandResult(command: command, exitCode: -1, stdout: "", stderr: "[BLOCKED] \(reason)", duration: 0)
+        }
+
         // Escape attempts via absolute paths outside workspace (best-effort static check)
         if let escape = Self.detectWorkspaceEscape(command: command, workspace: workingDirectory.path) {
             onOutput?("[BLOCKED] \(escape)\n", true)
@@ -821,7 +828,7 @@ class ShellExecutor {
         let patterns = [
             #">\s*(/[^|&;]+)"#,
             #">>\s*(/[^|&;]+)"#,
-            #"tee\s+(/[^|&;\s]+)"#,
+            #"tee\s+(?:-a\s+)?(/[^|&;\s]+)"#,
             #"cp\s+[^\s]+\s+(/[^|&;\s]+)"#,
             #"mv\s+[^\s]+\s+(/[^|&;\s]+)"#
         ]

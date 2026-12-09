@@ -1199,8 +1199,8 @@ class Bot: LLM {
 
     @MainActor
     func respond(to input: String, with images: [NSImage], conversationID: UUID? = nil) async {
-        let debugPath = NSHomeDirectory() + "/ari_respond_debug.log"
-        try? "Bot.respond(macOS) ENTERED - useSelectedModel=\(useSelectedModel), provider=\(selectedCloudProvider.rawValue), input=\(input.prefix(40))\n".write(toFile: debugPath, atomically: true, encoding: .utf8)
+        // Older builds wrote the opening text of every prompt and reply to this plaintext file.
+        try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/ari_respond_debug.log")
         // Determine which provider will be used
         let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
 
@@ -1476,8 +1476,6 @@ class Bot: LLM {
         } else {
             // Use local model
             print("🤖 BOT: Using LOCAL model path")
-            let dp = debugPath
-            try? "Bot.respond(macOS): LOCAL path - calling super.respond, modelPath=\(modelPath)\n".append(toFile: dp)
             lastUsedProvider = .local
             lastUsedModel = self.localModelName
             // Wait for model to finish loading before checking availability
@@ -1492,7 +1490,6 @@ class Bot: LLM {
                 self.response = errorMsg
             } else {
                 await super.respond(to: input, with: images.first)
-                try? "Bot.respond(macOS): super.respond RETURNED, output=\(output.prefix(50))\n".append(toFile: dp)
             }
         }
 

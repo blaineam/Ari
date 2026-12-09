@@ -54,6 +54,44 @@ struct DataURLImageProvider: ImageProvider {
     }
 }
 
+/// Inline markdown images (an image in the middle of a line of text) are loaded by a separate provider
+/// that MarkdownUI defaults to a plain network fetch with no tap: `Done. ![](https://host/p.png?d=<secret>)`
+/// would send the data out the moment the bubble rendered. This one decodes `data:` and sane `file:`
+/// images only and throws for everything else, so a remote image renders as its alt text.
+struct SafeInlineImageProvider: InlineImageProvider {
+    struct Refused: Error {}
+
+    /// The image bytes this provider may show for `url`, or nil (remote, oversized, not an image).
+    static func acceptableData(for url: URL) -> Data? {
+        if url.scheme == "data" {
+            guard let data = DataURLImageView.decodedImageData(from: url), MarkdownImageLimits.isAcceptable(data) else { return nil }
+            return data
+        }
+        if url.isFileURL {
+            guard FileURLImageView.isSane(url), let data = try? Data(contentsOf: url) else { return nil }
+            return data
+        }
+        return nil
+    }
+
+    func image(with url: URL, label: String) async throws -> Image {
+        guard let data = Self.acceptableData(for: url), let img = PlatformImage(data: data) else { throw Refused() }
+        #if canImport(UIKit)
+        return Image(uiImage: img)
+        #else
+        return Image(nsImage: img)
+        #endif
+    }
+}
+
+extension View {
+    /// Both MarkdownUI image providers in one place, so no Markdown view can get only the block one.
+    func ariMarkdownImages() -> some View {
+        self.markdownImageProvider(DataURLImageProvider())
+            .markdownInlineImageProvider(SafeInlineImageProvider())
+    }
+}
+
 /// A remote markdown image that loads only after the person asks for it.
 struct RemoteMarkdownImageView: View {
     let url: URL

@@ -28,7 +28,7 @@ struct MessageCell: View {
                         codeBlock($0)
                     }
                     .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
-                    .markdownImageProvider(DataURLImageProvider())
+                    .ariMarkdownImages()
                     // A link in model text opens only if it is a web or mail link.
                     // `file:` (a .command or .app the model just wrote), `ari:`,
                     // `shortcuts:`, `x-apple.systempreferences:` and the rest

@@ -1584,13 +1584,9 @@ open class LLM: ObservableObject {
 
     @InferenceActor
     public func respond(to input: String, with makeOutputFrom: @escaping (AsyncStream<String>) async -> String) async {
-        let debugPath = NSHomeDirectory() + "/ari_respond_debug.log"
-        let timestamp = ISO8601DateFormatter().string(from: Date())
-        try? "\(timestamp) respond(to:with:) ENTERED, isAvailable=\(isAvailable), modelContainer=\(modelContainer == nil ? "nil" : "set"), input=\(input.prefix(40))\n".write(toFile: debugPath, atomically: true, encoding: .utf8)
-        guard isAvailable else {
-            try? "\(timestamp) respond(to:with:) EARLY RETURN - isAvailable is false!\n".append(toFile: debugPath)
-            return
-        }
+        // Older builds wrote the opening text of every prompt and reply to this plaintext file.
+        try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/ari_respond_debug.log")
+        guard isAvailable else { return }
         isAvailable = false
         self.input = input
 
@@ -1601,18 +1597,13 @@ open class LLM: ObservableObject {
         let response = getResponse(from: processedInput)
         var output = await makeOutputFrom(response)
 
-        let dp = NSHomeDirectory() + "/ari_respond_debug.log"
-        try? "RAW output from makeOutputFrom: '\(output.prefix(200))'\n".append(toFile: dp)
 
         // Final aggressive cleaning
         output = cleanOutput(output)
-        try? "After cleanOutput: '\(output.prefix(200))'\n".append(toFile: dp)
         output = removeThinkText(from: output, isFinal: true)
-        try? "After removeThinkText: '\(output.prefix(200))'\n".append(toFile: dp)
         print("🔍 [RESPOND] After final cleaning - length: \(output.count), content: '\(output.prefix(100))...'")
 
         if isUnhelpfulOutput(output) {
-            try? "isUnhelpfulOutput=TRUE → replacing with prompt guide\n".append(toFile: dp)
             print("✅ [RESPOND] Output is unhelpful, replacing with prompt guide for input: '\(input)'")
             output = getPromptGuide(for: input)
         } else {

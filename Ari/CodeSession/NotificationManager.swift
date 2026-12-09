@@ -12,6 +12,7 @@
 
 import Foundation
 import UserNotifications
+import CryptoKit
 import AppKit
 
 extension Notification.Name {
@@ -23,24 +24,39 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationManager()
 
     private static let approvalCategoryID = "IARI_TOOL_APPROVAL"
+    /// Several calls, or one whose full text does not fit in the banner: Reject / open only, no Approve button.
+    private static let reviewCategoryID = "IARI_TOOL_REVIEW"
+
+    /// Digest of everything the pending calls will do (tool and every parameter in full). An Approve
+    /// tap applies only while the pending set still has the digest the banner was posted for.
+    static func fingerprint(_ calls: [ToolCall]) -> String {
+        var h = SHA256()
+        for line in calls.map({ c in c.tool + "\u{1F}" + c.parameters.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\u{1E}") }).sorted() {
+            h.update(data: Data(line.utf8)); h.update(data: Data([0]))
+        }
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// One-tap approval is offered only for a single call whose whole command fits the banner.
+    static func offersOneTapApprove(_ calls: [ToolCall]) -> Bool {
+        guard calls.count == 1, let call = calls.first, call.tool == "run_command",
+              let cmd = call.parameters["command"], cmd.count <= 200, call.parameters.count <= 2,
+              !cmd.contains("\n") else { return false }
+        return true
+    }
 
     private override init() {
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
 
-        // Register notification action buttons for the approval category.
-        // "Approve" and "Always Approve" run in background (no .foreground) so the user can
-        // action pending tool calls without switching back to Ari.
+        // "Approve" needs the user to authenticate (a banner tap must not run code unlocked), and exists only
+        // for one short command shown in full. There is no "Always Approve" here: a lasting escalation
+        // does not belong behind a banner button.
         let approveAction = UNNotificationAction(
             identifier: "APPROVE_ALL",
             title: "Approve",
-            options: []          // background — no app switch needed
-        )
-        let alwaysApproveAction = UNNotificationAction(
-            identifier: "ALWAYS_APPROVE",
-            title: "Always Approve",
-            options: []          // background — enables all auto-approve settings
+            options: [.authenticationRequired, .foreground]
         )
         let cancelAction = UNNotificationAction(
             identifier: "CANCEL_ALL",
@@ -49,11 +65,17 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         )
         let category = UNNotificationCategory(
             identifier: Self.approvalCategoryID,
-            actions: [approveAction, alwaysApproveAction, cancelAction],
+            actions: [approveAction, cancelAction],
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let reviewCategory = UNNotificationCategory(
+            identifier: Self.reviewCategoryID,
+            actions: [cancelAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, reviewCategory])
     }
 
     // MARK: - Authorization
@@ -76,7 +98,8 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = "Ari Code Session"
         content.sound = .default
-        content.categoryIdentifier = Self.approvalCategoryID
+        content.categoryIdentifier = Self.offersOneTapApprove(toolCalls) ? Self.approvalCategoryID : Self.reviewCategoryID
+        content.userInfo = ["fingerprint": Self.fingerprint(toolCalls)]
 
         if toolCalls.count == 1 {
             let call = toolCalls[0]
@@ -85,7 +108,7 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                 let filename = URL(fileURLWithPath: path).lastPathComponent
                 detail = "\(call.tool): \(filename)"
             } else if let cmd = call.parameters["command"] {
-                detail = "\(call.tool): \(String(cmd.prefix(60)))"
+                detail = "\(call.tool): \(String(cmd.prefix(200)))"
             }
             content.body = "Waiting for approval — \(detail)"
         } else {
@@ -136,28 +159,27 @@ class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        guard response.notification.request.content.categoryIdentifier == Self.approvalCategoryID else {
+        let category = response.notification.request.content.categoryIdentifier
+        guard category == Self.approvalCategoryID || category == Self.reviewCategoryID else {
             completionHandler()
             return
         }
+        let postedFingerprint = response.notification.request.content.userInfo["fingerprint"] as? String
 
         DispatchQueue.main.async {
+            let pending = CodeSessionManager.shared.pendingToolCalls.filter { $0.status == .pending }
+            let unchanged = postedFingerprint != nil && postedFingerprint == Self.fingerprint(pending)
             switch response.actionIdentifier {
-            case "APPROVE_ALL":
-                // Approve all pending calls without bringing the app to foreground.
-                // The toolCallsApprovedNotification will resume the agentic loop automatically.
+            case "APPROVE_ALL" where category == Self.approvalCategoryID && unchanged:
+                // The user authenticated and the pending set is exactly what the banner showed.
                 CodeSessionManager.shared.approveAllPendingCalls(alwaysAllow: false)
-
-            case "ALWAYS_APPROVE":
-                // Approve all pending calls AND enable all auto-approve settings.
-                CodeSessionManager.shared.approveAllPendingCalls(alwaysAllow: true)
 
             case "CANCEL_ALL":
                 // Reject all pending calls and stop the agentic loop.
                 CodeSessionManager.shared.rejectAllPendingCalls()
 
             default:
-                // Default tap (no action button) — bring Ari to foreground to review in UI.
+                // Default tap, a stale Approve, or an old "Always Approve" button: review in the app.
                 NSApp.activate(ignoringOtherApps: true)
                 NotificationCenter.default.post(name: .openCodeSessionViewForApproval, object: nil)
             }

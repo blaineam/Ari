@@ -9434,7 +9434,10 @@ struct ChatView: View {
                         case .approved:
                             codeSession.approveAllPendingCalls(alwaysAllow: false)
                         case .approvedAlways:
-                            codeSession.approveAllPendingCalls(alwaysAllow: true)
+                            // A remote "always" never widens what runs unattended (it used to flip
+                            // auto-approve settings and Smart Auto from a file in the shared container):
+                            // it approves exactly the calls that were shown.
+                            codeSession.approveAllPendingCalls(alwaysAllow: false)
                         case .rejected:
                             codeSession.rejectAllPendingCalls()
                         }
