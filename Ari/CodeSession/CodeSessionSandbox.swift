@@ -367,7 +367,7 @@ enum WorkspaceSeatbelt {
     static func processArguments(workspaceRoot: String, command: String) -> (executable: URL, arguments: [String])? {
         guard let exec = sandboxExecURL else { return nil }
         let profile = profile(workspaceRoot: workspaceRoot)
-        let script = "cd \(shellQuote(workspaceRoot)) || exit 1; \(buildCompatPrelude)\(command)"
+        let script = "cd \(shellQuote(workspaceRoot)) || exit 1; \(gitHardeningPrelude)\(buildCompatPrelude)\(command)"
         return (
             executable: exec,
             arguments: ["-p", profile, "/bin/zsh", "-c", script]
@@ -387,6 +387,15 @@ enum WorkspaceSeatbelt {
     /// its profile and exported them again).
     static let scrubEnvironmentPrelude =
         "for __ari_v in $(/usr/bin/env | /usr/bin/sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | /usr/bin/grep -Ei 'KEY|TOKEN|SECRET|PASS|CRED|AUTH|PRIVATE|COOKIE|BEARER'); do case \"$__ari_v\" in SSH_AUTH_SOCK) ;; *) unset \"$__ari_v\" ;; esac; done; unset __ari_v; "
+
+    /// Shell text that makes every `git` an agent command starts ignore the REPOSITORY's program-running settings (round 10):
+    /// `git status` and `git diff` run `core.fsmonitor` from a `.git/config` that arrived with an untrusted project folder
+    /// (unzipped archive, shared drive), and hooks and pagers run too. Environment config outranks the repository's own, so
+    /// these three settings hold whatever the folder says. Consequence: repository hooks (husky, pre-commit) do not run for
+    /// commits the agent makes; the user's own Terminal and `git_*` tools are unchanged. Aliases and filters are held by the
+    /// verifier instead (a config that defines them makes `git status` ask).
+    static let gitHardeningPrelude =
+        "export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.pager GIT_CONFIG_VALUE_2=cat GIT_OPTIONAL_LOCKS=0; "
 
     /// Shell text, run INSIDE the confined shell, that makes the common build tools work under the profile (round 9):
     ///  * SwiftPM sandboxes manifest evaluation with its own `sandbox-exec`, which cannot nest inside this profile
@@ -409,7 +418,7 @@ enum WorkspaceSeatbelt {
     static func helperWrappedCommand(workspaceRoot: String, command: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String? {
         guard let exec = sandboxExecURL else { return nil }
         let p = profile(workspaceRoot: workspaceRoot, extraWritableRoots: extraWritableRoots, extraHomes: extraHomes)
-        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + buildCompatPrelude + command))"
+        return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + gitHardeningPrelude + buildCompatPrelude + command))"
     }
 
     private static func shellQuote(_ path: String) -> String {
@@ -436,12 +445,51 @@ enum GitIntegrity {
     static let quarantineSuffix = ".ari-quarantined"
     static let minimalConfig = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n"
 
-    /// Config keys through which a repository makes git run a program.
-    static func configIsDangerous(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        for key in ["fsmonitor", "sshcommand", "hookspath", "pager", "editor", "askpass", "textconv", "external", "gpg.program", "program", "credential.helper", "helper", "proxycommand", "gitproxy", "diff.tool", "mergetool", "difftool", "cmd", "clean", "smudge", "process", "uploadpack", "receivepack", "upload-pack", "receive-pack"] where lower.contains(key) { return true }
-        // an alias that starts with `!` runs a shell command
-        for line in lower.split(whereSeparator: \.isNewline) where line.contains("= !") || line.contains("=!") { return true }
+    /// Whether a repository config makes git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
+    /// `core.hooksPath`, `core.sshCommand`, `core.pager`, `core.editor`, `core.askPass`, `diff.external`, `diff.*.textconv`, `!` aliases,
+    /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to quarantine a changed config and to hold the auto-approved
+    /// read-only git commands in a workspace whose repository config does this (a project folder that arrived with its own `.git`).
+    static func configRunsPrograms(_ text: String) -> Bool {
+        var section = ""
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces).lowercased()
+            if line.hasPrefix("[") {
+                section = String(line.drop(while: { $0 == "[" }).prefix(while: { $0 != "]" }))
+                continue
+            }
+            guard let eq = line.firstIndex(of: "=") else { continue }
+            let key = line[..<eq].trimmingCharacters(in: .whitespaces)
+            var value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("\"") { value = value.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+            let sec = section.split(separator: " ").first.map(String.init) ?? section
+            switch key {
+            case "fsmonitor": if !["true", "false", "yes", "no", "on", "off", "1", "0", ""].contains(value) { return true }
+            case "hookspath", "sshcommand", "pager", "editor", "askpass", "external", "textconv", "gitproxy", "proxycommand", "program":
+                if !value.isEmpty { return true }
+            case "clean", "smudge", "process":
+                if sec == "filter", !value.hasPrefix("git-lfs") { return true }
+            case "uploadpack", "receivepack", "upload-pack", "receive-pack", "cmd", "helper":
+                if sec == "remote" || sec == "uploadpack" || key == "cmd" { return true }
+            default:
+                if sec == "alias", value.hasPrefix("!") { return true }
+            }
+        }
+        return false
+    }
+
+    /// The repository configs between `directory` and `root` (inclusive) and one level of submodules is not walked: the workspace's
+    /// own `.git/config`s on the path git will discover from `directory`.
+    static func discoveredConfigRunsPrograms(directory: String, root: String) -> Bool {
+        let fm = FileManager.default
+        var dir = directory
+        var steps = 0
+        while steps < 40 {
+            let cfg = dir + "/.git/config"
+            if let d = fm.contents(atPath: cfg), let t = String(data: d, encoding: .utf8), configRunsPrograms(t) { return true }
+            if dir == root || dir == "/" || dir.isEmpty { break }
+            dir = (dir as NSString).deletingLastPathComponent
+            steps += 1
+        }
         return false
     }
 
@@ -533,7 +581,7 @@ enum GitIntegrity {
                 let was = (old ?? "").contains(name == "info/attributes" ? "attr=" : name + "=")
                 if !was, fm.fileExists(atPath: path + "/" + name), let to = aside(path + "/" + name) { moved = to }
             }
-            if let cfg = fm.contents(atPath: path + "/config"), let text = String(data: cfg, encoding: .utf8), configIsDangerous(text) || !(old ?? "").contains("config=") {
+            if let cfg = fm.contents(atPath: path + "/config"), let text = String(data: cfg, encoding: .utf8), configRunsPrograms(text) {
                 if let to = aside(path + "/config") {
                     try? minimalConfig.write(toFile: path + "/config", atomically: true, encoding: .utf8)
                     moved = to

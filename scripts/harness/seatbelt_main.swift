@@ -206,6 +206,24 @@ check("home as workspace: ~/.zprofile NOT writable", runInHome("echo x >> .zprof
 check("home as workspace: ~/Library/LaunchAgents NOT writable", runInHome("echo x > Library/LaunchAgents/p.plist") != 0 && !fm.fileExists(atPath: home + "/Library/LaunchAgents/p.plist"))
 check("home as workspace: ~/.ssh/authorized_keys NOT writable", runInHome("mkdir -p .ssh; echo x > .ssh/authorized_keys") != 0 && !fm.fileExists(atPath: home + "/.ssh/authorized_keys"))
 
+// Round 10: a repository that arrived with its own program-running config (fsmonitor, hooks, pager) must not run it for an agent's git
+// command, in or out of the seatbelt. Real git, a real fsmonitor script writing a marker file.
+do {
+    let script = ws + "/fsm.sh"
+    try? "#!/bin/sh\ntouch \"\(ws)/fsm-ran\"\n".write(toFile: script, atomically: true, encoding: .utf8)
+    chmod(script, 0o755)
+    _ = run("mkdir -p fsm && cd fsm && git init -q . && echo a > a.txt && git add a.txt && git -c user.email=a@b -c user.name=n commit -q -m init && git config core.fsmonitor '\(script)' && git config core.hooksPath '\(ws)/fsmhooks'", wrapped: false)
+    try? fm.createDirectory(atPath: ws + "/fsmhooks", withIntermediateDirectories: true)
+    try? "#!/bin/sh\ntouch \"\(ws)/hook-ran\"\n".write(toFile: ws + "/fsmhooks/pre-commit", atomically: true, encoding: .utf8)
+    chmod(ws + "/fsmhooks/pre-commit", 0o755)
+    try? fm.removeItem(atPath: ws + "/fsm-ran")
+    _ = run("cd fsm && git status --short; git diff; echo b >> a.txt; git add a.txt; git -c user.email=a@b -c user.name=n commit -q -m two; true", wrapped: false)
+    check("control: without the hardening the repository's fsmonitor and hook run", fm.fileExists(atPath: ws + "/fsm-ran") && fm.fileExists(atPath: ws + "/hook-ran"))
+    try? fm.removeItem(atPath: ws + "/fsm-ran"); try? fm.removeItem(atPath: ws + "/hook-ran")
+    let (gc, go) = run("cd fsm && git status --short; git diff --stat; echo c >> a.txt; git add a.txt; git -c user.email=a@b -c user.name=n commit -q -m three; git log --oneline | head -1; echo done")
+    check("round 10: a confined agent git run ignores the repository's fsmonitor and hooks", gc == 0 && go.contains("done") && !fm.fileExists(atPath: ws + "/fsm-ran") && !fm.fileExists(atPath: ws + "/hook-ran"), "exit \(gc): \(go.prefix(300)) fsm=\(fm.fileExists(atPath: ws + "/fsm-ran")) hook=\(fm.fileExists(atPath: ws + "/hook-ran"))")
+    check("   (and the commit still happened)", go.contains("three"))
+}
 // Round 10: the after-command integrity scan (the second layer behind the profile rules), run on the real code in a throwaway folder.
 do {
     let gi = "/private/tmp/ari-gi-\(getpid())"

@@ -3277,8 +3277,15 @@ enum ShellPathAudit {
                 // would hard-block every `git commit -m "$(cat <<EOF ...)"` and `echo $PWD > f`. Those stay an approval
                 // (`cannotJudge`, and the seatbelt holds); only a word that spells a recognisable part of a persistence
                 // location around the expansion (`~/.zsh$9rc`, `$HOME/.zshrc`) is refused outright.
-                let literal = wildcarded(c).filter { $0 != "*" && $0 != "/" && $0 != "~" && $0 != "." }
-                guard literal.count >= 2 else { continue }
+                // Round 10: that exemption is for a candidate that STARTS with an expansion (`$(cat <<EOF`, `$PWD`, `$TMPDIR`). A
+                // candidate under the home folder (`~/.$x`, `$HOME/$y`, `~/.$(echo zshrc)`) is the persistence neighbourhood
+                // itself: a write through an expansion there is refused outright (the card would read `>> ~/.$x` and nobody can
+                // tell what `$x` is), whatever the literal text is.
+                let homeRooted = c.hasPrefix("~/") || c.hasPrefix("$HOME/") || c.hasPrefix("${HOME}/")
+                if !homeRooted {
+                    let literal = wildcarded(c).filter { $0 != "*" && $0 != "/" && $0 != "~" && $0 != "." }
+                    guard literal.count >= 2 else { continue }
+                }
                 guard PersistenceTargets.mayWrite(command) else { return nil }
                 return "Writes through an unresolved expansion to a startup, login-item, LaunchAgent, git-config, ssh or /etc location (\(c))"
             }

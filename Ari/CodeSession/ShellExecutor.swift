@@ -130,6 +130,10 @@ class ShellExecutor {
         for prefix in Self.autoApproveGitReadPrefixes {
             let p = prefix.split(separator: " ").map(String.init)
             if words.count >= p.count, zip(words.map(\.text), p).allSatisfy({ $0 == $1 }) {
+                // Round 10: `git status` and `git diff` run `core.fsmonitor`, textconv, filter and pager programs named in the
+                // repository's own config. A folder that arrived with a `.git` of that kind (archive, shared drive) makes even
+                // these reads a program launch, so they are held for approval there.
+                if GitIntegrity.discoveredConfigRunsPrograms(directory: currentWorkingDirectory.path, root: workingDirectory.path) { return false }
                 return !Self.gitReadCommandHasSideEffects(trimmed)
             }
         }
@@ -762,6 +766,7 @@ class ShellExecutor {
                     onOutput?("[shell: helper, confined by seatbelt to the workspace]\n", false)
                 } else {
                     onOutput?("[shell: helper — outside App Sandbox, UNCONFINED]\n", false)
+                    if confined { toRun = WorkspaceSeatbelt.gitHardeningPrelude + command }
                 }
                 result = try await executeUnsandboxed(command: toRun, displayCommand: command, timeout: timeout, onOutput: onOutput)
             } catch let error where !(error is HelperNotInstalledError) {
@@ -772,11 +777,11 @@ class ShellExecutor {
             } catch {
                 print("⚠️ [ShellExecutor] Helper failed: \(error.localizedDescription), falling back to Process…")
                 onOutput?("[shell: process fallback after helper error]\n", true)
-                result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, onOutput: onOutput)
+                result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, agent: confined, onOutput: onOutput)
             }
         } else {
             onOutput?("[shell: process (install Shell Helper for reliable CLI)]\n", false)
-            result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, onOutput: onOutput)
+            result = try await executeLocalSandbox(command: command, timeout: timeout, seatbelt: seatbelt, agent: confined, onOutput: onOutput)
         }
 
         if let before = gitBefore {
@@ -804,6 +809,7 @@ class ShellExecutor {
         command: String,
         timeout: TimeInterval,
         seatbelt: Bool = false,
+        agent: Bool = false,
         onOutput: OutputHandler?
     ) async throws -> CommandResult {
         // Hold security-scoped access for the workspace while the child runs
@@ -829,7 +835,7 @@ class ShellExecutor {
             return CommandResult(command: command, exitCode: -1, stdout: "", stderr: msg, duration: 0)
         }
         onOutput?("[local sandbox: App Sandbox process (the app's own sandbox confines it; sandbox-exec cannot nest)]\n", false)
-        return try await executeSandboxed(command: command, timeout: timeout, onOutput: onOutput)
+        return try await executeSandboxed(command: (agent ? WorkspaceSeatbelt.gitHardeningPrelude : "") + command, timeout: timeout, onOutput: onOutput)
     }
 
     /// Rewrite Application Scripts helper if an old/broken version is present.

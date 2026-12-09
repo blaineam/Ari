@@ -3698,6 +3698,10 @@ class CodeSessionManager: ObservableObject {
             sessionCommandsRun.append(String(command.prefix(100)))
 
             var output = result.stdout
+            // Round 10: `git log -p --all`, `git show HEAD`, `git diff HEAD~1` are auto-approved reads that print the content of
+            // every file in the patch, a committed .env or key included (the git_diff and git_show tools redact those; the shell
+            // route did not). Patch sections that name a credential file are replaced by a marker here too.
+            if envProtection, Self.commandMentionsGit(command) { output = Self.filterGitOutput(output, envProtection: true) }
             if !result.stderr.isEmpty {
                 output += "\n[stderr]\n\(result.stderr)"
             }
@@ -6346,6 +6350,11 @@ class CodeSessionManager: ObservableObject {
             names.append(rest)
         }
         return names.contains { ToolSafetyVerifier.isSensitiveCredentialPath($0) || ToolSafetyVerifier.isSensitiveCredentialPath("/" + $0) }
+    }
+
+    /// Whether a shell command text runs `git` as a word (`git log`, `cd x && git show`, `env X=1 git diff`).
+    nonisolated static func commandMentionsGit(_ command: String) -> Bool {
+        command.range(of: #"(^|[\s;&|(`$])git(\s|$)"#, options: .regularExpression) != nil
     }
 
     /// git_diff / git_show print file CONTENT, so they are a second way to read `.env` and
