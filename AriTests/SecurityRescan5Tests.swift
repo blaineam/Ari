@@ -166,4 +166,13 @@ final class SecurityRescan5Tests: XCTestCase {
         XCTAssertLessThanOrEqual(LocalInferenceServer.maxConnections, 32)
         XCTAssertLessThanOrEqual(LocalInferenceServer.requestDeadline, 30)
     }
+
+    func testWorkspaceRelativeStartupWritesNeedReview() {
+        for p in [".zshrc", "./.zshrc", ".ssh/authorized_keys", "Library/LaunchAgents/x.plist", ".gitconfig"] {
+            XCTAssertTrue(PersistenceTargets.relativeWriteNeedsReview(p), p)
+        }
+        for p in ["src/main.swift", "README.md", "docs/.zshrc-notes.md"] {
+            XCTAssertFalse(PersistenceTargets.relativeWriteNeedsReview(p), p)
+        }
+    }
 }

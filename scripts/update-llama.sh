@@ -10,7 +10,8 @@ fi
 
 BUILD_NUMBER="$1"
 URL="https://github.com/ggml-org/llama.cpp/releases/download/${BUILD_NUMBER}/llama-${BUILD_NUMBER}-xcframework.zip"
-TEMP_FILE="/tmp/llama-xcframework.zip"
+TEMP_FILE="$(mktemp -t llama-xcframework).zip"
+trap 'rm -f "${TEMP_FILE}"' EXIT
 
 echo "📦 Updating llama.cpp to ${BUILD_NUMBER}..."
 echo "🔗 URL: ${URL}"

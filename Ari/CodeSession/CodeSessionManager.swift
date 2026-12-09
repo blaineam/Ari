@@ -2443,6 +2443,9 @@ class CodeSessionManager: ObservableObject {
         if envProtection, ToolSafetyVerifier.isSensitiveCredentialPath(path) {
             throw ToolError.general("⚠️ Security: '\(path)' is a credentials file and is protected.")
         }
+        if PersistenceTargets.relativeWriteNeedsReview(path) {
+            throw ToolError.general("Refusing to write a startup, login-item, git-config or ssh file (\(path)): it runs code later. Edit it yourself if you need to.")
+        }
     }
 
     private func executeDocumentRead(path: String) throws -> String {

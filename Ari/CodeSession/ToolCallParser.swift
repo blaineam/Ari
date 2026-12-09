@@ -3031,6 +3031,16 @@ enum PersistenceTargets {
         return matchesPersistence(rel: parts.rel, absolute: p.lowercased().hasPrefix("/") ? "/" + parts.rel : "")
     }
 
+    /// A workspace-relative path that is one of these places when the workspace is the
+    /// home folder (or the folder a later `cd ~` lands in): `.zshrc`, `.ssh/config`,
+    /// `Library/LaunchAgents/x.plist` at the workspace root. Held for review, never auto-approved.
+    static func relativeWriteNeedsReview(_ path: String) -> Bool {
+        let parts = split(path)
+        guard !parts.rooted else { return pathIsPersistence(path) }
+        let rel = parts.rel
+        return homeRelative.contains { rel == $0 || rel.hasPrefix($0 + "/") }
+    }
+
     /// A reason to block this command outright, or nil.
     static func blockReason(for command: String) -> String? {
         guard mention(in: command) == .homeRooted, mayWrite(command) else { return nil }
@@ -3159,6 +3169,7 @@ enum ToolSafetyVerifier {
     /// then executes what the agent wrote).
     static func holdsWriteForReview(_ path: String) -> Bool {
         touchesGitInternals(path) || CodeSessionManager.isExecutableToolConfig(path)
+            || PersistenceTargets.relativeWriteNeedsReview(path)
     }
 
     private static func baselineOffMode(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
@@ -3228,6 +3239,9 @@ enum ToolSafetyVerifier {
             if touchesGitInternals(path) || touchesGitInternals(out) {
                 return .needsApproval(reason: "Write inside git internals can make git run programs: \(out)")
             }
+            if PersistenceTargets.relativeWriteNeedsReview(path) || PersistenceTargets.relativeWriteNeedsReview(out) {
+                return .needsApproval(reason: "Write to a startup, login-item, git-config or ssh file: \(out)")
+            }
             if CodeSessionManager.isExecutableToolConfig(path) || CodeSessionManager.isExecutableToolConfig(out) {
                 return .needsApproval(reason: "Write to a file that decides what build tools run: \(out)")
             }
@@ -3290,6 +3304,9 @@ enum ToolSafetyVerifier {
             }
             if CodeSessionManager.isExecutableToolConfig(path) {
                 return .needsApproval(reason: "Write to a file that decides what build tools run: \(path)")
+            }
+            if PersistenceTargets.relativeWriteNeedsReview(path) {
+                return .needsApproval(reason: "Write to a startup, login-item, git-config or ssh file: \(path)")
             }
             if context.isPathConfined(path) {
                 return .safe(reason: "Edit confined to workspace (\(path))")
