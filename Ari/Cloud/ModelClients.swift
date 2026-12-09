@@ -224,7 +224,44 @@ enum EndpointValidator {
 /// URLSession delegate that enforces certificate chain validation for known API provider domains.
 /// Rejects connections where the server certificate chain cannot be validated against the system trust store,
 /// providing defense against MITM attacks even if a rogue CA is installed.
-class CertificatePinningDelegate: NSObject, URLSessionDelegate {
+class CertificatePinningDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
+    /// Headers that carry a credential. Foundation drops `Authorization` on a
+    /// cross-origin redirect but forwards every other header, so `x-api-key`
+    /// (Anthropic), `x-goog-api-key` (Gemini) and the SigV4 headers would follow a
+    /// redirect to whatever host the first server named.
+    static let credentialHeaders: Set<String> = [
+        "authorization", "proxy-authorization", "x-api-key", "api-key", "x-goog-api-key", "x-goog-user-project",
+        "cookie", "x-amz-security-token", "x-amz-date", "x-amz-content-sha256", "x-auth-token", "x-xai-api-key",
+    ]
+
+    /// The request to follow after a redirect, or nil to refuse it: never from https to
+    /// http, and never carrying a credential header to a different origin.
+    static func redirectedRequest(from original: URLRequest?, to proposed: URLRequest) -> URLRequest? {
+        guard let target = proposed.url else { return nil }
+        let originalURL = original?.url
+        if originalURL?.scheme?.lowercased() == "https", target.scheme?.lowercased() != "https" { return nil }
+        var next = proposed
+        let sameOrigin = originalURL?.scheme?.lowercased() == target.scheme?.lowercased()
+            && originalURL?.host?.lowercased() == target.host?.lowercased()
+            && (originalURL?.port ?? 0) == (target.port ?? 0)
+        if !sameOrigin, let headers = next.allHTTPHeaderFields {
+            for name in headers.keys where credentialHeaders.contains(name.lowercased()) {
+                next.setValue(nil, forHTTPHeaderField: name)
+            }
+        }
+        return next
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(Self.redirectedRequest(from: task.originalRequest, to: request))
+    }
+
     /// Domains that require strict certificate validation
     private static let pinnedDomains: Set<String> = [
         "api.openai.com",
@@ -282,6 +319,17 @@ class CertificatePinningDelegate: NSObject, URLSessionDelegate {
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
     }
+}
+
+/// Which hosts a Gemini (Veo) download URL may name, and which of them get the API key.
+enum GeminiDownloadPolicy {
+    static let apiHost = "generativelanguage.googleapis.com"
+    private static let trusted: Set<String> = [apiHost, "storage.googleapis.com", "storage.cloud.google.com"]
+
+    static func isTrustedHost(_ host: String) -> Bool { trusted.contains(host.lowercased()) }
+
+    /// The key is for the Gemini API alone; the download URL comes out of a response body.
+    static func sendsKey(to host: String) -> Bool { host.lowercased() == apiHost }
 }
 
 /// Shared URLSession with certificate pinning for remote API calls.
@@ -4036,14 +4084,12 @@ extension CloudModelClient {
             throw ModelError.invalidURL
         }
 
-        // Only allow HTTPS to trusted Google API domains to prevent SSRF / API key exfiltration
-        let trustedHosts: Set<String> = [
-            "generativelanguage.googleapis.com",
-            "storage.googleapis.com",
-            "storage.cloud.google.com"
-        ]
-        guard scheme == "https",
-              trustedHosts.contains(host) || host.hasSuffix(".googleapis.com") || host.hasSuffix(".storage.googleapis.com") else {
+        // Only HTTPS to Google's own download hosts. The API key goes only to the Gemini API
+        // host itself: a `storage.googleapis.com` / `*.googleapis.com` URL (signed, or any
+        // bucket someone else owns) is fetched with no key, and a redirect never carries one
+        // to another origin (PinnedSession strips credential headers on a cross-origin hop).
+        guard scheme == "https", url.user == nil, url.password == nil,
+              GeminiDownloadPolicy.isTrustedHost(host) else {
             print("🔴 Rejected untrusted video download host")
             throw ModelError.apiError("Video download URL is not from a trusted Google domain")
         }
@@ -4051,7 +4097,7 @@ extension CloudModelClient {
         print("🔵 Downloading video from trusted Google endpoint")
 
         var request = URLRequest(url: url)
-        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        if GeminiDownloadPolicy.sendsKey(to: host) { request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key") }
         request.timeoutInterval = 300  // 5 minutes for large video downloads
 
         let (data, response) = try await PinnedSession.shared.data(for: request)
