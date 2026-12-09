@@ -525,20 +525,62 @@ final class LANPeerTransport {
     /// without a key; each one used to be kept forever, so thousands of silent connections exhausted file descriptors.
     private var pendingInbound: Set<UUID> = []
     /// The same connections in arrival order, with where they came from and the connection to cancel on eviction.
-    private var pendingOrder: [(id: UUID, host: String, connection: NWConnection)] = []
+    private var pendingOrder: [(id: UUID, host: String, since: Date, connection: NWConnection)] = []
     static let maxPendingInbound = 8
     /// One address may hold this many unfinished handshakes: eight silent sockets from one host used to lock every
     /// real peer out of the inbound side for as long as it kept reconnecting.
     static let maxPendingPerHost = 2
 
-    /// Decides whether a new unauthenticated inbound connection from `host` is admitted, and which waiting one (if any)
-    /// is dropped to make room. A host over its own cap loses its OLDEST waiting connection, not the newcomer's turn;
-    /// when the whole table is full the oldest waiting connection (whoever's) is dropped, so a flood from one address
-    /// cannot keep a real peer's connection out. Pure: tested without a network.
+    /// A connection younger than this is not evicted to make room (round 10): an attacker that opens connections from rotating
+    /// IPv6 addresses used to evict the real peer's mid-handshake socket with every new one.
+    static let minPendingAgeToEvict: TimeInterval = 2
+    /// Pending connections allowed per IPv6 /64 (the devices of one home share it); an IPv4 address is `maxPendingPerHost`.
+    static let maxPendingPerIPv6Prefix = 4
+
+    /// The key unauthenticated connections are counted under: an IPv4 address as is, an IPv6 address by its /64 prefix (the scope id
+    /// stripped, `::ffff:a.b.c.d` read as the IPv4 address), so one machine cannot spread over unlimited source addresses.
+    static func hostKey(_ host: String) -> String {
+        var h = host.lowercased()
+        if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }
+        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        guard h.contains(":") else { return h }
+        if h.hasPrefix("::ffff:"), h.contains(".") { return String(h.dropFirst("::ffff:".count)) }
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, h, &addr) == 1 else { return h }
+        let bytes = withUnsafeBytes(of: &addr) { Array($0) }
+        return "v6:" + bytes.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Unchanged signature (ages unknown, so every connection may be evicted).
     static func admitInbound(waiting: [(id: UUID, host: String)], from host: String, maxTotal: Int = maxPendingInbound, maxPerHost: Int = maxPendingPerHost) -> (admit: Bool, evict: UUID?) {
-        let mine = waiting.filter { $0.host == host }
-        if mine.count >= maxPerHost, let oldest = mine.first { return (true, oldest.id) }
-        if waiting.count >= maxTotal, let oldest = waiting.first { return (true, oldest.id) }
+        admitInbound(waitingWithAge: waiting.map { (id: $0.id, host: $0.host, age: TimeInterval.infinity) }, from: host, maxTotal: maxTotal, maxPerHost: maxPerHost)
+    }
+
+    /// Decides whether a new unauthenticated inbound connection from `host` is admitted, and which waiting one (if any)
+    /// is dropped to make room. Hosts are counted by `hostKey`. A key over its cap loses its OLDEST waiting connection; when
+    /// the whole table is full the oldest connection of the key with the MOST waiting connections goes (the flooder, never the
+    /// lone real peer). A connection younger than `minPendingAgeToEvict` is never the victim: when every candidate is young the
+    /// NEWCOMER is refused instead. Pure: tested without a network.
+    static func admitInbound(waitingWithAge waiting: [(id: UUID, host: String, age: TimeInterval)], from host: String, maxTotal: Int = maxPendingInbound, maxPerHost: Int = maxPendingPerHost,
+                             minAge: TimeInterval = minPendingAgeToEvict) -> (admit: Bool, evict: UUID?) {
+        let key = hostKey(host)
+        let keyed = waiting.map { (id: $0.id, key: hostKey($0.host), age: $0.age) }
+        let mine = keyed.filter { $0.key == key }
+        let cap = key.hasPrefix("v6:") ? max(maxPerHost, maxPendingPerIPv6Prefix) : maxPerHost
+        if mine.count >= cap {
+            // `waiting` is oldest first.
+            if let victim = mine.first(where: { $0.age >= minAge }) { return (true, victim.id) }
+            return (false, nil)
+        }
+        if waiting.count >= maxTotal {
+            var counts: [String: Int] = [:]
+            for k in keyed { counts[k.key, default: 0] += 1 }
+            let heavy = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+            for k in heavy {
+                if let victim = keyed.first(where: { $0.key == k && $0.age >= minAge }) { return (true, victim.id) }
+            }
+            return (false, nil)
+        }
         return (true, nil)
     }
     private static func hostString(_ endpoint: NWEndpoint) -> String {
@@ -556,14 +598,16 @@ final class LANPeerTransport {
                 return
             }
             let host = Self.hostString(connection.endpoint)
-            let verdict = Self.admitInbound(waiting: pendingOrder.map { (id: $0.id, host: $0.host) }, from: host)
+            let now = Date()
+            let verdict = Self.admitInbound(waitingWithAge: pendingOrder.map { (id: $0.id, host: $0.host, age: now.timeIntervalSince($0.since)) }, from: host)
+            guard verdict.admit else { connection.cancel(); return }
             if let evict = verdict.evict, let i = pendingOrder.firstIndex(where: { $0.id == evict }) {
                 let old = pendingOrder.remove(at: i)
                 pendingInbound.remove(old.id)
                 old.connection.cancel()
             }
             pendingInbound.insert(id)
-            pendingOrder.append((id: id, host: host, connection: connection))
+            pendingOrder.append((id: id, host: host, since: Date(), connection: connection))
             queue.asyncAfter(deadline: .now() + Self.handshakeDeadline) { [weak self] in
                 guard let self, self.pendingInbound.contains(id) else { return }
                 self.pendingInbound.remove(id); self.pendingOrder.removeAll { $0.id == id }

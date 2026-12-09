@@ -35,15 +35,16 @@ final class SecurityRescan9Tests: XCTestCase {
         var answer = Message(content: "answer", isCurrentUser: false)
         answer.timestamp = known.timestamp.addingTimeInterval(1)
         let turns = ConversationMerge.contextTurns(forNewMessagesIn: [known, answer], knownLocally: [known.id], localHistory: [])
-        XCTAssertEqual(turns.map(\.content), ["question", "answer"])
+        XCTAssertEqual(turns.map(\.content), ["question", ConversationMerge.syncedTurnMarker + "answer"])  // round 10: new answers are quoted
         XCTAssertTrue(ConversationMerge.contextTurns(forNewMessagesIn: [known, answer], knownLocally: [known.id, answer.id], localHistory: []).isEmpty)
         let flood = (0..<500).map { i -> Message in
             var m = Message(content: String(repeating: "x", count: 100_000), isCurrentUser: false)
             m.timestamp = Date(timeIntervalSince1970: Double(i)); return m
         }
         let capped = ConversationMerge.contextTurns(forNewMessagesIn: flood, knownLocally: [], localHistory: [])
-        XCTAssertEqual(capped.count, ConversationMerge.maxContextTurnsPerMerge)
-        XCTAssertTrue(capped.allSatisfy { $0.content.count <= ConversationMerge.maxContextTurnCharacters })
+        XCTAssertFalse(capped.isEmpty)
+        XCTAssertLessThanOrEqual(capped.count, ConversationMerge.maxContextTurnsPerMerge)
+        XCTAssertLessThanOrEqual(capped.reduce(0) { $0 + $1.content.count }, ConversationMerge.maxSyncedContextCharacters)  // round 10: per conversation, not per merge
     }
 
     // MARK: Search regexes and diff redaction

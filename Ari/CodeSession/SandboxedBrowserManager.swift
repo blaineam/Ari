@@ -622,6 +622,17 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// The tool is auto-approved as read-only, so it must not be a way to reach
     /// loopback services, the user's LAN or cloud metadata endpoints, or to
     /// smuggle data out to a non-web scheme. Blocking (DNS): call off the main actor.
+    /// `webFetchRefusal` for a page navigation, through the bounded gate (dedicated queue, concurrency and backlog caps, 60 s cache
+    /// per host, 3 s timeout). A literal address or an unresolvable name needs no lookup and is judged at once.
+    nonisolated static func navigationRefusal(for url: URL) async -> String? {
+        guard let host = url.host?.lowercased(), !host.isEmpty, url.user == nil, url.password == nil else { return webFetchRefusal(for: url) }
+        NavigationDNSGate.shared.setResolver { h in
+            guard let u = URL(string: "https://\(h.contains(":") ? "[\(h)]" : h)/") else { return "Invalid address" }
+            return SandboxedBrowserManager.webFetchRefusal(for: u)
+        }
+        return await NavigationDNSGate.shared.check(host: host)
+    }
+
     nonisolated static func webFetchRefusal(for url: URL) -> String? {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return "Only http(s) URLs can be fetched"
@@ -1713,7 +1724,8 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
                 if url.scheme?.lowercased() == "https", !Self.isLoopback(url), !Self.isTrustedCDN(url) {
                     let isMain = navigationAction.targetFrame?.isMainFrame != false
                     Task { @MainActor [weak self] in
-                        let refusal = await Task.detached { SandboxedBrowserManager.webFetchRefusal(for: url) }.value
+                        // Not on the cooperative pool: a page with many iframes at slow-DNS names must not stall the app (round 10).
+                        let refusal = await SandboxedBrowserManager.navigationRefusal(for: url)
                         if refusal != nil {
                             if isMain { self?.lastBlockedURL = url.absoluteString }
                             decisionHandler(.cancel)

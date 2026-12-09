@@ -605,3 +605,64 @@ enum GitIntegrity {
         return s
     }
 }
+
+// MARK: - Bounded host checks for page navigations (round 10)
+
+/// Runs the blocking DNS check (`getaddrinfo`) that every public https navigation and iframe needs, OFF Swift's cooperative thread
+/// pool. A page with a hundred iframes at names on a slow DNS server used to park every cooperative thread (about ten) in
+/// `getaddrinfo`, stalling streaming, the tool loop and the UI. Here: a dedicated queue, at most `slots` lookups at a time, at
+/// most `maxPending` waiting (more are refused), a per-host result cache, and a timeout after which the navigation is refused.
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var taken = false
+    /// True for the first caller only.
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if taken { return false }; taken = true; return true }
+}
+
+final class NavigationDNSGate: @unchecked Sendable {
+    static let shared = NavigationDNSGate(resolver: { _ in nil })
+    private let queue = DispatchQueue(label: "ari.browser.dns-gate", qos: .utility, attributes: .concurrent)
+    private let slots: DispatchSemaphore
+    private let lock = NSLock()
+    private var cache: [String: (refusal: String?, at: Date)] = [:]
+    private var pending = 0
+    private let maxPending: Int
+    private let ttl: TimeInterval
+    private var resolver: @Sendable (String) -> String?
+
+    init(slots: Int = 4, maxPending: Int = 32, ttl: TimeInterval = 60, resolver: @escaping @Sendable (String) -> String?) {
+        self.slots = DispatchSemaphore(value: slots)
+        self.maxPending = maxPending
+        self.ttl = ttl
+        self.resolver = resolver
+    }
+
+    func setResolver(_ r: @escaping @Sendable (String) -> String?) { lock.lock(); resolver = r; lock.unlock() }
+
+    /// `completion` runs exactly once, on an arbitrary queue, with a refusal reason or nil (allowed).
+    func check(host: String, timeout: TimeInterval = 3, completion: @escaping @Sendable (String?) -> Void) {
+        let key = host.lowercased()
+        lock.lock()
+        if let hit = cache[key], Date().timeIntervalSince(hit.at) < ttl { lock.unlock(); completion(hit.refusal); return }
+        if pending >= maxPending { lock.unlock(); completion("Too many address lookups are waiting"); return }
+        pending += 1
+        let resolve = resolver
+        lock.unlock()
+        let once = OnceFlag()
+        let finish: @Sendable (String?, Bool) -> Void = { [self] result, cacheIt in
+            guard once.claim() else { return }
+            lock.lock(); pending -= 1; if cacheIt { cache[key] = (result, Date()) }; lock.unlock()
+            completion(result)
+        }
+        queue.asyncAfter(deadline: .now() + timeout) { finish("The address lookup timed out", false) }
+        queue.async { [self] in
+            slots.wait()
+            defer { slots.signal() }
+            finish(resolve(host), true)
+        }
+    }
+
+    func check(host: String, timeout: TimeInterval = 3) async -> String? {
+        await withCheckedContinuation { cont in check(host: host, timeout: timeout) { cont.resume(returning: $0) } }
+    }
+}
