@@ -271,10 +271,6 @@ class CodeSessionManager: ObservableObject {
     /// Active isolation root (top of stack), if any.
     var isolatedWorkspaceOverride: URL? { isolationStack.last }
 
-    /// Optional model inheritance for subagents (set from the active conversation Bot).
-    var preferredSubagentProvider: ModelProvider?
-    var preferredSubagentModel: String?
-
     /// When > 0, tools run inside a subagent (research or implement).
     private(set) var subagentDepth: Int = 0
     /// Allowlist for the current subagent depth (nil = parent / unrestricted built-ins).
@@ -295,17 +291,22 @@ class CodeSessionManager: ObservableObject {
     /// Compact system prompt used while a subagent Bot is responding.
     var subagentSystemPromptOverride: String?
 
-    /// Call from ChatView when starting an agentic turn so subagents match the parent model.
-    /// Round 17: `provider` is nil when this conversation must not cause any other model call to a cloud provider (its own model is on-device, or it is a
-    /// private conversation). Subagents and context compaction used to fall back to the GLOBAL cloud selection and upload tool output, file contents and
-    /// private text to whichever provider that happened to be. Now they go only where the conversation itself already sends its text.
-    func rememberParentModel(provider: ModelProvider?, model: String) {
-        preferredSubagentProvider = provider
-        derivedCloudCallsAllowed = provider != nil
-        preferredSubagentModel = model.isEmpty ? nil : model
+    /// Where a subagent started by one conversation's tool call may send its text (round 18).
+    /// Rounds 7 to 17 kept this as two variables on the manager (`preferredSubagentProvider`, `derivedCloudCallsAllowed`) that each turn overwrote, so a
+    /// private or on-device conversation's subagent could read the provider a cloud conversation had just written (two runs share one manager: the user's
+    /// own run and a dispatched one). It is now a task-local set around the tool execution of ONE conversation's turn (`executeApprovedToolCalls` in
+    /// ChatView), so a subagent sees only the route of the call tree it was started from. `provider` is nil when that conversation must not cause any
+    /// other model call to a cloud provider (its own model is on-device, or it is private); with no route at all (a tool run by the on-device model,
+    /// a test) the subagent does not start.
+    struct SubagentRoute: Sendable, Equatable {
+        let provider: ModelProvider?
+        let model: String?
+        init(provider: ModelProvider?, model: String) {
+            self.provider = provider
+            self.model = model.isEmpty ? nil : model
+        }
     }
-    /// False until a turn has said otherwise: a subagent does not start without a provider the conversation already uses.
-    private(set) var derivedCloudCallsAllowed = false
+    @TaskLocal static var subagentRoute: SubagentRoute?
 
     /// The provider an extra model call made on behalf of a conversation (a subagent, a context summary) may use: the one the conversation itself uses,
     /// and only when that is a hosted or self-hosted model server. nil for an on-device model (local, Apple Intelligence, image tools), for a private

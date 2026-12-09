@@ -2042,11 +2042,11 @@ struct ChatView: View {
             #endif
 
             Task {
-                let results = await codeSession.executeApprovedToolCalls()
+                guard let conversationBot = await MainActor.run(body: { conversationBots[conversationID] }) else { return }
+                let results = await executeApprovedToolCallsRouted(conversationID: conversationID, bot: conversationBot)
                 guard !results.isEmpty else { return }
 
                 let resultText = ToolCallParser.formatResults(results)
-                guard let conversationBot = await MainActor.run(body: { conversationBots[conversationID] }) else { return }
 
                 await MainActor.run {
                     // Launch ephemeral agentic loop — tool results never go to conv.messages
@@ -9258,14 +9258,6 @@ struct ChatView: View {
     private func handleToolCallsIfNeeded(conversationID: UUID, bot conversationBot: Bot) async -> Bool {
         let codeSession = codeSessionManager
         guard codeSession.isActive else { return false }
-        // So research/implement subagents inherit this conversation's cloud model
-        await MainActor.run {
-            codeSession.rememberParentModel(
-                provider: derivedCallProvider(conversationID: conversationID, bot: conversationBot),
-                model: conversationBot.lastUsedModel
-            )
-        }
-
         // Get the latest bot response
         let responseText: String = await MainActor.run {
             let cloudOutput = conversationBot.selectedModelClient.output
@@ -9339,7 +9331,7 @@ struct ChatView: View {
 
         if hasAutoApproved {
             print("🛠️ [CodeSession] Auto-executing approved call(s)")
-            let results = await codeSession.executeApprovedToolCalls()
+            let results = await executeApprovedToolCallsRouted(conversationID: conversationID, bot: conversationBot)
 
             if !results.isEmpty {
                 let resultText = ToolCallParser.formatResults(results)
@@ -9462,12 +9454,6 @@ struct ChatView: View {
     /// Tool results are fed directly into bot.history — they NEVER appear in conv.messages.
     /// Only the final LLM response (the one with no tool calls) is written to conv.messages.
     private func runAgenticLoop(conversationID: UUID, bot conversationBot: Bot, initialResult: String) async {
-        await MainActor.run {
-            codeSessionManager.rememberParentModel(
-                provider: derivedCallProvider(conversationID: conversationID, bot: conversationBot),
-                model: conversationBot.lastUsedModel
-            )
-        }
         let codeSession = codeSessionManager
         var result = initialResult
         var finishedCleanly = false
@@ -9704,7 +9690,7 @@ struct ChatView: View {
             }
 
             // Execute approved tool calls
-            let results = await codeSession.executeApprovedToolCalls()
+            let results = await executeApprovedToolCallsRouted(conversationID: conversationID, bot: conversationBot)
             if results.isEmpty { break }
             result = ToolCallParser.formatResults(results)
 
@@ -9795,6 +9781,20 @@ struct ChatView: View {
     }
 
     /// Write the approved plan into conv.messages so it appears in chat history.
+    /// Round 18: runs the approved tool calls with THIS conversation's subagent route in scope (a task-local), so a subagent a call starts goes only to the
+    /// provider this conversation already uses (nil for a private or on-device conversation) whatever another run on the shared manager is doing.
+    private func executeApprovedToolCallsRouted(conversationID: UUID, bot conversationBot: Bot) async -> [ToolCallResult] {
+        let route = await MainActor.run {
+            CodeSessionManager.SubagentRoute(
+                provider: derivedCallProvider(conversationID: conversationID, bot: conversationBot),
+                model: conversationBot.lastUsedModel)
+        }
+        let manager = codeSessionManager
+        return await CodeSessionManager.$subagentRoute.withValue(route) {
+            await manager.executeApprovedToolCalls()
+        }
+    }
+
     /// Called by runAgenticLoop after plan_submit is approved by the user.
     private func writePlanToConversationHistory(_ planContent: String, conversationID: UUID, bot conversationBot: Bot) async {
         await MainActor.run {

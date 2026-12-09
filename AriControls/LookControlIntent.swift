@@ -13,6 +13,7 @@
 import AppIntents
 
 struct OpenLookIntent: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let title: LocalizedStringResource = "Look at Something"
     static let description = IntentDescription("Opens Ari's camera so you can ask about whatever is in front of it.")
     static let openAppWhenRun: Bool = true

@@ -72,7 +72,7 @@ final class SecurityRescan17Tests: XCTestCase {
         XCTAssertTrue(chat.contains("applyOverrideSettings(provider: derived.provider"))
         XCTAssertFalse(chat.contains("conversationBot.lastUsedProvider != .local\n                    ? conversationBot.lastUsedProvider\n                    : conversationBot.selectedCloudProvider"))
         let sub = try source("CodeSession/SubAgentRunner.swift")
-        XCTAssertTrue(sub.contains("guard manager.derivedCloudCallsAllowed"))
+        XCTAssertTrue(sub.contains("guard let route = CodeSessionManager.subagentRoute, let provider = route.provider"))
     }
 
     // MARK: Dispatched runs

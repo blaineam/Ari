@@ -368,6 +368,7 @@ enum LumaRecipeBridge {
 
 /// Describe a look; Ari writes the sliders; Luma opens with them live.
 struct DescribeLookForLuma: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let title: LocalizedStringResource = "Describe a Look for Luma"
     static let description = IntentDescription(
         "Describe a look in words — \"moody film, cool shadows, a little grain\" — and Ari writes it as Luma sliders and opens Luma's editor with every slider set. Ari writes the sliders from your words; it does not look at the photo. Luma renders them, and they stay editable. Returns the recipe JSON too, for Luma's Apply Recipe action.",
@@ -418,6 +419,7 @@ struct DescribeLookForLuma: AppIntent {
 /// The same, as text: for a Shortcut that feeds Luma's Apply Recipe action
 /// itself, or saves the JSON somewhere.
 struct WriteLumaRecipe: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let title: LocalizedStringResource = "Write a Luma Recipe"
     static let description = IntentDescription(
         "Describe a look in words and get it back as Luma recipe JSON — the sliders — for Luma's Apply Recipe or Save Recipe as Preset actions. Ari writes the sliders from your words; it does not look at the photo.",

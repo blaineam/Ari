@@ -1283,6 +1283,7 @@ enum LookLaunchBridge {
 }
 
 struct LookAtSomething: AppIntent {
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
     static let title: LocalizedStringResource = "Look at Something"
     static let description = IntentDescription(
         "Opens Ari's camera so you can ask about whatever is in front of it."

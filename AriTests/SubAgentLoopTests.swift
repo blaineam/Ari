@@ -37,19 +37,19 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         SubAgentPreferences.maxConcurrentImplement = 8
         ProviderStub.install()
         ProviderStub.requiredBodyMarker = marker
-        m.rememberParentModel(provider: .ollama, model: "llama3.2")
     }
 
     override func tearDown() async throws {
         for id in SubAgentRegistry.shared.active.map(\.id) where SubAgentRegistry.shared.active.first(where: { $0.id == id })?.status == .running {
             SubAgentRegistry.shared.finish(id, status: .cancelled)
         }
-        m.preferredSubagentProvider = nil
-        m.preferredSubagentModel = nil
         ProviderStub.uninstall()
         savedDefaults.restore()
         try await super.tearDown()
     }
+
+    /// The route a conversation on a local Ollama server hands its tool calls (round 18: a task-local, not manager state).
+    private static let route = CodeSessionManager.SubagentRoute(provider: .ollama, model: "llama3.2")
 
     private func say(_ text: String) -> ProviderStub.Reply {
         let json = try! JSONSerialization.data(withJSONObject: ["message": ["content": text], "done": true])
@@ -77,7 +77,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         try put("\(marker)-notes.txt", "the secret is 42\n")
         ProviderStub.enqueue(call("read_file", ["path": "\(marker)-notes.txt"]), say("The secret is 42."))
 
-        let out = try await SubAgentRunner.run(spec: spec(), manager: m)
+        let out = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(), manager: m) }
 
         XCTAssertEqual(out, "[Task: Investigate] mode=research\nThe secret is 42.\n[End Task]")
         let bodies = sentTexts()
@@ -100,7 +100,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
             call("read_file", ["path": "\(marker)-missing.txt"]),
             say("gave up"))
 
-        let out = try await SubAgentRunner.run(spec: spec(), manager: m)
+        let out = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(), manager: m) }
 
         XCTAssertTrue(out.contains("gave up"))
         XCTAssertFalse(exists("\(marker).txt"), "research agents are read-only")
@@ -124,7 +124,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         ```
         """)
         ProviderStub.enqueue(two, say("both read"))
-        _ = try await SubAgentRunner.run(spec: spec(), manager: m)
+        _ = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(), manager: m) }
         let followUp = sentTexts()[1]
         XCTAssertTrue(followUp.contains("AAA") && followUp.contains("BBB"), followUp)
         XCTAssertTrue(followUp.contains("---"), "results are separated")
@@ -134,7 +134,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         try put("\(marker)-n.txt", "n\n")
         ProviderStub.enqueue(call("read_file", ["path": "\(marker)-n.txt"]),
                              call("read_file", ["path": "\(marker)-n.txt", "start_line": "1"]))
-        let out = try await SubAgentRunner.run(spec: spec(max: 2), manager: m)
+        let out = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(max: 2), manager: m) }
         XCTAssertTrue(out.contains("Sub-agent reached 2 iterations. Partial findings:"), out)
         XCTAssertEqual(ProviderStub.recorded.count, 2)
     }
@@ -143,7 +143,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
         try put("\(marker)-loop.txt", "x\n")
         let same = call("read_file", ["path": "\(marker)-loop.txt"])
         ProviderStub.enqueue(same, same, same, same)
-        let out = try await SubAgentRunner.run(spec: spec(max: 10), manager: m)
+        let out = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(max: 10), manager: m) }
         XCTAssertTrue(out.contains("Sub-agent stopped: doom loop detected (repeated read_file)."), out)
         XCTAssertTrue(out.contains("Partial response:"))
         XCTAssertEqual(ProviderStub.recorded.count, 4, "stops on the 4th identical call, before running it")
@@ -152,7 +152,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
     func testRunResearchRestoresTheParentToolContext() async throws {
         ProviderStub.enqueue(say("done \(marker)"))
         XCTAssertEqual(m.subagentDepth, 0)
-        _ = try await SubAgentRunner.run(spec: spec(), manager: m)
+        _ = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec(), manager: m) }
         XCTAssertEqual(m.subagentDepth, 0)
         XCTAssertNil(m.subagentToolAllowlist)
         XCTAssertNil(m.subagentSystemPromptOverride)
@@ -161,7 +161,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
 
     func testCancelledResearchReportsCancellation() async throws {
         ProviderStub.enqueue(say("late"))
-        let task = Task { @MainActor in try await SubAgentRunner.run(spec: self.spec(), manager: self.m) }
+        let task = Task { @MainActor in try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: self.spec(), manager: self.m) } }
         task.cancel()
         let out = try await task.value
         XCTAssertTrue(out.hasPrefix("[Task 'Investigate' was cancelled]") || out.contains("late"),
@@ -191,7 +191,7 @@ final class SubAgentLoopTests: CodeSessionManagerTestCase {
             call("git_commit", ["message": "Add \(marker) feature"]),
             say("Implemented the feature."))
 
-        let out = try await SubAgentRunner.run(spec: spec("implement", prompt: "build it \(marker)"), manager: m)
+        let out = try await CodeSessionManager.$subagentRoute.withValue(Self.route) { try await SubAgentRunner.run(spec: spec("implement", prompt: "build it \(marker)"), manager: m) }
 
         XCTAssertTrue(out.hasPrefix("[Task: Investigate] mode=implement\nbranch: ari/agent/"), out)
         XCTAssertTrue(out.contains("## Agent summary\nImplemented the feature."), out)

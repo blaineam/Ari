@@ -301,13 +301,12 @@ enum SubAgentRunner {
         }
     }
 
-    /// nil when the conversation may not send text to a cloud provider (round 17): see `CodeSessionManager.rememberParentModel`. The bot is created
-    /// with the conversation's own provider and model, never the global selection.
+    /// nil when the conversation may not send text to a cloud provider (round 17) or no conversation's route is in scope (round 18): see
+    /// `CodeSessionManager.SubagentRoute`. The bot is created with the route of the call tree this runs in, never a manager-wide value or the global selection.
     private static func makeSubBot(manager: CodeSessionManager) -> Bot? {
-        guard manager.derivedCloudCallsAllowed, let provider = manager.preferredSubagentProvider else { return nil }
+        guard let route = CodeSessionManager.subagentRoute, let provider = route.provider else { return nil }
         let subBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
-        let model = manager.preferredSubagentModel.flatMap { $0.isEmpty ? nil : $0 }
-        subBot.applyOverrideSettings(provider: provider, model: model)
+        subBot.applyOverrideSettings(provider: provider, model: route.model)
         return subBot
     }
 
