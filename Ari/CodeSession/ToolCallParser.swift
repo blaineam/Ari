@@ -2873,6 +2873,9 @@ enum ToolSafetyVerifier {
     /// list. The one place the "auto-approve read-only commands" toggle and the
     /// Off-mode baseline decide, so neither can ride on a harmless first word.
     static func isReadOnlyShellCommand(_ command: String, context: ToolSafetyContext) -> Bool {
+        // `cat ~/.aws/credentials` is "read-only", but its output goes straight to
+        // the model provider (and from there anywhere a fetch can reach).
+        if context.envProtection && commandMentionsCredentialPath(command) { return false }
         guard let segments = shellSegments(command) else { return false }
         return segments.allSatisfy { isTrivialShellSegment($0) || context.isSafeReadOnlyCommand($0) }
     }
@@ -3092,6 +3095,9 @@ enum ToolSafetyVerifier {
     private static func classifyShell(_ command: String, context: ToolSafetyContext, full: Bool) -> ToolSafetyVerdict {
         let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cmd.isEmpty else { return .needsApproval(reason: "Empty command") }
+        if context.envProtection && commandMentionsCredentialPath(cmd) {
+            return .needsApproval(reason: "Command touches a credentials or secrets path")
+        }
 
         // Classify by what the shell will actually run, not by the first word.
         // `echo hi; <anything>`, `cat f | sh`, `ls $(…)` and `x > file` all
@@ -3353,6 +3359,23 @@ enum ToolSafetyVerifier {
             "mobileconfig", "configprofile", "shortcut", "wflow", "service", "lpx", "xip",
         ]
         return programs.contains(ext)
+    }
+
+    /// Whether any word of a shell command names a credential or secrets path:
+    /// the file patterns the file tools protect, plus the per-user credential
+    /// folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, kube/docker config, Keychains).
+    static func commandMentionsCredentialPath(_ command: String) -> Bool {
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`=:,;|&<>()"))
+        let folders = ["/.ssh", "/.aws", "/.gnupg", "/.kube", "/.docker/config.json", "/.config/gcloud", "/.config/gh",
+                       "/library/keychains", "/.git-credentials", "/.netrc"]
+        for word in command.components(separatedBy: separators) where !word.isEmpty {
+            if isSensitiveCredentialPath(word) { return true }
+            let w = word.lowercased()
+            if w.hasPrefix("~/.ssh") || w.hasPrefix("~/.aws") || w.hasPrefix("~/.gnupg") || w.hasPrefix("~/.kube")
+                || w == ".ssh" || w == ".aws" || w == ".gnupg" { return true }
+            if folders.contains(where: { w.contains($0) }) { return true }
+        }
+        return false
     }
 
     /// A path inside a repository's own `.git` directory (config, hooks).

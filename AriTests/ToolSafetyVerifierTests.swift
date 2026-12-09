@@ -252,6 +252,23 @@ final class ToolSafetyVerifierTests: XCTestCase {
         }
     }
 
+    func testShellCommandsTouchingCredentialPathsAreNotAutoApproved() {
+        let ctx = context(readOnly: ["cat ~/.ssh/id_rsa", "cat .env", "cat /Users/me/.aws/credentials", "cat deploy/server.pem",
+                                     "cat README.md", "ls ~/.gnupg", "cat src/environment.swift"],
+                          whitelisted: [], dangerous: [])
+        for cmd in ["cat ~/.ssh/id_rsa", "cat .env", "cat /Users/me/.aws/credentials", "cat deploy/server.pem", "ls ~/.gnupg"] {
+            XCTAssertFalse(ToolSafetyVerifier.isReadOnlyShellCommand(cmd, context: ctx), cmd)
+            for mode in [CodeSessionAutoMode.smart, .full] {
+                XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: mode, ctx: ctx)), .safe, "\(mode) \(cmd)")
+            }
+        }
+        XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat README.md", context: ctx))
+        XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat src/environment.swift", context: ctx))
+        // The switch is the same one that guards the file tools.
+        let off = context(readOnly: ["cat .env"], envProtection: false)
+        XCTAssertTrue(ToolSafetyVerifier.isReadOnlyShellCommand("cat .env", context: off))
+    }
+
     func testAppOpenOfProgramsAndLocalURLsAsksFirst() {
         for path in ["x.terminal", "run.command", "Evil.app", "a.workflow", "x.webloc", "p.mobileconfig", "setup.pkg", "a.SH"] {
             XCTAssertEqual(kind(verdict("app_open", ["path": path], mode: .smart)), .ask, path)
