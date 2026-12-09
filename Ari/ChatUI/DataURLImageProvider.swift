@@ -90,13 +90,13 @@ struct RemoteMarkdownImageView: View {
                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Load image from \(url.host ?? "the web")")
+            .accessibilityLabel(Self.caption(for: url))
         }
     }
 
     /// What the button says: the host the request would go to, and nothing of the path or query.
     static func caption(for url: URL) -> String {
-        "Load image from \(url.host ?? "the web")"
+        String(localized: "Load image from \(url.host ?? String(localized: "the web"))")
     }
 }
 
