@@ -117,6 +117,29 @@ final class BrowserPolicyTests: XCTestCase {
         XCTAssertNotNil(why("http://192.168.0.1/"))
     }
 
+    @MainActor
+    func testSubresourcePolicyBlocksEverythingThenUnblocksLoopbackAndCDNsOnly() async throws {
+        let json = SandboxedBrowserManager.subresourcePolicyRulesJSON(userHosts: ["Assets.MyCDN.test", "bad host!", "x/../y", ""])
+        let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+        func filter(_ r: [String: Any]) -> String { ((r["trigger"] as? [String: Any])?["url-filter"] as? String) ?? "" }
+        func action(_ r: [String: Any]) -> String { ((r["action"] as? [String: Any])?["type"] as? String) ?? "" }
+        XCTAssertEqual(rules.prefix(2).map(action), ["block", "block"])
+        XCTAssertEqual(rules.prefix(2).map(filter), ["^https?://", "^wss?://"])
+        XCTAssertTrue(rules.dropFirst(2).allSatisfy { action($0) == "ignore-previous-rules" })
+        let filters = rules.map(filter)
+        XCTAssertTrue(filters.contains("^https?://localhost$"))
+        XCTAssertTrue(filters.contains("^https?://127\\.0\\.0\\.1:[0-9]+[/?#]"))
+        XCTAssertTrue(filters.contains("^https?://assets\\.mycdn\\.test[/?#]"))
+        XCTAssertTrue(filters.contains("^https?://[^/@?#:]*\\.unpkg\\.com$"))
+        XCTAssertFalse(filters.contains { $0.contains("bad") || $0.contains("..") })
+        // No allow rule may match a bare prefix of a longer hostname or smuggle one in userinfo.
+        for f in filters.dropFirst(2) { XCTAssertTrue(f.hasSuffix("$") || f.hasSuffix("[/?#]"), f) }
+        // WebKit must accept the rule list (no alternation/grouping in url-filter).
+        let compiled = try await WKContentRuleListStore.default()
+            .compileContentRuleList(forIdentifier: "ari.tests.subresourcePolicy", encodedContentRuleList: json)
+        XCTAssertNotNil(compiled)
+    }
+
     func testSafePublicHTTPSURL() {
         XCTAssertTrue(SandboxedBrowserManager.isSafePublicHTTPSURL(url("https://example.com/a?b=1")))
         XCTAssertFalse(SandboxedBrowserManager.isSafePublicHTTPSURL(url("http://example.com")))

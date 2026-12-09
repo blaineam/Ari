@@ -114,6 +114,35 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             if !newValue {
                 clearWebsiteData()
             }
+            applySubresourcePolicy()
+        }
+    }
+
+    private let contentController: WKUserContentController
+    private var policyList: WKContentRuleList?
+    private let policyID = "ari.browser.subresourcePolicy"
+    private var appliedPolicyJSON: String?
+
+    /// Installs (or removes) the subresource allow-list. With Open Web off, a page
+    /// may only load from loopback and trusted CDNs; with it on, the person has
+    /// chosen to browse the public web and navigation policy alone applies.
+    /// A failed compile leaves the navigation policy as the only control.
+    func applySubresourcePolicy() {
+        let json = openWebBrowsingEnabled ? nil : Self.subresourcePolicyRulesJSON(userHosts: Self.userTrustedCDNHosts())
+        guard json != appliedPolicyJSON else { return }
+        appliedPolicyJSON = json
+        if let old = policyList {
+            contentController.remove(old)
+            policyList = nil
+        }
+        guard let json else { return }
+        Task { @MainActor [weak self] in
+            guard let id = self?.policyID,
+                  let list = try? await WKContentRuleListStore.default()
+                .compileContentRuleList(forIdentifier: id, encodedContentRuleList: json),
+                  let self, self.appliedPolicyJSON == json else { return }
+            self.contentController.add(list)
+            self.policyList = list
         }
     }
 
@@ -164,7 +193,9 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
 
         self.webView = WKWebView(frame: .zero, configuration: config)
+        self.contentController = userContent
         super.init()
+        applySubresourcePolicy()
 
         // WebKit can report didFinish a beat before it publishes the document
         // title, so pageTitle read there is empty for fast pages. Track the
@@ -305,6 +336,42 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
 
     // MARK: - Public navigation API
 
+    /// WebKit content-blocker rules that hold SUBRESOURCE loads (fetch, XHR, img,
+    /// script, WebSocket) to the same allow-list navigations obey. The navigation
+    /// delegate never sees those, so without this a page the agent wrote (or one
+    /// from a CDN) could post workspace data to any host while "Open Web" is off.
+    /// Block every http(s)/ws(s) URL, then un-block loopback and trusted CDNs.
+    /// url-filter has no alternation or grouping, so one rule per host.
+    nonisolated static func subresourcePolicyRulesJSON(userHosts: [String]) -> String {
+        func escape(_ host: String) -> String { host.replacingOccurrences(of: ".", with: "\\.") }
+        func rule(_ filter: String, _ action: String) -> [String: Any] {
+            ["trigger": ["url-filter": filter], "action": ["type": action]]
+        }
+        var rules: [[String: Any]] = [rule("^https?://", "block"), rule("^wss?://", "block")]
+        // The host must END at a boundary (`/ ? #` or end of URL, a port only for
+        // loopback), so `127.0.0.1.evil.com` and `unpkg.com:x@evil.com` stay blocked.
+        for scheme in ["^https?://", "^wss?://"] {
+            for host in ["127\\.0\\.0\\.1", "localhost", "\\[::1\\]"] {
+                for tail in [":[0-9]+[/?#]", ":[0-9]+$", "[/?#]", "$"] {
+                    rules.append(rule(scheme + host + tail, "ignore-previous-rules"))
+                }
+            }
+        }
+        for host in builtinTrustedCDNHosts + userHosts {
+            let h = host.lowercased().trimmingCharacters(in: .whitespaces)
+            // Hosts come from user settings: only plain hostnames become rules.
+            guard !h.isEmpty, h.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }) else { continue }
+            for tail in ["[/?#]", "$"] {
+                rules.append(rule("^https?://" + escape(h) + tail, "ignore-previous-rules"))
+                // Any subdomain (the dot before the host is required; `@` is excluded
+                // so a userinfo section cannot impersonate the host).
+                rules.append(rule("^https?://[^/@?#:]*\\." + escape(h) + tail, "ignore-previous-rules"))
+            }
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])) ?? Data("[]".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// Returns true if the URL string resolves to a loopback host.
     /// Used by the address bar before calling load(_:).
     nonisolated static func isLoopback(_ url: URL) -> Bool {
@@ -356,6 +423,7 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
         UserDefaults.standard.set(cleaned, forKey: userCDNHostsDefaultsKey)
+        Task { @MainActor in shared.applySubresourcePolicy() }
     }
 
     /// Returns true if the host is a trusted CDN (built-in or user-added).
