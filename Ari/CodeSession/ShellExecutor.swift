@@ -827,11 +827,13 @@ class ShellExecutor {
             return (GitIntegrity.scan(root: root, before: before, since: since, after: after), before.complete && after.complete)
         }.value
         if !findings.isEmpty {
-            GitIntegrity.markUntrusted(root: root, reason: findings.prefix(3).map { ($0.path as NSString).lastPathComponent + ": " + $0.reason }.joined(separator: "; "))
+            func rel(_ p: String) -> String { p.hasPrefix(root + "/") ? String(p.dropFirst(root.count + 1)) : p }
+            GitIntegrity.markUntrusted(root: root, reason: findings.prefix(3).map { rel($0.path) + ": " + $0.reason }.joined(separator: "; "))
         }
-        let note = GitIntegrity.report(findings, root: root, complete: complete || findings.isEmpty)
-        if !findings.isEmpty { onOutput?(note, true) }
-        return findings.isEmpty ? "" : note
+        // Round 12: an incomplete walk is always said (once per workspace when nothing was found), not only alongside a finding.
+        let note = GitIntegrity.report(findings, root: root, complete: complete || (!findings.isEmpty ? false : !GitIntegrity.firstIncompleteNote(root: root)))
+        if !note.isEmpty { onOutput?(note, true) }
+        return note
     }
 
     /// Process under App Sandbox only — **no nested seatbelt**.

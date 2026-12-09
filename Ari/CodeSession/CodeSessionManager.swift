@@ -2788,6 +2788,9 @@ class CodeSessionManager: ObservableObject {
 
     /// Calls a person approved (the card's Approve, the banner). A call that ran without this was judged by the verifier alone.
     private var userApprovedCallIDs: Set<UUID> = []
+    /// Round 12: git cards built while a "git state changed" report existed, with the report generations they showed. Only such a card, approved by
+    /// the person in this app (not a remote or bulk approval), acknowledges those reports, and only those.
+    private var heldGitCards: [UUID: [String: Int]] = [:]
 
     private func executeAppOpen(path: String?, url: String?, app: String?, callID: UUID? = nil) throws -> String {
         #if os(macOS)
@@ -2997,6 +3000,17 @@ class CodeSessionManager: ObservableObject {
             }
             #endif
 
+            // Round 12: one hold for every mode. The Off-mode toggles below used to auto-approve `git_status`/`git_diff` and read-only shell git
+            // without consulting the verdict, so the hold applied in Smart/Full only (the default mode is Off).
+            if let hold = ToolSafetyVerifier.gitHoldReason(call, context: context) {
+                if case .blocked(let why) = verdict { queued.safetyNote = hold + " | " + why } else { queued.safetyNote = hold }
+                if heldGitCards.count > 500 { heldGitCards.removeAll() }
+                heldGitCards[call.id] = GitIntegrity.untrustedGenerations(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
+                print("🛠️ [CodeSession] Holding \(call.tool) for approval — untrusted git state")
+                pendingToolCalls.append(queued)
+                continue
+            }
+
             switch mode {
             case .smart, .full:
                 // Claude-style: trust the verifier. Blocked still needs a human look.
@@ -3090,9 +3104,11 @@ class CodeSessionManager: ObservableObject {
         if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
             pendingToolCalls[index].status = .approved
             userApprovedCallIDs.insert(call.id)
-            // Round 11: the user saw the "git state changed" card and approved a git action: the report is acknowledged.
-            if ToolSafetyVerifier.isGitCall(call) {
-                GitIntegrity.acknowledge(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
+            // Round 12: acknowledging is an explicit act on a card that showed the report. It needs (a) a card built while the report existed
+            // (`heldGitCards`), (b) a call that really is a git invocation (not `echo git`), and clears only the reports that card showed.
+            // `approveAllPendingCalls` (remote, notification) never reaches here; its git calls run once and the hold stays.
+            if let shown = heldGitCards[call.id], ToolSafetyVerifier.isGitInvocation(call) {
+                GitIntegrity.acknowledge(generations: shown)
             }
 
             if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"],
@@ -3387,6 +3403,13 @@ class CodeSessionManager: ObservableObject {
     }
 
     private func executeTool(_ call: ToolCall) async throws -> String {
+        // Round 12: the last place the git hold is enforced, for every route that reaches the executor (an approval given before the report
+        // appeared, a sub-agent, a batch child, a toggle). A git call runs while the git state is untrusted only when a person approved the card
+        // that was built for it under the hold.
+        if let hold = ToolSafetyVerifier.gitHoldReason(call, context: safetyContext),
+           !(heldGitCards[call.id] != nil && userApprovedCallIDs.contains(call.id)) {
+            throw ToolError.general("[\(call.tool) held] \(hold). Ask the user to review the repository, then retry the git command so a fresh approval card is shown.")
+        }
         // Subagent allowlist — research/implement must not escape their tool policy
         // (also covers nested batch tools).
         if subagentDepth > 0, let allow = subagentToolAllowlist, !allow.contains(call.tool) {

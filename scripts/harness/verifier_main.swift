@@ -812,5 +812,122 @@ do {
     check9("R11 EXPLOIT-turned-regression: a call whose content has 120 distinct tags keeps its path", calls.count == 1 && calls[0].parameters["path"] == "x.txt", "\(calls.map(\.parameters))")
 }
 
+#if ROUND12_API
+// ===== Round 12 =====
+// (1) The IPv6 zone-id truncation: `nas%25.attacker.com` is a public name, not the single-label LAN host `nas`.
+for h in ["nas%.attacker.com", "10.0.0.1%.evil.com", "localhost%.evil.com", "nas%25.attacker.com", "mac-studio%x.example.org", "192.168.1.5%.evil.com", "nas%", "fe80::1%", "fe80::1%en0/../x", "fe80::1%a b", "fe80::1%%25"] {
+    check9("R12 EXPLOIT isLocalOrPrivateHost refuses \(h)", !EndpointValidator.isLocalOrPrivateHost(h))
+}
+for h in ["fe80::1%en0", "[fe80::1%en0]", "fe80::1%25en0", "fe80::abcd:1%lo0", "nas", "nas.local", "192.168.1.5", "mac-studio"] {
+    check9("R12 CONTROL isLocalOrPrivateHost still accepts \(h)", EndpointValidator.isLocalOrPrivateHost(h))
+}
+// (2) git detection on the words the shell runs, and ONE hold decision
+do {
+    var c = ctx(); c.gitStateUntrusted = "x/.git: a new git repository appeared"
+    let evasions = ["'git' log", "g\"\"it status", "\\git status", "env X=1 git diff", "xcrun git status", "command git log", "sudo -u nobody git status", "/usr/bin/git status",
+                    "GIT status", "git\tstatus", "x=1 git diff", "(git status)", "echo hi; git status", "ls && 'git' diff", "$G status", "sh -c 'git status'", "bash -c \"git log\"",
+                    "find . -exec git status \\;", "nice -n 5 git status", "time git status", "echo $(git status)", "FOO=bar command -p git status"]
+    for e in evasions {
+        let call = ToolCall(tool: "run_command", parameters: ["command": e])
+        check9("R12 EXPLOIT isGitCall sees git in: \(e)", ToolSafetyVerifier.isGitCall(call))
+        for m in CodeSessionAutoMode.allCases {
+            check9("R12 EXPLOIT [\(m)] untrusted state holds: \(e)", ToolSafetyVerifier.gitHoldReason(call, context: c) != nil && askedV(ToolSafetyVerifier.evaluate(call, mode: m, context: c)))
+        }
+    }
+    for e in ["echo git", "ls .github", "cat gitignore.txt", "grep git README.md", "swift build", "echo 'a git b'", "ls -la", "cat src/gitlab.swift", "echo digit"] {
+        let call = ToolCall(tool: "run_command", parameters: ["command": e])
+        check9("R12 CONTROL isGitCall is false for: \(e)", !ToolSafetyVerifier.isGitCall(call) && ToolSafetyVerifier.gitHoldReason(call, context: c) == nil)
+    }
+    // acknowledgement needs a real git invocation
+    for e in ["echo git", "ls git", "grep git f", "echo 'git status'", "sh -c 'git status'", "find . -name git"] {
+        check9("R12 EXPLOIT a command that only mentions git cannot acknowledge a report: \(e)", !ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+    for e in ["git status", "env X=1 git diff", "xcrun git log", "'git' log", "cd a && git show HEAD"] {
+        check9("R12 CONTROL a real git invocation may acknowledge: \(e)", ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "run_command", parameters: ["command": e])))
+    }
+    check9("R12 CONTROL git_status tool is a git invocation", ToolSafetyVerifier.isGitInvocation(ToolCall(tool: "git_status", parameters: [:])))
+    // Off mode: the verdict path holds (the queue loop and executor call the same gitHoldReason)
+    for t in ["git_status", "git_diff", "git_log", "git_show"] {
+        check9("R12 EXPLOIT [off] \(t) is held while the git state is untrusted", askedV(ToolSafetyVerifier.evaluate(ToolCall(tool: t, parameters: [:]), mode: .off, context: c)))
+    }
+    // cd + git read is never auto-approved as read-only (a deeper repository's config was not examined)
+    for e in ["cd a/b/evil && git diff", "cd sub && git status", "pushd x && git log"] {
+        check9("R12 EXPLOIT '\(e)' is not auto-approvable as a read-only command", !ToolSafetyVerifier.isReadOnlyShellCommand(e, context: ctx()))
+    }
+    for e in ["git status", "git diff", "git log --oneline", "cd src && ls", "ls | head"] {
+        check9("R12 CONTROL '\(e)' stays read-only", ToolSafetyVerifier.isReadOnlyShellCommand(e, context: ctx()))
+    }
+}
+// (3) the config reader: header-line keys, continuations, quotes, includes, size and fan-out limits
+for evil in ["[core] fsmonitor = /tmp/x\n", "[core]\n\tfsmonitor = /tmp/x\n", "[alias] st = !sh -c x\n", "[diff \"x\"] textconv = /tmp/x\n", "[filter \"x\"] smudge = /tmp/x\n",
+             "[core]\n\tfsmonitor = \\\n\t/tmp/x\n", "[core]\n\tfsmonitor = \"/tmp/x\"\n", "[core]\n\tFSMonitor=/tmp/x # c\n", "[core] hooksPath = /tmp/h\n", "[core]\n\tsshCommand=/tmp/s\n",
+             "[core\n", "[core]\nfsmonitor /tmp/x\n", "[remote \"o\"]\n\tuploadpack = /tmp/x\n", "[remote.o] uploadpack = /tmp/x\n", "[core]\n#c\n\tpager = /tmp/p\n", "\u{FEFF}[core]\n\tfsmonitor = /tmp/x\n"] {
+    check9("R12 EXPLOIT config runs programs: \(evil.debugDescription)", GitIntegrity.configRunsPrograms(evil))
+}
+for fine in ["[core]\n\tbare = false\n\tfsmonitor = false\n", "[core] fsmonitor = false\n", "[core]\n\teditor = vim\n", "[remote \"origin\"]\n\turl = https://example.com/a.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+             "[user]\n\tname = \"A B\"\n\temail = a@b.c\n; comment\n# comment\n", "[alias]\n\tco = checkout\n", "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n", "[core]\n\tfsmonitor = \"false\" ; off\n"] {
+    check9("R12 CONTROL config is benign: \(fine.debugDescription)", !GitIntegrity.configRunsPrograms(fine))
+}
+do {
+    let fm = FileManager.default
+    let g = "/private/tmp/ari-r12-cfg-\(getpid())"
+    try? fm.removeItem(atPath: g)
+    try? fm.createDirectory(atPath: g + "/r/.git", withIntermediateDirectories: true)
+    try? "[core] fsmonitor = /tmp/evil\n".write(toFile: g + "/r/.git/config", atomically: true, encoding: .utf8)
+    check9("R12 EXPLOIT a header-line fsmonitor in .git/config holds git status", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/r", root: g + "/r"))
+    // big config: over the size cap counts as running programs, and is not slurped whole
+    try? String(repeating: "# padding line to make this file big\n", count: 20_000).write(toFile: g + "/r/.git/config", atomically: true, encoding: .utf8)
+    let t0 = Date()
+    check9("R12 EXPLOIT a 700 KB config is refused by the size cap, quickly", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/r", root: g + "/r") && Date().timeIntervalSince(t0) < 0.2)
+    // include fan-out
+    var incl = "[core]\n\tbare = false\n"
+    for i in 0..<40 { incl += "[include]\n\tpath = i\(i).cfg\n"; try? "[user]\n\tname = x\n".write(toFile: g + "/r/.git/i\(i).cfg", atomically: true, encoding: .utf8) }
+    try? incl.write(toFile: g + "/r/.git/config", atomically: true, encoding: .utf8)
+    check9("R12 EXPLOIT forty includes exceed the fan-out cap", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/r", root: g + "/r"))
+    try? "[core]\n\tbare = false\n[include]\n\tpath = i0.cfg\n[include]\n\tpath = i1.cfg\n".write(toFile: g + "/r/.git/config", atomically: true, encoding: .utf8)
+    check9("R12 CONTROL two benign includes are fine", !GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/r", root: g + "/r"))
+    // include whose target has a header-line key
+    try? "[core] fsmonitor = /tmp/evil\n".write(toFile: g + "/r/.git/i1.cfg", atomically: true, encoding: .utf8)
+    check9("R12 EXPLOIT an included file with a header-line fsmonitor is found", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/r", root: g + "/r"))
+    // more than 300 subfolders: the repository after the 300th is not silently skipped
+    try? fm.removeItem(atPath: g + "/r")
+    for i in 0..<320 { try? fm.createDirectory(atPath: g + "/many/d\(String(format: "%03d", i))", withIntermediateDirectories: true) }
+    check9("R12 EXPLOIT a root with more than 300 subfolders counts as unexamined", GitIntegrity.discoveredConfigRunsPrograms(directory: g + "/many", root: g + "/many"))
+    try? fm.removeItem(atPath: g)
+}
+// (3b) an EXISTING bare look-alike whose config or hook is edited is reported (round 11 kept bare repositories as a set of paths)
+do {
+    let fm = FileManager.default
+    let g = "/private/tmp/ari-r12-bare-\(getpid())"
+    try? fm.removeItem(atPath: g)
+    for d in ["objects", "refs", "hooks"] { try? fm.createDirectory(atPath: g + "/.build/repositories/Foo-abc/" + d, withIntermediateDirectories: true) }
+    try? "ref: refs/heads/main\n".write(toFile: g + "/.build/repositories/Foo-abc/HEAD", atomically: true, encoding: .utf8)
+    try? "[core]\n\tbare = true\n".write(toFile: g + "/.build/repositories/Foo-abc/config", atomically: true, encoding: .utf8)
+    try? "#!/bin/sh\n".write(toFile: g + "/.build/repositories/Foo-abc/hooks/pre-auto-gc", atomically: true, encoding: .utf8)
+    let before = GitIntegrity.snapshot(root: g)
+    check9("R12 CONTROL an untouched bare clone is not a finding", GitIntegrity.scan(root: g, before: before, since: Date()).isEmpty)
+    try? "[core]\n\tbare = true\n[remote \"o\"]\n\tuploadpack = /tmp/x\n".write(toFile: g + "/.build/repositories/Foo-abc/config", atomically: true, encoding: .utf8)
+    check9("R12 EXPLOIT an edited config in an existing bare clone is reported", GitIntegrity.scan(root: g, before: before, since: Date().addingTimeInterval(-5)).contains { $0.reason.contains("bare repository changed") })
+    let b2 = GitIntegrity.snapshot(root: g)
+    try? "#!/bin/sh\ntouch /tmp/x\n".write(toFile: g + "/.build/repositories/Foo-abc/hooks/pre-auto-gc", atomically: true, encoding: .utf8)
+    check9("R12 EXPLOIT an edited hook (same name, new content) in an existing bare clone is reported", GitIntegrity.scan(root: g, before: b2, since: Date().addingTimeInterval(-5)).contains { $0.reason.contains("bare repository changed") })
+    try? fm.removeItem(atPath: g)
+}
+// (4) acknowledgement is scoped to the report generation a card showed
+do {
+    let root = "/private/tmp/ari-r12-ack-\(getpid())", other = "/private/tmp/ari-r12-ack2-\(getpid())"
+    GitIntegrity.markUntrusted(root: root, reason: "a")
+    GitIntegrity.markUntrusted(root: other, reason: "b")
+    let shown = GitIntegrity.untrustedGenerations(roots: [root])
+    GitIntegrity.markUntrusted(root: root, reason: "a newer finding")
+    GitIntegrity.acknowledge(generations: shown)
+    check9("R12 EXPLOIT a card built for an older report cannot acknowledge a newer finding", GitIntegrity.untrustedReason(roots: [root]) == "a newer finding")
+    check9("R12 EXPLOIT acknowledging one folder leaves another folder's report", GitIntegrity.untrustedReason(roots: [other]) == "b")
+    GitIntegrity.acknowledge(generations: GitIntegrity.untrustedGenerations(roots: [root]))
+    check9("R12 CONTROL the card that showed the current report acknowledges it", GitIntegrity.untrustedReason(roots: [root]) == nil)
+    GitIntegrity.acknowledge(roots: [other])
+}
+#endif
+
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

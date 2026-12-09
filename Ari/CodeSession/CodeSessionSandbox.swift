@@ -210,7 +210,10 @@ enum WorkspaceSeatbelt {
     /// `repositories/<name>/`, and nothing directly below `repositories/` can be unlinked (moved out). Consequence: `rm -rf .build` of a
     /// package that resolved dependencies fails in the confined shell (the Terminal tab or the unconfined helper deletes it).
     static let bareProtectedRegex = #"/repositories/[^/]+/(hooks|config|config\.worktree|commondir|gitdir)(/.*)?$"#
-    static let bareEntryRegex = #"/(\.build|SourcePackages)/repositories(/[^/]+)?$"#
+    /// SwiftPM's own folders cannot be moved or removed as entries either (round 12): `mv .build b2` followed by `mv b2/repositories/<x> ./fb5`,
+    /// an edit of `fb5/config` and the moves back would otherwise rebuild `.build` around a configured bare clone. Consequence: `rm -rf .build`
+    /// deletes what is inside that it may and then fails on the empty `.build` itself (exit 1); the folder is still usable by `swift build`.
+    static let bareEntryRegex = #"/(\.build|SourcePackages)(/repositories(/[^/]+)?)?$"#
 
     private static func regexEscape(_ s: String) -> String {
         var out = ""
@@ -474,6 +477,8 @@ enum GitIntegrity {
     struct Snapshot {
         var repos: [String: String] = [:]
         var bare: Set<String> = []
+        /// Config/hook fingerprint of each bare look-alike (round 12): editing an existing one is a finding too.
+        var bareFingerprints: [String: String] = [:]
         /// Every folder whose listing was read. A path counts as "new" only when its parent is in the BEFORE set.
         var visited: Set<String> = []
         /// Every folder name seen in a listing (listed or not): a folder missing from here, under a listed parent, did not exist.
@@ -489,42 +494,144 @@ enum GitIntegrity {
     // MARK: Untrusted git state (report-and-block)
 
     private static let stateLock = NSLock()
-    nonisolated(unsafe) private static var untrustedRoots: [String: String] = [:]
+    nonisolated(unsafe) private static var untrustedRoots: [String: (reason: String, generation: Int)] = [:]
+    nonisolated(unsafe) private static var nextGeneration = 0
 
+    /// Marks `root` untrusted. Every new report gets a NEW generation: a card built for an earlier report cannot acknowledge a later one.
     static func markUntrusted(root: String, reason: String) {
-        stateLock.lock(); untrustedRoots[root] = reason; stateLock.unlock()
+        stateLock.lock(); nextGeneration += 1; untrustedRoots[root] = (reason, nextGeneration); stateLock.unlock()
     }
     /// The reason the git state under any of `roots` is untrusted, or nil.
     static func untrustedReason(roots: [String]) -> String? {
         stateLock.lock(); defer { stateLock.unlock() }
-        for r in roots { if let reason = untrustedRoots[r] { return reason } }
+        for r in roots { if let state = untrustedRoots[r] { return state.reason } }
         return nil
     }
-    /// The user looked at the report and approved the next git action there.
+    /// The untrusted roots among `roots` with the generation of the report that exists NOW (what a card being built shows).
+    static func untrustedGenerations(roots: [String]) -> [String: Int] {
+        stateLock.lock(); defer { stateLock.unlock() }
+        var out: [String: Int] = [:]
+        for r in roots { if let state = untrustedRoots[r] { out[r] = state.generation } }
+        return out
+    }
+    /// The user looked at a card that showed the reports of `generations` and approved the git action: ONLY those reports are acknowledged
+    /// (round 12). A root whose report changed since (a newer finding) stays untrusted. Never called for remote or bulk approval.
+    static func acknowledge(generations: [String: Int]) {
+        stateLock.lock()
+        for (r, g) in generations where untrustedRoots[r]?.generation == g { untrustedRoots[r] = nil }
+        stateLock.unlock()
+    }
+    /// Clears every report under `roots` (tests, and a workspace the user removes).
     static func acknowledge(roots: [String]) {
         stateLock.lock(); for r in roots { untrustedRoots[r] = nil }; stateLock.unlock()
     }
 
     // MARK: Config reading
 
-    /// Whether a repository config makes git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
+    /// One `section[.subsection] key = value` of a git config, as git's own reader sees it.
+    struct ConfigEntry: Equatable { let section: String; let subsection: String; let key: String; let value: String }
+
+    /// Parses git config the way git does (round 12), not line by line: a section header may be followed by a key on the SAME line
+    /// (`[core] fsmonitor = /tmp/x`, which real git runs; the round-11 reader treated every line that starts with `[` as a header only),
+    /// a value may continue after a trailing backslash, be quoted, carry `#`/`;` comments and escapes, and a key without `=` is a
+    /// boolean. Nil when the text is not valid config (git itself would refuse it): callers treat that as "may run programs".
+    static func parseConfig(_ text: String) -> [ConfigEntry]? {
+        let c = Array(text.unicodeScalars)
+        var i = 0
+        var out: [ConfigEntry] = []
+        var section = "", sub = ""
+        func isNameChar(_ u: Unicode.Scalar) -> Bool { (u.isASCII && (CharacterSet.alphanumerics.contains(u))) || u == "-" }
+        func skipSpace() { while i < c.count, c[i] == " " || c[i] == "\t" || c[i] == "\r" { i += 1 } }
+        func skipToEOL() { while i < c.count, c[i] != "\n" { i += 1 } }
+        while i < c.count {
+            let u = c[i]
+            if u == "\n" || u == " " || u == "\t" || u == "\r" { i += 1; continue }
+            if u == "#" || u == ";" { skipToEOL(); continue }
+            if u == "\u{FEFF}" && i == 0 { i += 1; continue }
+            if u == "[" {
+                i += 1
+                var name = ""
+                while i < c.count, isNameChar(c[i]) || c[i] == "." { name.unicodeScalars.append(c[i]); i += 1 }
+                sub = ""
+                if i < c.count, c[i] == " " || c[i] == "\t" {
+                    skipSpace()
+                    guard i < c.count, c[i] == "\"" else { return nil }
+                    i += 1
+                    var closed = false
+                    while i < c.count {
+                        if c[i] == "\n" { return nil }
+                        if c[i] == "\\", i + 1 < c.count { sub.unicodeScalars.append(c[i + 1]); i += 2; continue }
+                        if c[i] == "\"" { closed = true; i += 1; break }
+                        sub.unicodeScalars.append(c[i]); i += 1
+                    }
+                    guard closed else { return nil }
+                } else if let dot = name.firstIndex(of: ".") {
+                    sub = String(name[name.index(after: dot)...]); name = String(name[..<dot])
+                }
+                guard i < c.count, c[i] == "]", !name.isEmpty else { return nil }
+                i += 1
+                section = name.lowercased()
+                continue   // a key may follow on the same line
+            }
+            guard isNameChar(u), !section.isEmpty else { return nil }
+            var key = ""
+            while i < c.count, isNameChar(c[i]) { key.unicodeScalars.append(c[i]); i += 1 }
+            skipSpace()
+            var value = "true"
+            if i < c.count, c[i] == "=" {
+                i += 1
+                skipSpace()
+                var v = ""
+                var inQuote = false
+                var lastNonSpace = 0
+                value_loop: while i < c.count {
+                    let ch = c[i]
+                    switch ch {
+                    case "\n":
+                        if inQuote { return nil }
+                        break value_loop
+                    case "\\":
+                        guard i + 1 < c.count else { return nil }
+                        let n = c[i + 1]
+                        if n == "\n" { i += 2; continue }
+                        if n == "\r", i + 2 < c.count, c[i + 2] == "\n" { i += 3; continue }
+                        switch n {
+                        case "n": v.unicodeScalars.append("\n")
+                        case "t": v.unicodeScalars.append("\t")
+                        case "b": v.unicodeScalars.append("\u{8}")
+                        case "\\", "\"": v.unicodeScalars.append(n)
+                        default: return nil
+                        }
+                        i += 2; lastNonSpace = v.unicodeScalars.count; continue
+                    case "\"":
+                        inQuote.toggle(); i += 1; lastNonSpace = v.unicodeScalars.count; continue
+                    case "#", ";":
+                        if !inQuote { skipToEOL(); break value_loop }
+                        v.unicodeScalars.append(ch); i += 1; lastNonSpace = v.unicodeScalars.count; continue
+                    default:
+                        v.unicodeScalars.append(ch); i += 1
+                        if !(ch == " " || ch == "\t" || ch == "\r") || inQuote { lastNonSpace = v.unicodeScalars.count }
+                    }
+                }
+                value = String(String.UnicodeScalarView(v.unicodeScalars.prefix(lastNonSpace)))
+            } else if i < c.count, c[i] != "\n", c[i] != "#", c[i] != ";" {
+                return nil
+            }
+            out.append(ConfigEntry(section: section, subsection: sub, key: key.lowercased(), value: value))
+        }
+        return out
+    }
+
+    /// Whether these entries make git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
     /// `core.hooksPath`, `core.sshCommand`, `core.askPass`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `!` aliases,
     /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to report a changed config and to hold the auto-approved
     /// read-only git commands in a workspace whose repository config does this (a project folder that arrived with its own `.git`).
     /// `core.editor` is not listed (a read does not open an editor); `core.pager` and `gpg.program` count unless they name an ordinary pager or gpg.
-    static func configRunsPrograms(_ text: String) -> Bool {
-        var section = ""
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces).lowercased()
-            if line.hasPrefix("[") {
-                section = String(line.drop(while: { $0 == "[" }).prefix(while: { $0 != "]" }))
-                continue
-            }
-            guard let eq = line.firstIndex(of: "=") else { continue }
-            let key = line[..<eq].trimmingCharacters(in: .whitespaces)
-            var value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-            if value.hasPrefix("\"") { value = value.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
-            let sec = section.split(separator: " ").first.map(String.init) ?? section
+    static func entriesRunPrograms(_ entries: [ConfigEntry]) -> Bool {
+        for e in entries {
+            let sec = e.section
+            let key = e.key
+            let value = e.value.lowercased()
             switch key {
             case "fsmonitor": if !["true", "false", "yes", "no", "on", "off", "1", "0", ""].contains(value) { return true }
             case "hookspath", "sshcommand", "askpass", "external", "textconv", "gitproxy", "proxycommand":
@@ -547,20 +654,44 @@ enum GitIntegrity {
         return false
     }
 
+    /// Text form of `entriesRunPrograms(parseConfig(...))`; unparseable text counts as running programs.
+    static func configRunsPrograms(_ text: String) -> Bool {
+        guard let entries = parseConfig(text) else { return true }
+        return entriesRunPrograms(entries)
+    }
+
+    /// Limits for reading the configs of an untrusted folder (round 12): a file over the size cap, more files than the fan-out cap
+    /// (an `[include]` list), or a read that outlasts the time budget counts as "runs programs", so the git call asks.
+    static let maxConfigBytes = 256 * 1024
+    static let maxConfigFiles = 32
+    static let maxConfigSeconds: TimeInterval = 0.25
+
+    final class ConfigBudget {
+        var files = 0
+        let deadline: Date
+        init(seconds: TimeInterval = GitIntegrity.maxConfigSeconds) { deadline = Date().addingTimeInterval(seconds) }
+        /// False when the budget is spent.
+        func take() -> Bool { files += 1; return files <= GitIntegrity.maxConfigFiles && Date() < deadline }
+    }
+
     /// A config file, following `[include] path` and `[includeIf] path` (relative to the including file) three levels deep.
-    static func configFileRunsPrograms(_ path: String, depth: Int = 0) -> Bool {
-        guard depth < 3, let d = FileManager.default.contents(atPath: path), let t = String(data: d, encoding: .utf8) else { return false }
-        if configRunsPrograms(t) { return true }
-        var section = ""
-        for raw in t.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") { section = String(line.lowercased().drop(while: { $0 == "[" }).prefix(while: { $0 != "]" })); continue }
-            guard section.hasPrefix("include"), let eq = line.firstIndex(of: "="),
-                  line[..<eq].trimmingCharacters(in: .whitespaces).lowercased() == "path" else { continue }
-            var inc = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    /// A missing file is a file git skips; a file over the size cap, an unreadable one, invalid syntax or an exhausted budget runs programs.
+    static func configFileRunsPrograms(_ path: String, depth: Int = 0, budget: ConfigBudget? = nil) -> Bool {
+        let budget = budget ?? ConfigBudget()
+        guard depth < 3 else { return true }
+        var st = stat()
+        guard stat(path, &st) == 0 else { return false }     // absent: git ignores a missing config or include
+        guard (st.st_mode & S_IFMT) == S_IFREG else { return true }
+        guard budget.take() else { return true }
+        guard st.st_size <= off_t(maxConfigBytes) else { return true }
+        guard let d = FileManager.default.contents(atPath: path), d.count <= maxConfigBytes, let t = String(data: d, encoding: .utf8),
+              let entries = parseConfig(t) else { return true }
+        if entriesRunPrograms(entries) { return true }
+        for e in entries where e.section.hasPrefix("include") && e.key == "path" {
+            var inc = e.value
             if inc.hasPrefix("~/") { inc = NSHomeDirectory() + "/" + inc.dropFirst(2) }
             if !inc.hasPrefix("/") { inc = (path as NSString).deletingLastPathComponent + "/" + inc }
-            if configFileRunsPrograms(inc, depth: depth + 1) { return true }
+            if configFileRunsPrograms(inc, depth: depth + 1, budget: budget) { return true }
         }
         return false
     }
@@ -570,7 +701,9 @@ enum GitIntegrity {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: entry, isDirectory: &isDir) else { return nil }
         if isDir.boolValue { return entry }
-        guard let d = FileManager.default.contents(atPath: entry), let t = String(data: d, encoding: .utf8),
+        var st = stat()
+        guard stat(entry, &st) == 0, st.st_size <= 4096,
+              let d = FileManager.default.contents(atPath: entry), let t = String(data: d, encoding: .utf8),
               t.hasPrefix("gitdir:") else { return nil }
         var g = t.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
         if !g.hasPrefix("/") { g = (entry as NSString).deletingLastPathComponent + "/" + g }
@@ -579,14 +712,20 @@ enum GitIntegrity {
 
     /// Whether the repository configs git will discover from `directory` (up to `root`), and from the immediate subfolders of `root`
     /// (`cd evilrepo && git diff` keeps the executor's folder at the root), run programs. Gitfiles, `commondir` and includes are followed.
+    /// One time/fan-out budget covers the whole call; a root with more than 300 subfolders counts as running programs (round 12: the
+    /// round-11 scan looked at the first 300 in directory order, so a repository after them was never examined).
     static func discoveredConfigRunsPrograms(directory: String, root: String) -> Bool {
+        let budget = ConfigBudget()
         func repoRunsPrograms(_ dir: String) -> Bool {
             guard let gd = gitDirectory(forEntry: dir + "/.git") else { return false }
-            if configFileRunsPrograms(gd + "/config") || configFileRunsPrograms(gd + "/config.worktree") { return true }
-            if let c = FileManager.default.contents(atPath: gd + "/commondir"), let t = String(data: c, encoding: .utf8) {
+            budget.files = 0   // the fan-out cap is per repository; the time budget is shared by the whole call
+            if configFileRunsPrograms(gd + "/config", budget: budget) || configFileRunsPrograms(gd + "/config.worktree", budget: budget) { return true }
+            var st = stat()
+            if stat(gd + "/commondir", &st) == 0 {
+                guard st.st_size <= 4096, let c = FileManager.default.contents(atPath: gd + "/commondir"), let t = String(data: c, encoding: .utf8) else { return true }
                 var common = t.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !common.hasPrefix("/") { common = gd + "/" + common }
-                if configFileRunsPrograms(common + "/config") { return true }
+                if configFileRunsPrograms(common + "/config", budget: budget) { return true }
             }
             return false
         }
@@ -599,7 +738,9 @@ enum GitIntegrity {
             steps += 1
         }
         if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
-            for k in kids.prefix(300) where !skippedFolders.contains(k) && repoRunsPrograms(root + "/" + k) { return true }
+            let candidates = kids.filter { !skippedFolders.contains($0) }
+            if candidates.count > 300 { return true }
+            for k in candidates where repoRunsPrograms(root + "/" + k) { return true }
         }
         return false
     }
@@ -613,11 +754,17 @@ enum GitIntegrity {
             if let d = fm.contents(atPath: gitDir + "/" + name) { parts.append(name + "=" + String(d.hashValue)) }
         }
         if let hooks = try? fm.contentsOfDirectory(atPath: gitDir + "/hooks") {
+            // Round 12: a hook is fingerprinted by CONTENT, not by name (editing an existing hook changed nothing before).
             let live = hooks.filter { !$0.hasSuffix(".sample") && !$0.hasPrefix(".") }.sorted()
-            if !live.isEmpty { parts.append("hooks=" + live.joined(separator: ",")) }
+            if !live.isEmpty { parts.append("hooks=" + live.map { $0 + ":" + String((fm.contents(atPath: gitDir + "/hooks/" + $0)?.hashValue) ?? 0) }.joined(separator: ",")) }
         }
         if let d = fm.contents(atPath: gitDir + "/info/attributes") { parts.append("attr=" + String(d.hashValue)) }
         return parts.joined(separator: ";")
+    }
+
+    private static func addBare(_ snap: inout Snapshot, _ path: String) {
+        snap.bare.insert(path)
+        snap.bareFingerprints[path] = fingerprint(gitDir: path)
     }
 
     static func isBareLookalike(_ dir: String) -> Bool {
@@ -657,14 +804,14 @@ enum GitIntegrity {
                 guard isRealDirectory(full) else { continue }
                 snap.known.insert(full)
                 if skippedFolders.contains(n) { skipped.append(full); continue }
-                if isBareLookalike(full) { snap.bare.insert(full) }
+                if isBareLookalike(full) { addBare(&snap, full) }
                 stack.append(full)
             }
         }
         // Dependency, build and cache folders: the folder, its children and grandchildren, for bare look-alikes only.
         var budget = maxSkippedEntries
         for folder in skipped {
-            if isBareLookalike(folder) { snap.bare.insert(folder) }
+            if isBareLookalike(folder) { addBare(&snap, folder) }
             guard let kids = try? fm.contentsOfDirectory(atPath: folder) else { continue }
             snap.visited.insert(folder)
             budget -= kids.count
@@ -673,12 +820,12 @@ enum GitIntegrity {
                 let kp = folder + "/" + k
                 guard isRealDirectory(kp) else { continue }
                 snap.known.insert(kp)
-                if isBareLookalike(kp) { snap.bare.insert(kp) }
+                if isBareLookalike(kp) { addBare(&snap, kp) }
                 guard let grand = try? fm.contentsOfDirectory(atPath: kp) else { continue }
                 snap.visited.insert(kp)
                 budget -= grand.count
                 if budget < 0 { snap.complete = false; break }
-                for g in grand { let gp = kp + "/" + g; if isRealDirectory(gp) { snap.known.insert(gp); if isBareLookalike(gp) { snap.bare.insert(gp) } } }
+                for g in grand { let gp = kp + "/" + g; if isRealDirectory(gp) { snap.known.insert(gp); if isBareLookalike(gp) { addBare(&snap, gp) } } }
             }
             if budget < 0 { break }
         }
@@ -730,6 +877,9 @@ enum GitIntegrity {
             }
             findings.append(Finding(path: path, reason: "git configuration, hooks or redirects changed"))
         }
+        for path in after.bare.intersection(before.bare).sorted() where after.bareFingerprints[path] != before.bareFingerprints[path] {
+            findings.append(Finding(path: path, reason: "the config or hooks of a bare repository changed"))
+        }
         for path in after.bare.subtracting(before.bare).sorted() {
             let parent = (path as NSString).deletingLastPathComponent
             guard beforeVouches(for: parent, before), after.visited.contains(parent) || after.known.contains(parent), changedSince(path, since) else { continue }
@@ -738,11 +888,18 @@ enum GitIntegrity {
         return findings
     }
 
+    nonisolated(unsafe) private static var incompleteNoted: Set<String> = []
+    /// True the first time it is asked for `root` (the "workspace is large" note is said once per workspace when there is no finding).
+    static func firstIncompleteNote(root: String) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return incompleteNoted.insert(root).inserted
+    }
+
     static func report(_ findings: [Finding], root: String, complete: Bool = true) -> String {
         func rel(_ p: String) -> String { p.hasPrefix(root + "/") ? String(p.dropFirst(root.count + 1)) : p }
         var s = ""
         if !findings.isEmpty {
-            s += "[SECURITY] The command changed git internals that make git run programs later. Nothing was moved or deleted. Git actions in this workspace now ask for approval until you acknowledge it; review:\n"
+            s += "[SECURITY] Git internals that make git run programs later changed while the command ran (possibly by you, in another window). Nothing was moved or deleted. Git actions in this workspace now ask for approval; approving that card is how you acknowledge it. Review:\n"
             for f in findings.prefix(10) { s += "  - \(rel(f.path)): \(f.reason)\n" }
         }
         if !complete { s += "[NOTE] The workspace is large: the git integrity check covered only part of it.\n" }

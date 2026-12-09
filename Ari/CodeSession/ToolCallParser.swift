@@ -3576,8 +3576,9 @@ enum ToolSafetyVerifier {
         }
 
         // Round 11 (report-and-block): after a confined command changed git internals, git runs only with the user's approval.
-        if let why = context.gitStateUntrusted, Self.isGitCall(call) {
-            return .needsApproval(reason: "Git state in this workspace changed under a confined command (\(why)); approve to run git here, or review the repository first")
+        // Round 12: ONE decision (`gitHoldReason`) shared by this verifier, the Off-mode toggles in the queue loop and the executor.
+        if let reason = gitHoldReason(call, context: context) {
+            return .needsApproval(reason: reason)
         }
 
         // Off mode: caller uses granular toggles; still report a baseline classification.
@@ -3599,11 +3600,74 @@ enum ToolSafetyVerifier {
         return smart
     }
 
-    /// A git tool, or a shell command that runs `git` as a word.
+    /// The card text when git must ask in this workspace, or nil. THE one place that decides the hold (round 12): `evaluate` (Smart/Full), the
+    /// Off-mode toggles in `CodeSessionManager.queueToolCalls` and the executor's last check in `executeTool` all call it, so no approval path
+    /// (a toggle, a read-only classification, a whitelisted binary, a sub-agent) can skip it.
+    static func gitHoldReason(_ call: ToolCall, context: ToolSafetyContext) -> String? {
+        guard let why = context.gitStateUntrusted, isGitCall(call) else { return nil }
+        return "Git state in this workspace changed under a confined command (\(why)); approve to run git here, or review the repository first"
+    }
+
+    /// A git tool, or a shell command that may run `git` (round 12: decided on the words the shell would run, not on raw text).
     static func isGitCall(_ call: ToolCall) -> Bool {
         if call.tool.hasPrefix("git_") { return true }
-        if call.tool == "run_command", let c = call.parameters["command"] { return CodeSessionManager.commandMentionsGit(c) }
-        if call.tool == "terminal_send", let c = call.parameters["text"] { return CodeSessionManager.commandMentionsGit(c) }
+        if call.tool == "run_command", let c = call.parameters["command"] { return commandRunsGit(c, strict: false) }
+        if call.tool == "terminal_send", let c = call.parameters["text"] { return commandRunsGit(c, strict: false) }
+        return false
+    }
+
+    /// Strict form (round 12): the call IS a git invocation (a `git_*` tool, or a command word `git` after env/command/xcrun/sudo
+    /// wrappers). Only such a call can acknowledge a report; `echo git` or a quoted mention cannot.
+    static func isGitInvocation(_ call: ToolCall) -> Bool {
+        if call.tool.hasPrefix("git_") { return true }
+        if call.tool == "run_command", let c = call.parameters["command"] { return commandRunsGit(c, strict: true) }
+        return false
+    }
+
+    private static let gitWrapperWords: Set<String> = ["env", "command", "xcrun", "sudo", "nice", "nohup", "time", "exec", "builtin", "caffeinate",
+                                                       "timeout", "xargs", "arch", "stdbuf", "doas", "chronic", "unbuffer", "setsid", "script"]
+    private static let gitInterpretingWords: Set<String> = ["sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "source", ".", "find", "ssh", "watch", "parallel"]
+
+    /// Whether a shell command text may run git. `strict` false is the HOLD (conservative: an expanded command word, a shell `-c`
+    /// string, `find -exec`, or text the scanner cannot read counts); true is the ACKNOWLEDGE test (a plain command word only).
+    static func commandRunsGit(_ command: String, strict: Bool) -> Bool {
+        func isGitWord(_ t: String) -> Bool {
+            let base = ((t as NSString).lastPathComponent).lowercased()
+            return base == "git" || base.hasPrefix("git-")
+        }
+        guard let segments = shellSegments(command) else {
+            // Compound structure the scanner does not take apart (subshell, substitution, comment): any word that is git, or may become it.
+            guard let words = ShellWords.looseSplit(command) else { return !strict }
+            return words.contains { isGitWord($0.text) || (!strict && ($0.hasVariable || $0.expands && $0.text.contains("g"))) }
+        }
+        for seg in segments {
+            guard var words = ShellWords.split(seg) else { if strict { continue }; return true }
+            var guardSteps = 0
+            var sawWrapper = false
+            while let first = words.first, guardSteps < 20 {
+                guardSteps += 1
+                let t = first.text
+                if t.contains("="), let eq = t.firstIndex(of: "="), eq != t.startIndex,
+                   t[..<eq].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { words.removeFirst(); continue }
+                if gitWrapperWords.contains(((t as NSString).lastPathComponent).lowercased()) {
+                    words.removeFirst(); sawWrapper = true
+                    while let n = words.first, n.text.hasPrefix("-") || n.text.contains("=") || (n.text.first?.isNumber ?? false) { words.removeFirst() }
+                    continue
+                }
+                break
+            }
+            guard let cmd = words.first else { continue }
+            if isGitWord(cmd.text) { return true }
+            // A wrapper's own option may take an argument (`sudo -u nobody git status`, `timeout 5s git log`): when held, git anywhere after it counts.
+            if !strict, sawWrapper, words.contains(where: { isGitWord($0.text) }) { return true }
+            if !strict {
+                if cmd.hasVariable || cmd.expands { return true }
+                let base = ((cmd.text as NSString).lastPathComponent).lowercased()
+                if gitInterpretingWords.contains(base) {
+                    if words.dropFirst().contains(where: { isGitWord($0.text) || commandRunsGit($0.text, strict: false) }) { return true }
+                }
+            }
+        }
         return false
     }
 
@@ -3749,6 +3813,10 @@ enum ToolSafetyVerifier {
         // `cat ~/Documents/*` and `cat ~/.aw$9s/credentials` name no protected file literally.
         guard pathAudit(command, context: context).readOnlyOK else { return false }
         guard let segments = shellSegments(command) else { return false }
+        // Round 12: a git read that follows a `cd`/`pushd` runs in a folder the repository-config check (root and its immediate subfolders)
+        // did not look at (`cd a/b/evil && git diff` runs that repository's fsmonitor): it asks.
+        if segments.count > 1, segments.contains(where: { commandRunsGit($0, strict: false) }),
+           segments.contains(where: { ["cd", "pushd", "popd", "chdir"].contains(ShellWords.split($0)?.first?.text ?? "") }) { return false }
         return segments.allSatisfy { isTrivialShellSegment($0, context: context) || context.isSafeReadOnlyCommand($0) }
     }
 
