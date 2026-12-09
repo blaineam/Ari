@@ -541,7 +541,7 @@ final class LANPeerTransport {
     /// stripped, `::ffff:a.b.c.d` read as the IPv4 address), so one machine cannot spread over unlimited source addresses.
     static func hostKey(_ host: String) -> String {
         var h = host.lowercased()
-        if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }
+        if let pct = h.firstIndex(of: "%"), h[..<pct].contains(":") { h = String(h[..<pct]) }
         if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
         guard h.contains(":") else { return h }
         if h.hasPrefix("::ffff:"), h.contains(".") { return String(h.dropFirst("::ffff:".count)) }

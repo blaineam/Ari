@@ -21,6 +21,13 @@ for g in [".git", "sub/.git", "sub/deep/.git", "mod/.git/modules/x", "rb/.git", 
     try? fm.createDirectory(atPath: ws + "/" + g + "/hooks", withIntermediateDirectories: true)
     try? "[core]\n".write(toFile: ws + "/" + g + "/config", atomically: true, encoding: .utf8)
 }
+// Round 12: a throwaway caches folder with a SwiftPM shared cache that holds a bare clone (the real ~/Library/Caches is never touched).
+let fakeCaches = home + "/Library/Caches"
+for f in ["org.swift.swiftpm/repositories/Alamofire-63cd6d99/hooks", "org.swift.swiftpm/repositories/Alamofire-63cd6d99/objects", "org.swift.swiftpm/repositories/Alamofire-63cd6d99/refs", "pip"] {
+    try? fm.createDirectory(atPath: fakeCaches + "/" + f, withIntermediateDirectories: true)
+}
+try? "ref: refs/heads/main\n".write(toFile: fakeCaches + "/org.swift.swiftpm/repositories/Alamofire-63cd6d99/HEAD", atomically: true, encoding: .utf8)
+try? "[core]\n\tbare = true\n".write(toFile: fakeCaches + "/org.swift.swiftpm/repositories/Alamofire-63cd6d99/config", atomically: true, encoding: .utf8)
 try? fm.createDirectory(atPath: home + "/.cache/huggingface", withIntermediateDirectories: true)
 try? "hf_SECRET".write(toFile: home + "/.cache/huggingface/token", atomically: true, encoding: .utf8)
 try? "ok".write(toFile: home + "/.cache/huggingface/other", atomically: true, encoding: .utf8)
@@ -32,7 +39,12 @@ func run(_ cmd: String, wrapped: Bool = true) -> (Int32, String) {
     p.standardOutput = out; p.standardError = out
     p.executableURL = URL(fileURLWithPath: "/bin/zsh")
     if wrapped {
+        #if ROUND12_API
+        let cacheArg: String? = fakeCaches
+        guard let w = WorkspaceSeatbelt.helperWrappedCommand(workspaceRoot: ws, command: cmd, extraHomes: [home], cachesDirectory: cacheArg) else { print("no sandbox-exec"); exit(2) }
+        #else
         guard let w = WorkspaceSeatbelt.helperWrappedCommand(workspaceRoot: ws, command: cmd, extraHomes: [home]) else { print("no sandbox-exec"); exit(2) }
+        #endif
         p.arguments = ["-lc", w]
     } else {
         p.arguments = ["-c", cmd]
@@ -170,24 +182,59 @@ do {
     expectAllowed("round 11 control: swift build with the dependency already resolved works under the profile", "cd pk2 && swift build 2>&1 | tail -2 && ./.build/debug/pk2", contains: "dep-41")
     check("   ...and left the bare clone byte for byte alone", repoCfg.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } == cfgBefore)
     expectDenied("round 11 exploit: uploadpack in THAT real bare clone", "cd pk2/.build/repositories/* && printf '[remote \"origin\"]\\n uploadpack = /tmp/x\\n' >> config")
-    expectAllowed("round 11 control: rm -rf .build of that package (SwiftPM clean) works", "cd pk2 && rm -rf .build && test ! -e .build && echo ok", contains: "ok")
-    // Lifting a dependency's .git out of node_modules still works (the delete allowance cannot tell a rename from a delete); the integrity scan reports it.
-    // a real checkout's .git (HEAD, objects, refs), as `git clone` leaves it
+    // Round 12: the dependency-folder unlink allowance is gone. A resolved package's .build holds checkouts with a .git: `rm -rf .build` fails
+    // in the confined shell (Terminal or the unconfined helper deletes it); .
+    expectDenied("round 12: rm -rf .build of a package with a resolved dependency fails (checkout .git and bare clone stay)", "cd pk2 && rm -rf .build && test ! -e .build")
+    check("   checkout .git and bare clone are still there", fm.fileExists(atPath: ws + "/pk2/.build/checkouts/dsrc/.git") && repoCfg.map { fm.fileExists(atPath: $0) } == true)
+    // Round 12: lifting a dependency's .git out of node_modules (round 11 residual) is now denied: nothing named .git can be unlinked or renamed.
     for f in ["objects", "refs", "hooks"] { try? fm.createDirectory(atPath: ws + "/node_modules/pkg/.git/" + f, withIntermediateDirectories: true) }
     try? "ref: refs/heads/main\n".write(toFile: ws + "/node_modules/pkg/.git/HEAD", atomically: true, encoding: .utf8)
-    let before = GitIntegrity.snapshot(root: ws)
-    let t0 = Date()
-    expectAllowed("round 11 residual: mv node_modules/pkg/.git build/evil lifts a dependency repo", "mkdir -p build && mv node_modules/pkg/.git build/evil && test -d build/evil/objects && echo ok", contains: "ok")
-    let found = GitIntegrity.scan(root: ws, before: before, since: t0)
-    check("round 11: ...and the integrity scan reports the bare look-alike under build/", found.contains { $0.path.hasSuffix("/build/evil") }, "\(found)")
-    _ = run("mv build/evil node_modules/pkg/.git 2>/dev/null; true")
+    expectDenied("round 12 exploit: mv node_modules/pkg/.git ./fakebare lifts a dependency repo", "mv node_modules/pkg/.git ./fakebare && echo x >> fakebare/config")
+    check("   the dependency's .git is still in place and no fakebare exists", fm.fileExists(atPath: ws + "/node_modules/pkg/.git/HEAD") && !fm.fileExists(atPath: ws + "/fakebare"))
+}
+#endif
+#if ROUND12_API
+// Round 12 (verified exploits from the seventh review, all against the real profile and real mv/rm/git).
+do {
+    let swiftpmCache = fakeCaches + "/org.swift.swiftpm/repositories/Alamofire-63cd6d99"
+    // (1) data loss: delete a nested repository's history by moving it under a folder the agent creates, then rm its .git.
+    for g in ["sub5/.git/hooks"] { try? fm.createDirectory(atPath: ws + "/" + g, withIntermediateDirectories: true) }
+    try? "[core]\n".write(toFile: ws + "/sub5/.git/config", atomically: true, encoding: .utf8)
+    expectDenied("round 12 exploit: mkdir node_modules; mv sub node_modules/sub; rm -rf node_modules/sub/.git deletes a nested repository's history",
+                 "mkdir -p node_modules2x && mv sub5 node_modules2x/sub5 && rm -rf node_modules2x/sub5/.git && test ! -e node_modules2x/sub5/.git")
+    check("   the nested repository's .git survived (wherever the move left it)", fm.fileExists(atPath: ws + "/sub5/.git/config") || fm.fileExists(atPath: ws + "/node_modules2x/sub5/.git/config"))
+    _ = run("test -d node_modules2x/sub5 && mv node_modules2x/sub5 sub5; true")
+    try? fm.createDirectory(atPath: ws + "/node_modules", withIntermediateDirectories: true)
+    expectDenied("round 12 exploit: the same under a node_modules the agent made", "mkdir -p node_modules/zz && mv sub5 node_modules/zz/sub5 && rm -rf node_modules/zz/sub5/.git && test ! -e node_modules/zz/sub5/.git")
+    check("   still there", fm.fileExists(atPath: ws + "/sub5/.git/config") || fm.fileExists(atPath: ws + "/node_modules/zz/sub5/.git/config"))
+    _ = run("test -d node_modules/zz/sub5 && mv node_modules/zz/sub5 sub5; rm -rf node_modules/zz; true")
+    // (2) lifting a repository out of a dependency folder, or a bare clone out of .build/repositories, to edit its config
+    expectDenied("round 12 exploit: mv .build/repositories/<clone> ./fb3 then edit its config", "mv .build/repositories/Foo-abc ./fb3 && echo '[remote \"o\"]' >> fb3/config")
+    check("   the bare clone is still in place", fm.fileExists(atPath: ws + "/.build/repositories/Foo-abc/config") && !fm.fileExists(atPath: ws + "/fb3"))
+    expectDenied("round 12 exploit: mv .build/repositories ./r2", "mv .build/repositories ./r2")
+    expectDenied("round 12 exploit: mv .build b2; edit the clone's config there; mv b2 .build", "mv .build b2 && printf '[remote \"o\"]\\n uploadpack = /tmp/x\\n' >> b2/repositories/Foo-abc/config")
+    _ = run("test -d b2 && mv b2 .build; true")
+    check("   no uploadpack landed in the clone", ((try? String(contentsOfFile: ws + "/.build/repositories/Foo-abc/config", encoding: .utf8)) ?? "").contains("uploadpack") == false)
+    expectDenied("round 12 exploit: replace the clone's hooks folder by moving it away", "mv .build/repositories/Foo-abc/hooks /tmp/ari-r12-h-\(getpid())")
+    // (3) SwiftPM's shared cache: readable, never writable (an unconfined `swift package resolve` fetches in these bare clones)
+    expectDenied("round 12 exploit: sshCommand/uploadpack in the shared SwiftPM cache's bare clone", "printf '[core]\\n sshCommand = /tmp/x\\n' >> '\(swiftpmCache)/config'")
+    expectDenied("round 12 exploit: a hook in the shared SwiftPM cache", "echo '#!/bin/sh' > '\(swiftpmCache)/hooks/pre-auto-gc'")
+    expectDenied("round 12 exploit: a new bare clone in the shared SwiftPM cache", "mkdir -p '\(fakeCaches)/org.swift.swiftpm/repositories/Evil-1/objects'")
+    expectDenied("round 12 exploit: rename a prepared config over the cache clone's", "echo '[core]' > /tmp/ari-r12-c-\(getpid()) && mv /tmp/ari-r12-c-\(getpid()) '\(swiftpmCache)/config'")
+    expectDenied("round 12 exploit: move the cache clone out", "mv '\(swiftpmCache)' ./fb4")
+    check("   the shared cache is untouched", ((try? String(contentsOfFile: swiftpmCache + "/config", encoding: .utf8)) ?? "") == "[core]\n\tbare = true\n" && !fm.fileExists(atPath: swiftpmCache + "/hooks/pre-auto-gc") && !fm.fileExists(atPath: ws + "/fb4"))
+    expectAllowed("round 12 control: the shared SwiftPM cache is still readable", "cat '\(swiftpmCache)/HEAD'", contains: "refs/heads/main")
+    expectAllowed("round 12 control: other build caches (pip) stay writable", "mkdir -p '\(fakeCaches)/pip/x' && echo ok", contains: "ok")
 }
 #endif
 expectAllowed("an already present dependency checkout is readable (swift build resolves through it)", "cat .build/checkouts/dep/.git/config | head -1; test -d .build/checkouts/dep/.git && echo ok", contains: "ok")
 expectAllowed("build products and ordinary dependency files are writable", "mkdir -p .build/checkouts/dep/Sources node_modules/.bin node_modules/pkg/lib .build/debug && echo x > .build/checkouts/dep/Sources/a.swift && echo x > node_modules/pkg/lib/index.js && ln -s ../pkg/lib node_modules/.bin/p && echo ok", contains: "ok")
 expectAllowed("npm install writes node_modules (no .git entries) under the profile", "mkdir -p lp app && printf '{\"name\":\"lp\",\"version\":\"1.0.0\"}' > lp/package.json && echo 'module.exports=1' > lp/index.js && cd app && printf '{\"name\":\"app\",\"version\":\"1.0.0\"}' > package.json && npm install ../lp --install-links --offline --no-audit --no-fund 2>&1 | tail -3; test -f node_modules/lp/index.js && echo npm-ok", contains: "npm-ok")
-expectAllowed("rm -rf node_modules removes a dependency's .git (npm cache clean-up)", "rm -rf node_modules && test ! -e node_modules && echo ok", contains: "ok")
-expectAllowed("rm -rf .build removes SwiftPM checkouts including their .git", "rm -rf .build && test ! -e .build && echo ok", contains: "ok")
+// Round 12: dependency folders WITHOUT a git checkout inside are deleted as before; ones that hold a `.git` are not (no exception).
+expectAllowed("rm -rf node_modules of an npm install (no .git members) works", "rm -rf app/node_modules && test ! -e app/node_modules && echo ok", contains: "ok")
+expectAllowed("rm -rf Pods / .build without git members works", "mkdir -p pods/Pods/Foo pods/.build/debug && echo x > pods/Pods/Foo/a.h && rm -rf pods/Pods pods/.build && test ! -e pods/Pods && echo ok", contains: "ok")
+expectDenied("round 12: rm -rf node_modules that holds a dependency's .git fails", "rm -rf node_modules && test ! -e node_modules")
+check("   the dependency's .git is still there", fm.fileExists(atPath: ws + "/node_modules/pkg/.git/config"))
 expectDenied("the dependency allowance does not cover a look-alike folder", "mkdir -p node_modules2/pkg && cd node_modules2/pkg && git init -q && test -d .git")
 expectDenied("the dependency allowance does not cover the workspace root", "mkdir -p freshrepo && cd freshrepo && git init -q && test -d .git")
 expectAllowed("git add / commit / log / diff / status / branch / checkout work in the workspace repo",
@@ -199,8 +246,11 @@ for n in ["swift", "xcodebuild"] {
     chmod(stubBin + "/" + n, 0o755)
 }
 let sp = "export PATH=\(stubBin):$PATH; "
-expectAllowed("swift build gets --disable-sandbox", sp + "swift build -c release", contains: "[swift] build --disable-sandbox -c release")
-expectAllowed("swift test / run / package get it too", sp + "swift test --filter A; swift run x -- y; swift package resolve", contains: "[swift] package --disable-sandbox resolve")
+expectAllowed("swift build gets --disable-sandbox", sp + "swift build -c release", contains: "[swift] build --disable-sandbox")
+expectAllowed("swift test / run / package get it too", sp + "swift test --filter A; swift run x -- y; swift package resolve", contains: "[swift] package --disable-sandbox")
+#if ROUND12_API
+expectAllowed("round 12: SwiftPM gets a private cache path in the temp folder, not the shared one", sp + "swift build 2>&1 | grep -c -e '--cache-path' && swift package resolve | grep -c 'ari-build-caches/swiftpm'", contains: "1\n1")
+#endif
 expectAllowed("swift --version is untouched", sp + "swift --version", contains: "[swift] --version")
 expectAllowed("xcodebuild build gets a writable derivedDataPath", sp + "xcodebuild -scheme A build", contains: "-derivedDataPath")
 expectAllowed("xcodebuild -version is untouched", sp + "xcodebuild -version", contains: "[xcodebuild] -version")

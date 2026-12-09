@@ -157,9 +157,15 @@ enum WorkspaceSeatbelt {
     /// Folders of `~/Library/Caches` a build tool uses. The whole folder holds every other app's caches (and
     /// writing there poisons them), so only these are readable and writable when the caches folder is the real one.
     static let cachesAllow = [
-        "org.swift.swiftpm", "pip", "go-build", "Yarn", "typescript", "node-gyp", "CocoaPods", "Homebrew",
+        "pip", "go-build", "Yarn", "typescript", "node-gyp", "CocoaPods", "Homebrew",
         "org.llvm.clang", "clang", "pypoetry", "ruff", "deno", "uv", "com.apple.python", "SwiftLint", "org.swift.foundation",
     ]
+
+    /// Cache folders a confined command may READ but not write (round 12). `org.swift.swiftpm` holds SwiftPM's shared bare clones
+    /// (`repositories/<Name>-<hash>`): a writable bare repository there lets a confined command plant `core.sshCommand`, `uploadpack` or a
+    /// hook that the next UNCONFINED `swift package resolve` (Terminal, Xcode) runs. Reads stay (a resolved package builds from it); the
+    /// build prelude points SwiftPM at a private cache in the temp folder for the writes it needs, which no unconfined tool consults.
+    static let cachesReadOnly = ["org.swift.swiftpm"]
 
     /// Home-relative places a write makes code run later (shell startup, LaunchAgents, ssh, git config, agent
     /// settings). A workspace that IS the home folder (or a parent of it) would otherwise make every one writable.
@@ -198,11 +204,13 @@ enum WorkspaceSeatbelt {
     /// verified with real git). Nothing below `repositories/` may be created, written or re-moded from a confined command; deleting stays possible
     /// (`rm -rf .build`). `swift build` with packages already resolved does not write there.
     static let bareLayoutRegex = #"/(\.build|SourcePackages)/repositories/.+"#
-
-    /// Package-manager folders under a workspace root. Only an already present `.git` of a dependency may be DELETED
-    /// there (`rm -rf node_modules`); everywhere else the `.git` entry cannot be unlinked, so a confined command cannot
-    /// remove the root repository's or a submodule's `.git` (round 10).
-    static let gitDependencyFolders = [".build/checkouts", ".build/repositories", "node_modules", "Pods"]
+    /// Round 12: a bare clone is also protected by WHAT it is, wherever it ends up. `mv .build b2` (the folder itself may be renamed) and
+    /// then `echo ... >> b2/repositories/<x>/config`, then `mv b2 .build`, would otherwise get a configured bare repository back under the
+    /// name SwiftPM reads. Its `config`, `hooks`, `commondir`, `gitdir` can never be written, renamed onto or removed under any
+    /// `repositories/<name>/`, and nothing directly below `repositories/` can be unlinked (moved out). Consequence: `rm -rf .build` of a
+    /// package that resolved dependencies fails in the confined shell (the Terminal tab or the unconfined helper deletes it).
+    static let bareProtectedRegex = #"/repositories/[^/]+/(hooks|config|config\.worktree|commondir|gitdir)(/.*)?$"#
+    static let bareEntryRegex = #"/(\.build|SourcePackages)/repositories(/[^/]+)?$"#
 
     private static func regexEscape(_ s: String) -> String {
         var out = ""
@@ -227,13 +235,13 @@ enum WorkspaceSeatbelt {
     }
 
     /// Seatbelt profile. `extraWritableRoots` are further workspace folders of the same session.
-    static func profile(workspaceRoot: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String {
+    static func profile(workspaceRoot: String, extraWritableRoots: [String] = [], extraHomes: [String] = [], cachesDirectory: String? = nil) -> String {
         func resolved(_ p: String) -> String { realPath(p) }
         let roots = ([workspaceRoot] + extraWritableRoots).map { schemeEscape(resolved($0)) }
         func noSlash(_ p: String) -> String { p.hasSuffix("/") && p.count > 1 ? String(p.dropLast()) : p }
         let tmpPath = noSlash(resolved(NSTemporaryDirectory()))
         let cachesPath = noSlash(resolved(
-            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path ?? NSTemporaryDirectory()))
+            cachesDirectory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path ?? NSTemporaryDirectory()))
         // The user's own `T` and `C` under /var/folders: build tools keep module caches there. Never the whole of
         // /var/folders, which holds every other app's temp files.
         var tempDirs = [tmpPath]
@@ -262,18 +270,15 @@ enum WorkspaceSeatbelt {
         // Repository files that make git (or the user's next commit) run programs, at any depth.
         var gitDeny = ""
         for re in gitProtectedRegexes { gitDeny += "    (regex #\"\(re)\")\n" }
-        // Only DELETING a dependency's git files (`rm -rf node_modules`) is allowed under the dependency folders; creating
-        // or writing anything named like git internals stays denied there as everywhere.
-        var depUnlink = ""
-        // At any depth below the root (a package in a subfolder, a monorepo's nested node_modules): round 11, found by a real SwiftPM `rm -rf pk/.build`.
-        for r in roots { for d in gitDependencyFolders { depUnlink += "    (regex #\"^\(regexEscape(r))/(.*/)?\(regexEscape(d))/\")\n" } }
         var persistDeny = ""
         for base in homeBases { for d in homePersistenceDeny { persistDeny += "    (subpath \"\(schemeEscape(base + "/" + d))\")\n" } }
         var tempAllow = ""
         for d in tempDirs { tempAllow += "    (subpath \"\(schemeEscape(d))\")\n" }
         var cachesAllowRules = ""
+        var cachesReadRules = ""
         if homeBases.contains(where: { cachesPath.hasPrefix($0 + "/") }) {
             for c in cachesAllow { cachesAllowRules += "    (subpath \"\(schemeEscape(cachesPath + "/" + c))\")\n" }
+            for c in cachesReadOnly { cachesReadRules += "    (subpath \"\(schemeEscape(cachesPath + "/" + c))\")\n" }
         } else {
             cachesAllowRules = "    (subpath \"\(schemeEscape(cachesPath))\")\n"
         }
@@ -321,7 +326,7 @@ enum WorkspaceSeatbelt {
         \(denyHome)    (subpath "/Volumes")
             (subpath "/private/var/folders"))
         (allow file-read-data file-read-xattr
-        \(allowRoots)\(allowHome)\(tempAllow)\(cachesAllowRules))
+        \(allowRoots)\(allowHome)\(tempAllow)\(cachesAllowRules)\(cachesReadRules))
         (deny file-read-data file-read-xattr
         \(denySecrets))
 
@@ -340,14 +345,19 @@ enum WorkspaceSeatbelt {
         ;; SwiftPM's bare clones (`.build/repositories/*`): a confined command may delete them but not create or change anything there.
         (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid
             (regex #"\(bareLayoutRegex)"))
+        (deny file-write-create file-write-data file-write-mode file-write-owner file-write-flags file-write-times file-write-xattr file-write-setugid file-write-unlink
+            (regex #"\(bareProtectedRegex)"))
+        (deny file-write-unlink
+            (regex #"\(bareEntryRegex)")
+            (regex #"\(bareLayoutRegex)"))
+        ;; Git internals can never be unlinked or renamed away either (round 12: no dependency-folder exception). The round-10/11
+        ;; allowance (`rm -rf node_modules` of a dependency's `.git`, at any depth below a folder the agent can create)
+        ;; let `mkdir -p node_modules && mv sub node_modules/sub && rm -rf node_modules/sub/.git` delete a nested repository's history and
+        ;; `mv node_modules/pkg/.git ./x` lift a repository out to edit its config. Consequence: `rm -rf` of a folder that holds a git
+        ;; checkout (`.build` after SwiftPM resolved a package, a `node_modules` with a git dependency) fails in the confined shell;
+        ;; delete it in the Terminal tab or approve the unconfined helper.
         (deny file-write-unlink
         \(gitDeny))
-        ;; Deleting git internals (the `.git` entry, config, hooks) is allowed ONLY under the dependency folders
-        ;; (`rm -rf node_modules` with a git dependency). Elsewhere the root repository's and a submodule's `.git`, config and
-        ;; hooks cannot be removed. Creating or renaming onto these names stays denied EVERYWHERE, including the dependency
-        ;; folders: no `.git` can be built there and moved out (round 10).
-        (allow file-write-unlink
-        \(depUnlink))
 
         ;; Idiomatic shell redirects — without these, `2>/dev/null` fails under seatbelt
         (allow file-write-data
@@ -412,6 +422,8 @@ enum WorkspaceSeatbelt {
     ///  * SwiftPM sandboxes manifest evaluation with its own `sandbox-exec`, which cannot nest inside this profile
     ///    (`swift build` fails with "sandbox_apply: Operation not permitted"); the outer profile IS the sandbox, so
     ///    `swift build|test|run|package` get `--disable-sandbox`.
+    ///  * SwiftPM's shared cache (`~/Library/Caches/org.swift.swiftpm`, bare clones that an unconfined `swift package resolve` later
+    ///    fetches in) is read-only here (round 12): the same commands get `--cache-path` in the private temp folder.
     ///  * `~/.npm/_cacache`, `~/.cargo/registry`, `~/go/pkg/mod` and `~/Library/Developer/Xcode/DerivedData` are
     ///    read-only here: a tool whose default cache is not writable is pointed at a private folder in the temp
     ///    directory instead (an explicit setting of the user is left alone).
@@ -421,14 +433,14 @@ enum WorkspaceSeatbelt {
         + "[ -n \"$npm_config_cache\" ] || [ -w \"$HOME/.npm/_cacache\" ] || export npm_config_cache=\"$__ari_c/npm\"; "
         + "[ -n \"$CARGO_HOME\" ] || [ -w \"$HOME/.cargo/registry\" ] || { export CARGO_HOME=\"$__ari_c/cargo\"; export RUSTUP_HOME=\"${RUSTUP_HOME:-$HOME/.rustup}\"; }; "
         + "[ -n \"$GOMODCACHE\" ] || [ -w \"$HOME/go/pkg/mod\" ] || export GOMODCACHE=\"$__ari_c/gomod\"; "
-        + "swift() { case \"$1\" in build|test|run|package) local __s=\"$1\"; shift; command swift \"$__s\" --disable-sandbox \"$@\" ;; *) command swift \"$@\" ;; esac; }; "
+        + "swift() { case \"$1\" in build|test|run|package) local __s=\"$1\"; shift; command swift \"$__s\" --disable-sandbox --cache-path \"$__ari_c/swiftpm\" \"$@\" ;; *) command swift \"$@\" ;; esac; }; "
         + "xcodebuild() { case \" $* \" in *\" -derivedDataPath \"*|*\" -version \"*|*\" -showsdks \"*|*\" -list \"*|*\" -showBuildSettings \"*|*\" -help \"*|*\" -usage \"*) command xcodebuild \"$@\" ;; *) if [ -w \"$HOME/Library/Developer/Xcode/DerivedData\" ]; then command xcodebuild \"$@\"; else command xcodebuild \"$@\" -derivedDataPath \"$__ari_c/DerivedData\"; fi ;; esac; }; "
 
     /// The one-line command the Shell Helper's `zsh -lc "$CMD"` runs for a confined command:
     /// `exec sandbox-exec -p <profile> /bin/zsh -c <command>`. Nil when sandbox-exec is missing.
-    static func helperWrappedCommand(workspaceRoot: String, command: String, extraWritableRoots: [String] = [], extraHomes: [String] = []) -> String? {
+    static func helperWrappedCommand(workspaceRoot: String, command: String, extraWritableRoots: [String] = [], extraHomes: [String] = [], cachesDirectory: String? = nil) -> String? {
         guard let exec = sandboxExecURL else { return nil }
-        let p = profile(workspaceRoot: workspaceRoot, extraWritableRoots: extraWritableRoots, extraHomes: extraHomes)
+        let p = profile(workspaceRoot: workspaceRoot, extraWritableRoots: extraWritableRoots, extraHomes: extraHomes, cachesDirectory: cachesDirectory)
         return "exec \(shellQuote(exec.path)) -p \(shellQuote(p)) /bin/zsh -c \(shellQuote(scrubEnvironmentPrelude + gitHardeningPrelude + buildCompatPrelude + command))"
     }
 

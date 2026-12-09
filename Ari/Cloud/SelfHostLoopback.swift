@@ -75,7 +75,8 @@ struct SelfHostMatcher: Equatable {
         if host.hasPrefix("[") && host.hasSuffix("]") {
             host = String(host.dropFirst().dropLast())
         }
-        if let percent = host.firstIndex(of: "%") {
+        // Round 12: a zone id exists only on an IPv6 literal; `localhost%.evil.com` is a (public) name, not `localhost`.
+        if let percent = host.firstIndex(of: "%"), host[..<percent].contains(":") {
             host = String(host[..<percent])
         }
         if host.contains(":") {

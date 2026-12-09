@@ -157,7 +157,14 @@ enum EndpointValidator {
         if host.hasPrefix("[") && host.hasSuffix("]") {
             host = String(host.dropFirst().dropLast())
         }
+        // Round 12: a zone id belongs to an IPv6 literal only. The round-10/11 code cut ANY host at its first '%' before knowing that,
+        // so `http://nas%25.attacker.com/v1` (URL.host `nas%.attacker.com`) became the single-label LAN name `nas` while URLSession
+        // resolved and connected to the full public name, and the saved API key and prompts went out in plain http. A '%' in a
+        // host that is not an IPv6 literal is refused; in an IPv6 literal the zone must be `[A-Za-z0-9_.~-]+`.
         if let percent = host.firstIndex(of: "%") {
+            guard host[..<percent].contains(":") else { return false }
+            let zone = host[host.index(after: percent)...]
+            guard !zone.isEmpty, zone.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_.~-".contains($0)) }) else { return false }
             host = String(host[..<percent])
         }
         guard !host.isEmpty else { return false }
