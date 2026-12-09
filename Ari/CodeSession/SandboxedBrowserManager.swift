@@ -1784,3 +1784,42 @@ final class PublicWebRedirectGuard: NSObject, URLSessionTaskDelegate {
         completionHandler(request)
     }
 }
+
+/// Per-request delegate for `web_fetch`. Besides the redirect check it looks at
+/// the address the connection actually reached: the name was resolved once to
+/// vet it and again to connect, and a DNS answer that flips from a public
+/// address to `127.0.0.1` / the LAN in between (rebinding) passes the first
+/// check. The body of such a response is never handed to the model. (The GET
+/// itself has been sent by then; the read-back, which is what leaks, is refused.)
+final class PublicWebFetchMonitor: NSObject, URLSessionTaskDelegate {
+    private let lock = NSLock()
+    private var _privateAddress: String?
+
+    /// A loopback, private or link-local address a transaction connected to.
+    var privateAddress: String? {
+        lock.lock(); defer { lock.unlock() }
+        return _privateAddress
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, SandboxedBrowserManager.webFetchRefusal(for: url) == nil else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        for transaction in metrics.transactionMetrics {
+            // Through a proxy the peer is the proxy, which says nothing about the target.
+            if transaction.isProxyConnection { continue }
+            guard let address = transaction.remoteAddress else { continue }
+            if SandboxedBrowserManager.isPrivateOrLocalNetworkHost(address) {
+                lock.lock(); _privateAddress = address; lock.unlock()
+            }
+        }
+    }
+}

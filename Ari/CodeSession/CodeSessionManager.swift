@@ -928,11 +928,14 @@ class CodeSessionManager: ObservableObject {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
         let exact: Set<String> = ["/", "/Users", "/Volumes", "/System", "/Library", "/Applications", "/private",
-                                  "/etc", "/usr", "/bin", "/sbin", "/var", "/opt", "/tmp", home, home + "/Library"]
+                                  "/etc", "/usr", "/bin", "/sbin", "/var", "/opt", "/tmp", home, home + "/Library",
+                                  home + "/.config", home + "/Library/Application Support", home + "/Library/Mobile Documents"]
         if exact.contains(path) { return true }
         let guarded = ["/System", "/etc", "/private/etc", "/usr", "/bin", "/sbin",
                        home + "/.ssh", home + "/.gnupg", home + "/.aws", home + "/.config/gcloud",
-                       home + "/.kube", home + "/.docker", home + "/Library/Keychains",
+                       home + "/.kube", home + "/.docker", home + "/Library/Keychains", home + "/.config/gh",
+                       home + "/.config/git", home + "/Library/Messages", home + "/Library/Mail", home + "/Library/Safari",
+                       home + "/Library/Cookies", home + "/Library/Group Containers", home + "/Library/Containers",
                        home + "/Library/Application Support/com.apple.TCC"]
         return guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
@@ -4235,6 +4238,11 @@ class CodeSessionManager: ObservableObject {
                 guard let id = call.parameters["id"] else {
                     throw ToolError.missingParameter("id (skill name)")
                 }
+                // A skill is a folder name, never a path: `../../Documents/x` would
+                // read some other folder's SKILL.md and list its files.
+                guard !id.isEmpty, !id.contains("/"), !id.contains("\\"), id != ".", id != "..", !id.contains("\0") else {
+                    return "Skill '\(id)' not found. Use skill list to see available skills."
+                }
                 let skillDir = dir.appendingPathComponent(id)
                 let skillMD = skillDir.appendingPathComponent("SKILL.md")
                 guard let content = try? String(contentsOf: skillMD, encoding: .utf8) else {
@@ -4320,6 +4328,14 @@ class CodeSessionManager: ObservableObject {
                 }
             }
             absolutePath = resolved
+            // `lsp` is auto-approved as read-only, so it may only look at files
+            // inside a workspace (an absolute path elsewhere is not a workspace file).
+            let real = URL(fileURLWithPath: resolved).resolvingSymlinksInPath().path
+            let inside = workspaceURLs.contains { ws in
+                let root = ws.resolvingSymlinksInPath().path
+                return real == root || real.hasPrefix(root + "/")
+            }
+            guard inside else { throw ToolError.general("lsp path is outside the workspace: \(path)") }
         }
 
         // Lazy-initialize LSP manager
@@ -5262,8 +5278,35 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Run language-specific diagnostics after an edit/write. Returns diagnostics output or empty string.
+    /// Project files that decide what a build tool, formatter or linter RUNS: `Package.swift`,
+    /// `build.rs`, a prettier/eslint plugin list, a rubocop `require`, a Makefile. The
+    /// post-edit formatter and diagnostics run unattended after an auto-approved workspace
+    /// edit, so once the session has written one of these they would be running a program
+    /// the agent chose (write `.prettierrc` plus a plugin, then edit any `.md`).
+    nonisolated static func isExecutableToolConfig(_ path: String) -> Bool {
+        let name = ((path.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent).lowercased()
+        if name.hasPrefix(".prettierrc") || name.hasPrefix("prettier.config") || name.hasPrefix(".eslintrc")
+            || name.hasPrefix("eslint.config") || name.hasPrefix(".rubocop") || name.hasPrefix("tsconfig")
+            || name.hasPrefix("jsconfig") || name.hasPrefix(".swiftformat") || name.hasPrefix(".npmrc") || name.hasPrefix(".yarnrc") {
+            return true
+        }
+        let exact: Set<String> = ["package.swift", "package.json", "cargo.toml", "build.rs", "makefile", "gnumakefile",
+                                  "go.mod", "go.work", "pyproject.toml", "setup.py", "setup.cfg", "conftest.py", "gemfile",
+                                  "rakefile", ".ruff.toml", "ruff.toml", "rustfmt.toml", ".rustfmt.toml", "build.gradle", "pom.xml"]
+        if exact.contains(name) { return true }
+        // SwiftPM build-tool plugins and macros live in these folders.
+        let lowered = path.lowercased()
+        return lowered.hasPrefix("plugins/") || lowered.contains("/plugins/") || lowered.contains(".cargo/")
+    }
+
+    /// Whether this session has written a file `isExecutableToolConfig` names.
+    private var sessionWroteToolConfig: Bool {
+        sessionFilesModified.keys.contains { Self.isExecutableToolConfig($0) }
+    }
+
     private func runDiagnostics(for path: String, workspace: WorkspaceManager) async -> String {
         guard autoDiagnostics else { return "" }
+        guard !Self.isExecutableToolConfig(path), !sessionWroteToolConfig else { return "" }
 
         #if os(macOS)
         // Prefer LSP diagnostics when a server is already running for this file type.
@@ -5287,21 +5330,21 @@ class CodeSessionManager: ObservableObject {
             let wsPath = workspace.workspaceURL.path
             let hasPackageSwift = FileManager.default.fileExists(atPath: (wsPath as NSString).appendingPathComponent("Package.swift"))
             if hasPackageSwift {
-                command = "cd \(wsPath) && swift build 2>&1 | tail -20"
+                command = "cd \(ShellQuote.single(wsPath)) && swift build 2>&1 | tail -20"
             } else {
                 // Try swiftc typecheck on the single file
                 guard let fullPath = try? workspace.validatePath(path).path else { return "" }
-                command = "swiftc -typecheck \(fullPath) 2>&1 | tail -20"
+                command = "swiftc -typecheck \(ShellQuote.single(fullPath)) 2>&1 | tail -20"
             }
         case "ts", "tsx":
-            command = "cd \(workspace.workspaceURL.path) && npx tsc --noEmit 2>&1 | head -20"
+            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && npx tsc --noEmit 2>&1 | head -20"
         case "py":
             guard let fullPath = try? workspace.validatePath(path).path else { return "" }
-            command = "python3 -m py_compile \(fullPath) 2>&1"
+            command = "python3 -m py_compile \(ShellQuote.single(fullPath)) 2>&1"
         case "go":
-            command = "cd \(workspace.workspaceURL.path) && go vet ./... 2>&1 | head -20"
+            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && go vet ./... 2>&1 | head -20"
         case "rs":
-            command = "cd \(workspace.workspaceURL.path) && cargo check 2>&1 | tail -20"
+            command = "cd \(ShellQuote.single(workspace.workspaceURL.path)) && cargo check 2>&1 | tail -20"
         default:
             return "" // No diagnostics for this file type
         }
@@ -5328,6 +5371,7 @@ class CodeSessionManager: ObservableObject {
     /// Returns a brief status string to append to the tool result, or empty if disabled/unsupported.
     private func runFormatter(for path: String, workspace: WorkspaceManager) async -> String {
         guard autoFormat else { return "" }
+        guard !Self.isExecutableToolConfig(path), !sessionWroteToolConfig else { return "" }
 
         let ext = (path as NSString).pathExtension.lowercased()
         guard let runAux = auxCommandRunner(),
@@ -5338,27 +5382,27 @@ class CodeSessionManager: ObservableObject {
 
         switch ext {
         case "go":
-            command = "gofmt -w \(fullPath) 2>&1"
+            command = "gofmt -w \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "gofmt"
         case "rs":
-            command = "rustfmt \(fullPath) 2>&1"
+            command = "rustfmt \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "rustfmt"
         case "py":
             // Try ruff first (fast), fall back to black
-            command = "ruff format \(fullPath) 2>&1 || black \(fullPath) 2>&1"
+            command = "ruff format \(ShellQuote.single(fullPath)) 2>&1 || black \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "ruff/black"
         case "js", "jsx", "ts", "tsx", "css", "scss", "json", "yaml", "yml", "md":
             let wsPath = workspace.workspaceURL.path
-            command = "cd \(wsPath) && npx prettier --write \(fullPath) 2>&1"
+            command = "cd \(ShellQuote.single(wsPath)) && npx prettier --write \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "prettier"
         case "swift":
-            command = "swiftformat \(fullPath) 2>&1"
+            command = "swiftformat \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "swiftformat"
         case "rb":
-            command = "rubocop --auto-correct \(fullPath) 2>&1 | tail -5"
+            command = "rubocop --auto-correct \(ShellQuote.single(fullPath)) 2>&1 | tail -5"
             formatterName = "rubocop"
         case "sh", "bash":
-            command = "shfmt -w \(fullPath) 2>&1"
+            command = "shfmt -w \(ShellQuote.single(fullPath)) 2>&1"
             formatterName = "shfmt"
         default:
             return "" // No formatter for this type
@@ -5535,7 +5579,11 @@ class CodeSessionManager: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await webSession.data(for: request)
+        let monitor = PublicWebFetchMonitor()
+        let (data, response) = try await webSession.data(for: request, delegate: monitor)
+        if !testLoopback, let address = monitor.privateAddress {
+            throw ToolError.webError("Refusing the response: \(url.host ?? "the host") connected to a private or local address (\(address)).")
+        }
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ToolError.webError("No HTTP response")

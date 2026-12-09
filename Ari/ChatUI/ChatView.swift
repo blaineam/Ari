@@ -18311,8 +18311,15 @@ enum ChatPresentation {
 
     /// A message's text as it goes into the exported HTML page. The user's
     /// is escaped in full with line breaks kept; an assistant reply is left
-    /// as markdown for the page to render, so only `&` and `<script` are
-    /// neutralised.
+    /// as markdown for the page to render, with `&` and every `<` escaped.
+    ///
+    /// The reply is first PARSED as HTML by the page (and run with scripts on)
+    /// and only then read back with `textContent` for marked, so any tag left
+    /// in it is a live element for that first parse: a block list of tag names
+    /// and handler spellings (`<details open/ontoggle=...>` has no space before
+    /// `on`) cannot be complete. With no `<` left there is nothing to parse;
+    /// `textContent` gives marked the original text, and the page's renderer
+    /// shows raw HTML as text and keeps only web / mail links.
     static func exportedMessageContent(_ content: String, isUser: Bool) -> String {
         if isUser {
             return content
@@ -18322,22 +18329,9 @@ enum ChatPresentation {
                 .replacingOccurrences(of: "\"", with: "&quot;")
                 .replacingOccurrences(of: "\n", with: "<br>")
         }
-        var safe = content
+        return content
             .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<script", with: "&lt;script", options: .caseInsensitive)
-        // The page runs scripts (marked, Prism) and is opened in a browser, so a
-        // reply must not be able to bring its own active HTML: embedding tags,
-        // inline event handlers, and script URLs are defused. Markdown, code
-        // spans and plain `a < b` text are untouched.
-        let rules: [(String, String)] = [
-            (#"<(/?)(iframe|object|embed|link|meta|style|base|form|frame|frameset|svg|math|template|applet|img|video|audio|source|input|button|textarea|select|body|html)\b"#, "&lt;$1$2"),
-            (#"<([a-z][a-z0-9]*\b[^>]*?\son[a-z]+\s*=)"#, "&lt;$1"),
-            (#"(javascript|vbscript)\s*:"#, "$1&#58;"),
-        ]
-        for (pattern, template) in rules {
-            safe = safe.replacingOccurrences(of: pattern, with: template, options: [.regularExpression, .caseInsensitive])
-        }
-        return safe
+            .replacingOccurrences(of: "<", with: "&lt;")
     }
 
     /// Text placed inside the exported page's HTML (title, model badge).

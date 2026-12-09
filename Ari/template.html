@@ -336,9 +336,14 @@ var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScop
                         return esc(typeof html === 'string' ? html : ((html && html.text) || ''));
                     },
                     link: function (href, title, text) {
-                        var s = scheme(href);
+                        var raw = String(href || '');
+                        var s = scheme(raw);
                         if (s !== '' && s !== 'http' && s !== 'https' && s !== 'mailto' && s !== 'tel') { return text; }
-                        return false;
+                        // The address is written out literally (every & escaped): left as
+                        // it was, `&#106;avascript:` and `javascript&colon;` in an href are
+                        // decoded by the browser into a script URL after the check above.
+                        return '<a href="' + esc(raw) + '"' + (title ? ' title="' + esc(title) + '"' : '') +
+                            ' rel="noopener noreferrer">' + text + '</a>';
                     },
                     image: function (href, title, text) {
                         var s = scheme(href);

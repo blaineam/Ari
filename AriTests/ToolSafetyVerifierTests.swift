@@ -344,3 +344,120 @@ final class ToolSafetyVerifierTests: XCTestCase {
     }
     #endif
 }
+
+// MARK: - Second rescan (2026-12): bypasses of the first rescan's fixes
+
+extension ToolSafetyVerifierTests {
+
+    /// `$'\''` is one quoted quote to bash (ANSI-C quoting), but the segment scanner,
+    /// where a backslash is literal inside single quotes, saw the quote close and
+    /// the rest of the line as quoted text: a whole command line read as one `echo`.
+    func testAnsiCQuotingCannotHideACommandBehindEcho() {
+        let hidden = "echo $'\\'' ; python3 -c 'import os' ; echo \\'"
+        XCTAssertNil(ToolSafetyVerifier.shellSegments(hidden), "the scanner must refuse $'...' it cannot follow")
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("echo $\"x\""))
+        // Commands run under zsh: `${(e)...}` evaluates its value, even inside double quotes.
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("echo \"${(e):-\\$(id)}\""))
+        XCTAssertNil(ToolSafetyVerifier.shellSegments("echo \"${HOME}\""))
+        XCTAssertNotNil(ToolSafetyVerifier.shellSegments("echo \"$HOME\" '${x}'"))
+        // The same line through every mode and through the real read-only list.
+        #if os(macOS)
+        let executor = ShellExecutor(workingDirectory: FileManager.default.temporaryDirectory)
+        let ctx = ToolSafetyContext(
+            isPathConfined: { _ in true },
+            isSafeReadOnlyCommand: { executor.isSafeReadOnlyCommand($0) },
+            isWhitelistedBinary: { ShellExecutor.defaultWhitelist.contains($0) },
+            isDangerousBinary: { ShellExecutor.defaultDangerousCommands.contains($0) },
+            envProtection: true, openWebBrowsingEnabled: false)
+        for mode in [CodeSessionAutoMode.off, .smart, .full] {
+            XCTAssertNotEqual(kind(verdict("run_command", ["command": hidden], mode: mode, ctx: ctx)), .safe, "\(mode)")
+        }
+        XCTAssertFalse(ToolSafetyVerifier.isReadOnlyShellCommand(hidden, context: ctx))
+        #endif
+    }
+
+    /// Full Auto promoted `cat ~/.aws/credentials` (whitelisted `cat`) right after Smart
+    /// had asked because it names a credentials path.
+    func testFullAutoStillAsksForCredentialPaths() {
+        for cmd in ["cat ~/.aws/credentials", "cat ~/.ssh/id_rsa", "ls ~/.ssh", "cat $HOME/.ssh/config",
+                    "cat ~/.s\"\"sh/id_rsa", "cat ~/.s\\sh/id_rsa", "cat ~/.s?h/id_*", "cat ~/.ss[h]/*", "cd ~ && cat .s*/id*",
+                    "grep -r key ~/.aw*/*"] {
+            for mode in [CodeSessionAutoMode.smart, .full] {
+                XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: mode)), .safe, "\(mode): \(cmd)")
+            }
+        }
+        XCTAssertFalse(ToolSafetyVerifier.commandMentionsCredentialPath("ls *"))
+        XCTAssertFalse(ToolSafetyVerifier.commandMentionsCredentialPath("grep -r foo src/*.swift"))
+        XCTAssertFalse(ToolSafetyVerifier.commandMentionsCredentialPath("cat ~/Documents/notes.txt"))
+    }
+
+    /// Auto-format / auto-diagnostics (both on by default) put the edited file's path into a
+    /// shell line. A file name is attacker text: `x;id;.py` is a legal name and an
+    /// auto-approved workspace write.
+    func testShellQuoteMakesAFileNameOneWord() {
+        for name in ["/ws/x;id;.py", "/ws/$(touch pwned).py", "/ws/`id`.py", "/ws/a b'c.py", "/ws/a|b&.py", "/ws/\"q\".py"] {
+            let quoted = ShellQuote.single(name)
+            XCTAssertEqual(ShellWords.split("gofmt -w \(quoted) 2>&1")?.map(\.text), ["gofmt", "-w", name, "2>&1"], name)
+            XCTAssertFalse(ShellWords.split("gofmt -w \(quoted)")?.contains(where: \.hasVariable) ?? true, name)
+        }
+    }
+
+    func testEnvPrefixOnAFormatterIsNotAFormatter() {
+        // `NODE_OPTIONS=--require=./x.js prettier .` runs the agent's script.
+        let ctx = context(whitelisted: [])
+        for cmd in ["NODE_OPTIONS=--require=./x.js prettier .", "env NODE_OPTIONS=--require=./x.js prettier .", "PATH=.:$PATH black ."] {
+            XCTAssertNotEqual(kind(verdict("run_command", ["command": cmd], mode: .smart, ctx: ctx)), .safe, cmd)
+        }
+        XCTAssertEqual(kind(verdict("run_command", ["command": "prettier --check src"], mode: .smart, ctx: ctx)), .safe)
+    }
+
+    func testViewImageOutsideTheWorkspaceIsNeverAutoApproved() {
+        for mode in [CodeSessionAutoMode.smart, .full] {
+            XCTAssertEqual(kind(verdict("view_image", ["path": "shot.png"], mode: mode)), .safe)
+            XCTAssertNotEqual(kind(verdict("view_image", ["path": "/Users/me/Pictures/private.png"], mode: mode)), .safe, "\(mode)")
+            XCTAssertNotEqual(kind(verdict("view_image", ["path": "~/Desktop/id-card.jpg"], mode: mode)), .safe, "\(mode)")
+        }
+        // Off mode decides on isReadOnly (autoApproveReads).
+        XCTAssertFalse(ToolCall(tool: "view_image", parameters: ["path": "/etc/x.png"]).isReadOnly)
+        XCTAssertFalse(ToolCall(tool: "view_image", parameters: ["path": "~/x.png"]).isReadOnly)
+        XCTAssertFalse(ToolCall(tool: "view_image", parameters: ["path": "../x.png"]).isReadOnly)
+        XCTAssertTrue(ToolCall(tool: "view_image", parameters: ["path": "assets/x.png"]).isReadOnly)
+    }
+
+    func testAppOpenNeedsApprovalForAChosenAppOrAnExecutableLookingFile() {
+        // `open scripts/build` runs an executable in Terminal, and `app=com.apple.Terminal` picks it.
+        XCTAssertEqual(kind(verdict("app_open", ["path": "docs/readme.pdf"])), .safe)
+        XCTAssertNotEqual(kind(verdict("app_open", ["path": "docs/readme.pdf", "app": "com.apple.Terminal"])), .safe)
+        XCTAssertNotEqual(kind(verdict("app_open", ["path": "scripts/build"])), .safe)
+        XCTAssertNotEqual(kind(verdict("app_open", ["path": "Makefile"])), .safe)
+        XCTAssertNotEqual(kind(verdict("app_open", ["url": "https://example.com/", "app": "com.apple.Terminal"])), .safe)
+        XCTAssertEqual(kind(verdict("app_open", ["url": "https://example.com/"])), .safe)
+    }
+
+    func testForcePushSpellingsAreHardBlocked() {
+        for cmd in ["git push -fu origin main", "git push origin +main", "git push origin +HEAD:main", "git push origin :main",
+                    "git push -uf origin main", "git push --force-with-lease"] {
+            XCTAssertEqual(kind(verdict("run_command", ["command": cmd], mode: .full)), .blocked, cmd)
+        }
+        XCTAssertNotEqual(kind(verdict("run_command", ["command": "git push -u origin feature-fix"], mode: .smart)), .blocked)
+    }
+
+    #if os(macOS)
+    /// Flags spelled through quotes, abbreviations or a glob matching a file the agent made.
+    func testReadOnlyFlagChecksSeeTheWordsTheProgramReceives() {
+        let executor = ShellExecutor(workingDirectory: FileManager.default.temporaryDirectory)
+        for ask in ["find . \"-exec\" sh -c id \\;", "find . '-delete'", "find . -ex?c sh", "find . -ok sh", "find . $X",
+                    "git log '--output=x'", "git log --out=x", "git diff \"--output=/tmp/x\"", "git show --ext=1",
+                    "sort '-o' f a", "sort --out=f a", "sort --comp=sh a", "rg '--pre' ./x foo", "rg --pre ./x foo", "ag --pag=sh x",
+                    "find . *", "git log $X", "echo \"unterminated"] {
+            XCTAssertFalse(executor.isSafeReadOnlyCommand(ask), ask)
+        }
+        for ok in ["find . -name '*.swift'", "git log --oneline -5", "git branch --list feat*", "git tag -l v1*",
+                   "echo hi 2>&1", "git diff --no-ext-diff HEAD~1"] {
+            XCTAssertTrue(executor.isSafeReadOnlyCommand(ok), ok)
+        }
+        XCTAssertEqual(ShellWords.split("git log '--output=x' \"a b\" c\\ d")?.map(\.text), ["git", "log", "--output=x", "a b", "c d"])
+        XCTAssertNil(ShellWords.split("echo 'x"))
+    }
+    #endif
+}

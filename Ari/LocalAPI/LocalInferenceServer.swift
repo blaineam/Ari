@@ -262,6 +262,12 @@ final class LocalInferenceServer: ObservableObject {
             let headerData = acc.subdata(in: 0..<headerEnd.lowerBound)
             let headerText = String(decoding: headerData, as: UTF8.self)
             let contentLength = Self.contentLength(in: headerText) ?? 0
+            // `Content-Length: -1` makes the body range below invalid, which traps:
+            // any local (or tailnet) peer could crash the app before authenticating.
+            if contentLength < 0 {
+                self.send(status: 400, json: ["error": ["message": "invalid Content-Length"]], on: conn)
+                return
+            }
 
             if contentLength > Self.maxBodyBytes {
                 self.send(status: 413, json: ["error": ["message": "request body too large"]], on: conn)

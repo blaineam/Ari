@@ -234,10 +234,15 @@ final class LocalHTTPServer: ObservableObject {
     /// files, and a hidden-file listing is skipped but a direct request is not.
     nonisolated static func isProtectedSegment(_ segment: String) -> Bool {
         let s = segment.lowercased()
+        // A NUL ends the name for the C file APIs: `secret.pem%00.txt` would pass the
+        // suffix test below and open `secret.pem`.
+        if s.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) { return true }
         return s == ".git" || s == ".ssh" || s == ".aws" || s == ".npmrc" || s == ".netrc"
-            || s == ".pypirc" || s == ".docker" || s.hasPrefix(".env")
-            || s.hasSuffix(".pem") || s.hasSuffix(".p12") || s.hasSuffix(".pfx")
-            || s == "id_rsa" || s == "id_ed25519" || s == "id_ecdsa"
+            || s == ".pypirc" || s == ".docker" || s == ".gnupg" || s == ".kube" || s == ".git-credentials"
+            || s.hasPrefix(".env")
+            || s.hasSuffix(".pem") || s.hasSuffix(".p12") || s.hasSuffix(".pfx") || s.hasSuffix(".key")
+            || s.hasSuffix(".jks") || s.hasSuffix(".keystore") || s.hasSuffix(".p8") || s.hasSuffix(".mobileprovision")
+            || s == "id_rsa" || s == "id_ed25519" || s == "id_ecdsa" || s == "credentials.json" || s == "secrets.json"
     }
 
     @MainActor
@@ -267,6 +272,14 @@ final class LocalHTTPServer: ObservableObject {
         let realRoot = root.resolvingSymlinksInPath().path
         let realPath = standardized.resolvingSymlinksInPath().path
         guard realPath == realRoot || realPath.hasPrefix(realRoot + "/") else {
+            send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn)
+            return
+        }
+        // The same protected names, on the path as it really resolves: a symlink
+        // `site/data -> .git` or `x.txt -> ../.ssh/id_rsa` inside the root is
+        // not a protected NAME in the request.
+        if realPath.count > realRoot.count,
+           realPath.dropFirst(realRoot.count).split(separator: "/").contains(where: { Self.isProtectedSegment(String($0)) }) {
             send(status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), on: conn)
             return
         }

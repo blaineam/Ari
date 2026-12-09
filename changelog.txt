@@ -13,6 +13,13 @@ Ari Changelog
   off, and the local preview server only answers requests for localhost. Exported
   conversation pages now show any HTML in a reply as text instead of running it,
   and images from the web in replies load only when you tap them.
+  Further fixes: commands written with $'...' quoting, quoted flags and
+  abbreviated options can no longer slip past auto-approve; exported pages no
+  longer run script hidden in HTML or in encoded link addresses; the formatter
+  and error checker no longer run after a project tool config was edited or
+  with a file name that contains shell syntax; images or apps outside the
+  project and credential files (including by wildcard) now ask first; the
+  local servers reject malformed requests and protected files more strictly.
 
 7.5.1
 --------------------

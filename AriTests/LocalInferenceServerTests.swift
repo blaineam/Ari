@@ -345,6 +345,16 @@ final class LocalInferenceServerHTTPTests: XCTestCase {
         XCTAssertEqual((noMessages.json?["error"] as? [String: Any])?["code"] as? String, "missing_messages")
     }
 
+    /// `Content-Length: -1` made the body range invalid and trapped, before any
+    /// authentication: one unauthenticated request from a local or tailnet peer
+    /// crashed the app.
+    func testNegativeContentLengthIsRefusedNotCrashed() async throws {
+        let req = "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            + "Content-Type: application/json\r\nContent-Length: -5\r\n\r\n{}"
+        let r = try await send(req)
+        XCTAssertEqual(r.status, 400)
+    }
+
     func testOversizedBodyIsRefusedBeforeReading() async throws {
         let req = "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(token!)\r\n"
             + "Content-Type: application/json\r\nContent-Length: \(LocalInferenceServer.maxBodyBytes + 1)\r\n\r\n{"

@@ -281,6 +281,27 @@ final class LocalHTTPServerTests: XCTestCase {
         XCTAssertEqual(wk, 200)
     }
 
+    /// A protected NAME in the request is not the only way to reach a protected file:
+    /// a symlink inside the root that points at `.git`, and a NUL that ends the
+    /// name early for the C file APIs (`secret.pem%00.txt` passes a `.pem` suffix test).
+    func testProtectedFilesAreNotReachableThroughASymlinkOrANulByte() async throws {
+        try put(".git/config", Data("[remote]".utf8))
+        try put("deploy/server.pem", Data("pem-bytes".utf8))
+        try FileManager.default.createSymbolicLink(at: site.appendingPathComponent("repo"), withDestinationURL: site.appendingPathComponent(".git"))
+        try FileManager.default.createSymbolicLink(at: site.appendingPathComponent("cert.txt"), withDestinationURL: site.appendingPathComponent("deploy/server.pem"))
+        for path in ["/repo/config", "/cert.txt", "/deploy/server.pem%00.txt", "/deploy/%00/../server.pem"] {
+            let (status, _, body) = try await request(path)
+            XCTAssertNotEqual(status, 200, path)
+            XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("pem-bytes"), path)
+            XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("[remote]"), path)
+        }
+        XCTAssertTrue(LocalHTTPServer.isProtectedSegment("a\u{0}.txt"))
+        for name in ["app.key", "store.jks", "AuthKey.p8", ".gnupg", "credentials.json"] {
+            XCTAssertTrue(LocalHTTPServer.isProtectedSegment(name), name)
+        }
+        XCTAssertFalse(LocalHTTPServer.isProtectedSegment("index.html"))
+    }
+
     func testMethodAndRequestLineValidation() async throws {
         let (s, h, b) = try await request("/", method: "POST")
         XCTAssertEqual(s, 405)

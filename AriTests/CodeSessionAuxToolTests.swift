@@ -151,6 +151,33 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         XCTAssertTrue(box.commands.isEmpty, "no formatter for .txt")
     }
 
+    /// The file's path goes into a shell line; a legal file name carries shell syntax.
+    /// And once the session has written a file that decides what the formatter runs
+    /// (`.prettierrc` + a plugin), the unattended formatter stops.
+    func testFormatterQuotesTheFileNameAndStandsDownAfterAToolConfigWrite() async throws {
+        m.autoFormat = true; m.autoDiagnostics = false
+        let box = recordingRunner { self.result($0) }
+        _ = try await run("write_file", ["path": "x;touch pwned;.go", "content": "x\n"])
+        XCTAssertFalse(box.commands.isEmpty)
+        for command in box.commands {
+            let words = try XCTUnwrap(ShellWords.split(command.replacingOccurrences(of: "2>&1", with: "")
+                .components(separatedBy: "&&").last ?? command), command)
+            XCTAssertFalse(words.contains { $0.text == "touch" }, "the name must stay one word: \(command)")
+            XCTAssertTrue(words.contains { $0.text.hasSuffix("/x;touch pwned;.go") }, command)
+        }
+
+        box.commands.removeAll()
+        m.autoDiagnostics = true
+        _ = try await run("write_file", ["path": ".prettierrc", "content": "{\"plugins\":[\"./x.js\"]}"])
+        _ = try await run("write_file", ["path": "doc.json", "content": "{}\n"])
+        _ = try await run("write_file", ["path": "a.go", "content": "x\n"])
+        XCTAssertTrue(box.commands.isEmpty, "no formatter or diagnostics after the session wrote .prettierrc: \(box.commands)")
+        XCTAssertTrue(CodeSessionManager.isExecutableToolConfig("pkg/Package.swift"))
+        XCTAssertTrue(CodeSessionManager.isExecutableToolConfig("prettier.config.js"))
+        XCTAssertTrue(CodeSessionManager.isExecutableToolConfig("Plugins/Gen/plugin.swift"))
+        XCTAssertFalse(CodeSessionManager.isExecutableToolConfig("Sources/App/main.swift"))
+    }
+
     func testFormatterOutcomesNotInstalledWarningThrowAndDisabled() async throws {
         m.autoFormat = true; m.autoDiagnostics = false
         _ = recordingRunner { self.result($0, exit: 127) }

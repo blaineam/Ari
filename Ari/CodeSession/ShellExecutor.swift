@@ -93,25 +93,53 @@ class ShellExecutor {
         "rustc --version", "dotnet --version"
     ]
 
+    /// Binaries whose danger is in their flags: a flag spelled through a quote,
+    /// a variable or a glob that matches a file the agent created (`-ex?c`) must
+    /// not slip past the flag checks below.
+    private static let flagSensitiveBinaries: Set<String> = ["find", "sort", "uniq", "rg", "ag", "file", "git", "diff"]
+
     /// Check if a command is inherently safe (read-only) and can be auto-approved
     func isSafeReadOnlyCommand(_ command: String) -> Bool {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
-        let binary = trimmed.components(separatedBy: .whitespaces).first ?? ""
+        // Judged on the words the program receives (quotes and backslashes
+        // removed), not on the raw text: `git log '--output=x'` is `git log --output=x`.
+        guard let words = ShellWords.split(trimmed), let first = words.first else { return false }
+        let binary = first.text
+        let args = words.dropFirst().map(\.text)
+        if Self.flagSensitiveBinaries.contains(binary), words.contains(where: \.mayBecomeFlag) { return false }
 
         // `env` only prints the environment when bare; `env <cmd>` runs <cmd>.
-        if binary == "env" { return trimmed == "env" }
+        if binary == "env" { return words.count == 1 }
         // `find` can run or delete things through its actions.
-        if binary == "find",
-           trimmed.range(of: #"\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b"#,
-                         options: .regularExpression) != nil { return false }
+        if binary == "find" {
+            let actions: Set<String> = ["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]
+            if args.contains(where: { actions.contains($0) }) { return false }
+        }
         if Self.autoApproveReadOnlyCommands.contains(binary) {
             return !Self.readOnlyCommandHasSideEffects(binary: binary, command: trimmed)
         }
-        if Self.autoApproveGitReadPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
-            return !Self.gitReadCommandHasSideEffects(trimmed)
+        for prefix in Self.autoApproveGitReadPrefixes {
+            let p = prefix.split(separator: " ").map(String.init)
+            if words.count >= p.count, zip(words.map(\.text), p).allSatisfy({ $0 == $1 }) {
+                return !Self.gitReadCommandHasSideEffects(trimmed)
+            }
         }
-        if Self.autoApproveVersionPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
+        for prefix in Self.autoApproveVersionPrefixes {
+            let p = prefix.split(separator: " ").map(String.init)
+            if words.count >= p.count, zip(words.map(\.text), p).allSatisfy({ $0 == $1 }) { return true }
+        }
         return false
+    }
+
+    /// Whether any of these words is a long option that `dangerous` (full
+    /// spellings, `--name`) may be abbreviated to: getopt_long and git's option
+    /// parser accept any unambiguous prefix, so `sort --out=x` is `--output=x`.
+    private static func hasLongOption(_ flags: [String], abbreviating dangerous: [String]) -> Bool {
+        flags.contains { f in
+            guard f.hasPrefix("--"), f.count >= 4 else { return false }
+            let name = f.split(separator: "=", maxSplits: 1).first.map(String.init) ?? f
+            return dangerous.contains { $0.hasPrefix(name) || name.hasPrefix($0) }
+        }
     }
 
     /// Commands on the read-only list that still write a file or run another
@@ -119,22 +147,23 @@ class ShellExecutor {
     /// would write an attacker-chosen line into a shell startup file,
     /// `rg --pre ./x` runs `./x` on every file, `uniq in out` writes `out`.
     static func readOnlyCommandHasSideEffects(binary: String, command: String) -> Bool {
-        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-        let flags = words.dropFirst().filter { $0.hasPrefix("-") }
+        guard let parsed = ShellWords.split(command) else { return true }
+        let words = parsed.map(\.text)
+        let flags = Array(words.dropFirst().filter { $0.hasPrefix("-") })
         let positional = words.dropFirst().filter { !$0.hasPrefix("-") }
         switch binary {
         case "sort":
             // -o FILE, -oFILE, clustered (-ro FILE), --output=FILE, --compress-program=CMD
             return flags.contains { f in
-                if f.hasPrefix("--") { return f.hasPrefix("--output") || f.hasPrefix("--compress-program") || f.hasPrefix("--files0-from") }
+                if f.hasPrefix("--") { return false }
                 return f.dropFirst().contains("o")
-            }
+            } || hasLongOption(flags, abbreviating: ["--output", "--compress-program", "--files0-from"])
         case "uniq":
             return positional.count > 1
         case "rg", "ag":
-            return flags.contains { $0.hasPrefix("--pre") || $0.hasPrefix("--hostname-bin") || $0.hasPrefix("--pager") }
+            return hasLongOption(flags, abbreviating: ["--pre", "--hostname-bin", "--pager"])
         case "file":
-            return flags.contains { $0 == "-C" || $0.hasPrefix("--compile") }
+            return flags.contains { $0 == "-C" } || hasLongOption(flags, abbreviating: ["--compile"])
         case "less", "more":
             // Interactive pagers: `!cmd`, `v` and LESSOPEN-style hooks. Never
             // an unattended read.
@@ -148,14 +177,13 @@ class ShellExecutor {
     /// repoint (`git remote set-url origin <attacker>` then push); `--output`
     /// writes a file; `--ext-diff`/`--textconv` run configured programs.
     static func gitReadCommandHasSideEffects(_ command: String) -> Bool {
-        let words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard let parsed = ShellWords.split(command) else { return true }
+        let words = parsed.map(\.text)
         guard words.count >= 2 else { return false }
-        for w in words.dropFirst(2) {
-            let lw = w.lowercased()
-            if lw.hasPrefix("--output") || lw.hasPrefix("--ext-diff") || lw.hasPrefix("--textconv")
-                || lw.hasPrefix("--exec-path") || lw.hasPrefix("--open-files-in-pager") { return true }
-        }
-        let rest = Array(words.dropFirst(2))
+        let tail = Array(words.dropFirst(2))
+        if hasLongOption(tail.filter { $0.hasPrefix("--") },
+                         abbreviating: ["--output", "--ext-diff", "--textconv", "--exec-path", "--open-files-in-pager"]) { return true }
+        let rest = tail
         func base(_ t: String) -> String { t.components(separatedBy: "=")[0] }
         /// A listing invocation: only listing flags, and positional arguments
         /// (patterns, commits) only when a listing flag says what they are for.

@@ -134,21 +134,39 @@ extension ChatPresentationTests {
     func testExportedAssistantTextKeepsMarkdownButNeverAScript() {
         let reply = "Use `a < b` and **bold**\nline two <SCRIPT>alert(1)</SCRIPT> &amp;"
         let exported = ChatPresentation.exportedMessageContent(reply, isUser: false)
-        XCTAssertTrue(exported.contains("`a < b` and **bold**\nline two"), "markdown and newlines survive")
-        XCTAssertFalse(exported.lowercased().contains("<script"))
-        XCTAssertTrue(exported.contains("&lt;script>alert(1)</SCRIPT>"), "the opening tag is defused whatever its case")
+        XCTAssertTrue(exported.contains("`a &lt; b` and **bold**\nline two"), "markdown and newlines survive")
+        XCTAssertFalse(exported.contains("<"), "no tag survives for the page's own first HTML parse")
+        XCTAssertTrue(exported.contains("&lt;SCRIPT>alert(1)&lt;/SCRIPT>"))
         XCTAssertTrue(exported.hasSuffix("&amp;amp;"), "ampersands are escaped once more")
     }
 
-    func testExportedAssistantTextDefusesActiveHTML() {
-        let reply = "<img src=x onerror=alert(1)> <b onmouseover=\"x()\">hi</b> <iframe src=//e></iframe> [a](javascript:alert(1)) a < b"
-        let exported = ChatPresentation.exportedMessageContent(reply, isUser: false)
-        XCTAssertFalse(exported.contains("<img"))
-        XCTAssertFalse(exported.contains("<iframe"))
-        XCTAssertFalse(exported.contains("<b onmouseover"))
-        XCTAssertFalse(exported.lowercased().contains("javascript:"))
-        XCTAssertTrue(exported.hasSuffix("a < b"))
+    /// Any tag left in a reply is a live element during the page's first parse, and
+    /// `<details open/ontoggle=...>` / `<noscript>` / unlisted names are not on a block
+    /// list. None of these may keep a `<`.
+    func testExportedAssistantTextHasNoTagForAnyHandlerSpelling() {
+        let replies = [
+            "<img src=x onerror=alert(1)>", "<b onmouseover=\"x()\">hi</b>", "<iframe src=//e></iframe>",
+            "<details open/ontoggle=alert(1)>x</details>", "<marquee/onstart=alert(1)>", "<xmp><script>x</script></xmp>",
+            "<a href=\"javascript:alert(1)\">x</a>", "</head><body onload=x()>", "<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\">",
+        ]
+        for reply in replies {
+            let exported = ChatPresentation.exportedMessageContent(reply, isUser: false)
+            XCTAssertFalse(exported.contains("<"), reply)
+        }
         XCTAssertEqual(ChatPresentation.htmlEscaped("<i>\"x\" & y</i>"), "&lt;i&gt;&quot;x&quot; &amp; y&lt;/i&gt;")
+    }
+
+    /// A markdown link whose address spells its scheme with an entity
+    /// (`&#106;avascript:`) passed the page's scheme check and was then decoded by the
+    /// browser into a script URL. The renderer must write every address literally; the
+    /// hostile-markdown run is in scripts/test-export-template.mjs (node, real marked).
+    func testExportTemplatesWriteLinkAddressesLiterally() throws {
+        let appDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Ari", isDirectory: true)
+        for name in ["template.html", "template_online.html"] {
+            let page = try String(contentsOf: appDir.appendingPathComponent(name), encoding: .utf8)
+            XCTAssertTrue(page.contains("'<a href=\"' + esc(raw) + '\"'"), "\(name): the href is escaped, not passed to marked's default renderer")
+        }
     }
 
     /// The page reads each reply back with `textContent` (which undoes any HTML
