@@ -427,11 +427,11 @@ enum WorkspaceSeatbelt {
     /// Shell text that makes every `git` an agent command starts ignore the REPOSITORY's program-running settings (round 10):
     /// `git status` and `git diff` run `core.fsmonitor` from a `.git/config` that arrived with an untrusted project folder
     /// (unzipped archive, shared drive), and hooks and pagers run too. Environment config outranks the repository's own, so
-    /// these three settings hold whatever the folder says. Consequence: repository hooks (husky, pre-commit) do not run for
+    /// these settings hold whatever the folder says (round 15: plus `diff.ignoreSubmodules=all`, `submodule.recurse=false`, `status.submoduleSummary=false`, so a plain `git status` never starts a child git in an embedded repository). Consequence: repository hooks (husky, pre-commit) do not run for
     /// commits the agent makes; the user's own Terminal and `git_*` tools are unchanged. Aliases and filters are held by the
     /// verifier instead (a config that defines them makes `git status` ask).
     static let gitHardeningPrelude =
-        "export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.pager GIT_CONFIG_VALUE_2=cat GIT_OPTIONAL_LOCKS=0; "
+        "export GIT_CONFIG_COUNT=6 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.pager GIT_CONFIG_VALUE_2=cat GIT_CONFIG_KEY_3=diff.ignoreSubmodules GIT_CONFIG_VALUE_3=all GIT_CONFIG_KEY_4=submodule.recurse GIT_CONFIG_VALUE_4=false GIT_CONFIG_KEY_5=status.submoduleSummary GIT_CONFIG_VALUE_5=false GIT_OPTIONAL_LOCKS=0; "
 
     /// Shell text, run INSIDE the confined shell, that makes the common build tools work under the profile (round 9):
     ///  * SwiftPM sandboxes manifest evaluation with its own `sandbox-exec`, which cannot nest inside this profile
@@ -640,17 +640,57 @@ enum GitIntegrity {
         "git-lfs smudge --skip -- %f", "git-lfs smudge --skip %f", "git-lfs filter-process", "git-lfs filter-process --skip"
     ]
 
-    /// Whether these entries make git run a program on an ordinary read (`status`, `diff`, `log`): `core.fsmonitor` (a command),
-    /// `core.hooksPath`, `core.sshCommand`, `core.askPass`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `!` aliases,
-    /// and `filter.*.clean/smudge/process` (except the git-lfs ones). Used to report a changed config and to hold the auto-approved
-    /// read-only git commands in a workspace whose repository config does this (a project folder that arrived with its own `.git`).
-    /// `core.editor` is not listed (a read does not open an editor); `core.pager` and `gpg.program` count unless they name an ordinary pager or gpg.
+    /// Every config section git 2.56 documents (`git help --config`), lowercased, plus the sections common git tools write that only hold data.
+    /// Round 15: a section NOT on this list is treated as able to name a program, because git keeps adding keys that run one (the `hook` section
+    /// of git 2.53 slipped past a denylist of known sections) and a newer git than this list can know about would otherwise run it unseen.
+    static let knownDataSections: Set<String> = [
+        "add", "advice", "alias", "am", "apply", "attr", "author", "bitmappseudomerge", "blame", "branch", "browser", "bundle", "checkout", "clean", "clone",
+        "color", "column", "commit", "commitgraph", "committer", "completion", "core", "credential", "credentialcache", "credentialstore", "diff", "difftool",
+        "extensions", "fastimport", "feature", "fetch", "filter", "format", "fsck", "fsmonitor", "gc", "gitcvs", "gitweb", "gpg", "grep", "gui", "guitool",
+        "help", "hook", "http", "i18n", "imap", "include", "includeif", "index", "init", "instaweb", "interactive", "log", "lsrefs", "mailinfo", "mailmap",
+        "maintenance", "man", "merge", "mergetool", "notes", "pack", "pager", "pretty", "promisor", "protocol", "pull", "push", "rebase", "receive", "reftable",
+        "remote", "remotes", "repack", "replay", "rerere", "revert", "safe", "sendemail", "sequence", "showbranch", "sideband", "sparse", "splitindex", "ssh",
+        "stash", "status", "submodule", "tag", "tar", "trace2", "trailer", "transfer", "uploadarchive", "uploadpack", "uploadpackfilter", "url", "user",
+        "versionsort", "web", "worktree",
+        // data-only sections of common tools (git-lfs minus its custom transfer agents, git-flow, hosting CLIs, git-svn bookkeeping)
+        "lfs", "gitflow", "github", "gh", "hub", "ghq", "svn", "svn-remote", "sourcetree", "vscode-merge-base"
+    ]
+    /// `credential.helper` first words that name the stock helpers.
+    static let stockCredentialHelpers: Set<String> = ["osxkeychain", "store", "cache", "manager", "manager-core", "libsecret", "wincred", "gcm"]
+
+    /// Whether these entries make git run a program on an ordinary read (`status`, `diff`, `log`) or any later git command in the folder: `core.fsmonitor`
+    /// (a command), `core.hooksPath`, `core.sshCommand`, `core.askPass`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `!` aliases,
+    /// `filter.*.clean/smudge/process` (except the git-lfs ones), and (round 15) every `hook.*` entry (git 2.53+ config hooks, which
+    /// `core.hooksPath=/dev/null` does not switch off), `pager.<command>`, any key ending `command`/`cmd`/`hook`, `merge.*.driver`, tool `path` keys,
+    /// any value starting `!`, `credential.helper` other than the stock helpers, `remote.*.vcs`, `scheme::` remote-helper URLs, `protocol.ext.*`,
+    /// git-lfs custom transfer agents, and any entry in a section git does not document (`knownDataSections`).
+    /// Judged by KEY NAME (a key that can name an executable is a launch whenever it has a value), not by predicting which command reads it. Left alone on
+    /// purpose: `core.editor`/`sequence.editor` (an editor opens only for a commit or rebase, which always asks), `sendemail.smtpServer`, `core.pager` and
+    /// `gpg.program` naming an ordinary pager or gpg.
     static func entriesRunPrograms(_ entries: [ConfigEntry], ignoring: Set<String> = []) -> Bool {
         for e in entries {
             let sec = e.section
             let key = e.key
             if ignoring.contains(key) { continue }   // a setting the caller overrides on its own command line (`-c core.fsmonitor=false`)
             let value = e.value.lowercased()
+            let sub = e.subsection.lowercased()
+            if sec == "hook" { return true }                        // round 15: git 2.53+ runs `hook.<name>.command` for the event it names
+            if !knownDataSections.contains(sec) { return true }     // round 15: a section nothing here knows can name a program
+            if value.hasPrefix("!") { return true }                 // a shell command (`alias.x`, `submodule.x.update`, `credential.helper`)
+            if sec == "lfs", sub.hasPrefix("customtransfer") || key == "standalonetransferagent" { return true }
+            if sec == "protocol", sub == "ext" || (sub.isEmpty && key == "allow" && value == "always") { return true }
+            if sec == "url", sub.range(of: "^[a-z0-9+.-]+::", options: .regularExpression) != nil { return true }
+            if ["url", "pushurl", "insteadof", "pushinsteadof"].contains(key), value.range(of: "^[a-z0-9+.-]+::", options: .regularExpression) != nil { return true }
+            if sec == "pager" {   // `pager.<command> = <pager>` (or a bool)
+                if !["", "true", "false", "yes", "no", "on", "off", "1", "0"].contains(value) { return true }
+                continue
+            }
+            if sec != "alias", key.hasSuffix("command") || key.hasSuffix("cmd") || key.hasSuffix("hook") {
+                if !value.isEmpty { return true }
+                continue
+            }
+            if key == "driver", sec == "merge", !value.isEmpty { return true }
+            if key == "path", ["difftool", "mergetool", "browser", "man", "instaweb"].contains(sec), !value.isEmpty { return true }
             switch key {
             case "fsmonitor": if !["true", "false", "yes", "no", "on", "off", "1", "0", ""].contains(value) { return true }
             case "hookspath", "sshcommand", "askpass", "external", "textconv", "gitproxy", "proxycommand":
@@ -660,15 +700,19 @@ enum GitIntegrity {
                 // common in benign configs and are not program launches the repository chose.
                 let first = value.split(separator: " ").first.map { ($0 as NSString).lastPathComponent } ?? ""
                 if !value.isEmpty, !["less", "more", "cat", "most", "bat", "delta", "diff-so-fancy", "gpg", "gpg2", "ssh-keygen"].contains(first) { return true }
-            case "command":
-                if sec == "diff" || sec == "difftool" || sec == "mergetool" || sec == "merge", !value.isEmpty { return true }
             case "clean", "smudge", "process":
-                // Round 14: exact match. `hasPrefix("git-lfs")` passed `git-lfs clean %f; evil`; only the fixed spellings `git lfs install` writes are exempt.
+                // Round 14: exact match. `hasPrefix("git-lfs")` passed `git-lfs clean -- %f; evil`; only the fixed spellings `git lfs install` writes are exempt.
                 if sec == "filter", !(e.subsection == "lfs" && lfsFilterCommands.contains(e.value)) { return true }
-            case "uploadpack", "receivepack", "upload-pack", "receive-pack", "cmd", "helper":
-                if sec == "remote" || sec == "uploadpack" || key == "cmd" { return true }
-            default:
-                if sec == "alias", value.hasPrefix("!") { return true }
+            case "uploadpack", "receivepack", "upload-pack", "receive-pack", "vcs":
+                if sec == "remote" || sec == "uploadpack" || sec == "receive" { return true }
+            case "helper":
+                if sec == "remote" || sec == "uploadpack" { return true }
+                if sec == "credential", !value.isEmpty {
+                    let word = value.split(separator: " ").first.map(String.init) ?? ""
+                    let metachars = CharacterSet(charactersIn: ";|&`$/\\<>(){}\n\"'")
+                    if !stockCredentialHelpers.contains(word) || value.rangeOfCharacter(from: metachars) != nil { return true }
+                }
+            default: break
             }
         }
         return false
@@ -1064,6 +1108,8 @@ enum WorkspaceTrust {
     static let maxSeconds: TimeInterval = 0.3
     /// One shared file budget for a fingerprint: include targets, hooks and the config files themselves.
     static let maxSignatureFiles = 96
+    /// Separate time budget for the immediate-subfolder probe (round 15).
+    static let maxProbeSeconds: TimeInterval = 1.0
     static let storeKey = "WorkspaceTrust_Fingerprints_v2"
 
     private static let lock = NSLock()
@@ -1082,6 +1128,8 @@ enum WorkspaceTrust {
     final class Context {
         var unvouchable = false
         var overflow = false
+        /// The workspace folder being fingerprinted: files the agent can write (inside it but outside its `.git`, or in a temp folder elsewhere) cannot be vouched for.
+        var root: String? = nil
         private var files = 0
         var seenIncludes: Set<String> = []
         private let deadline: TimeInterval
@@ -1099,6 +1147,20 @@ enum WorkspaceTrust {
             guard lstat(path, &st) == 0 else { return "-" }
             if (st.st_mode & S_IFMT) == S_IFLNK { unvouchable = true; return "symlink" }
             return GitIntegrity.statSignature(path)
+        }
+        /// Round 15: an include target or git directory the agent can rewrite between the check and the spawn (the stat signature only catches a change made
+        /// AFTER the check) is unvouchable: inside the workspace but not inside its own `.git`, or inside a temp folder the workspace is not in.
+        func requireNotAgentWritable(_ path: String) {
+            guard let root else { return }
+            let p = WorkspaceSeatbelt.realPath(path)
+            let r = WorkspaceSeatbelt.realPath(root)
+            func inside(_ child: String, _ parent: String) -> Bool { child == parent || child.hasPrefix(parent.hasSuffix("/") ? parent : parent + "/") }
+            // Under a `.git` folder (the workspace's own, a nested repository's, a main repository's for a linked worktree): the seatbelt keeps the agent out.
+            if p.split(separator: "/").contains(".git") { return }
+            if inside(p, r) { unvouchable = true; return }
+            var temps = ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/var/folders", "/private/var/folders"]
+            temps.append(WorkspaceSeatbelt.realPath(NSTemporaryDirectory()))
+            if temps.contains(where: { inside(p, $0) }) { unvouchable = true }
         }
         func requireNotSymlink(_ path: String) {
             var st = stat()
@@ -1131,10 +1193,14 @@ enum WorkspaceTrust {
         if let kids = try? FileManager.default.contentsOfDirectory(atPath: root) {
             let candidates = kids.filter { !GitIntegrity.skippedFolders.contains($0) && $0.lowercased() != ".git" }
             if candidates.count > maxSubfolders { return nil }
+            // Round 15: the probe has its OWN deadline and counts folders only (cap `maxSubfolders`). Round 14 charged every entry, files included, to the
+            // shared 96-file fingerprint budget, so any folder with 97+ entries was "overflow", untrusted and could never be trusted (monorepos).
+            let probeDeadline = ProcessInfo.processInfo.systemUptime + maxProbeSeconds
             for k in candidates.sorted() {
-                if !ctx.tick() { return nil }
-                var st = stat()
                 let sub = root + "/" + k
+                var st = stat()
+                guard lstat(sub, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { continue }   // a plain file or a symlink holds no `.git` git would enter
+                if ProcessInfo.processInfo.systemUptime > probeDeadline { return nil }
                 if lstat(sub + "/.git", &st) == 0 { found.append(.dotGit(sub + "/.git")) }
                 else if GitIntegrity.isBareLookalike(sub) { found.append(.lookalike(sub)) }
             }
@@ -1145,6 +1211,7 @@ enum WorkspaceTrust {
     /// Signature of one git directory: the files git reads before it runs anything, with `[include]` targets.
     private static func gitDirectorySignature(_ gd: String, ctx: Context, depth: Int = 0) -> String {
         var parts: [String] = []
+        ctx.requireNotAgentWritable(gd)
         for dir in [gd, gd + "/info", gd + "/hooks"] { ctx.requireNotSymlink(dir) }
         for name in ["config", "config.worktree", "commondir", "gitdir", "info/attributes", "info/exclude"] {
             ctx.tick()
@@ -1173,6 +1240,7 @@ enum WorkspaceTrust {
             if ctx.overflow { break }
             guard let inc = GitIntegrity.resolveInclude(e.value, includingFile: cfg) else { out.append("include?" + e.value); continue }
             if !ctx.seenIncludes.insert(inc).inserted { continue }
+            ctx.requireNotAgentWritable(inc)
             out.append("inc:" + inc + "=" + ctx.sig(inc))
             out.append(contentsOf: includeSignatures(of: inc, ctx: ctx, depth: depth + 1))
         }
@@ -1223,6 +1291,7 @@ enum WorkspaceTrust {
     static func pinnedFingerprint(root: String) -> String {
         guard case .gitDirectory(let gd) = pin(root: root) else { return pin(root: root) == .none ? "none" : "unvouchable" }
         let ctx = Context()
+        ctx.root = root
         var parts = ["gd=" + gd, "gitfile=" + ctx.sig(root + "/.git"), "attr=" + ctx.sig(root + "/.gitattributes")]
         var st = stat()
         if lstat(root + "/.git", &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR { parts[1] = "gitdir" }   // a folder's own stat changes with every index lock
@@ -1234,6 +1303,7 @@ enum WorkspaceTrust {
     /// at in bounds, "unvouchable" when a symlink is among the files git reads.
     static func fingerprint(root: String) -> String {
         let ctx = Context()
+        ctx.root = root
         guard let entries = repositoryEntries(root: root, ctx: ctx) else { return "overflow" }
         if entries.isEmpty { return "norepo" }
         var parts: [String] = []
@@ -1372,11 +1442,81 @@ enum WorkspaceTrust {
         return gd
     }
 
-    /// Whether `root` registers submodules (`.gitmodules`, or `.git/modules`): `git status` and `git diff` then start a child git in each nested
-    /// repository, which reads ITS config and attributes (round 14), so a read-only git command is not auto-approved there.
+    /// Whether `root` registers submodules or embeds repositories: `.gitmodules`, `.git/modules`, or (round 15) a gitlink (mode 160000) in the INDEX, which
+    /// is what an embedded clone added with `git add vendor/x` leaves with no `.gitmodules` at all. `git status` and `git diff` then start a child git in each
+    /// nested repository, which reads ITS config and attributes (round 14), so a read-only git command is not auto-approved there. An index that cannot be read
+    /// in bounds, or uses an extension this reader does not model (split index, sparse directories), counts as having them.
     static func hasSubmodules(root: String) -> Bool {
         let fm = FileManager.default
-        return fm.fileExists(atPath: root + "/.gitmodules") || fm.fileExists(atPath: root + "/.git/modules")
+        if fm.fileExists(atPath: root + "/.gitmodules") || fm.fileExists(atPath: root + "/.git/modules") { return true }
+        // The repository git finds from `root` (the first `.git` upward, folder or gitfile).
+        var dir = root
+        var gd: String? = nil
+        for _ in 0..<64 {
+            if fm.fileExists(atPath: dir + "/.gitmodules") { return true }
+            if lstatExists(dir + "/.git") {
+                guard let g = GitIntegrity.gitDirectory(forEntry: dir + "/.git") else { return true }
+                gd = g; break
+            }
+            let parent = (dir as NSString).deletingLastPathComponent
+            if parent == dir || parent.isEmpty { break }
+            dir = parent
+        }
+        guard let gd else { return false }
+        if fm.fileExists(atPath: gd + "/modules") { return true }
+        return indexHasGitlink(gd + "/index")
+    }
+
+    private static func lstatExists(_ p: String) -> Bool { var st = stat(); return lstat(p, &st) == 0 }
+
+    /// Largest index read; a bigger index counts as having gitlinks.
+    static let maxIndexBytes = 32 * 1024 * 1024
+
+    /// Whether a git index file holds a gitlink entry (mode 160000). True when it is unreadable, over the cap, malformed, or carries a `link`/`sdir` extension.
+    /// A missing index (a fresh repository) has none.
+    static func indexHasGitlink(_ path: String) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        guard let data = GitIntegrity.readBounded(path, limit: maxIndexBytes), data.count >= 32 else { return true }
+        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            let b = raw.bindMemory(to: UInt8.self)
+            func u32(_ o: Int) -> Int { Int(b[o]) << 24 | Int(b[o + 1]) << 16 | Int(b[o + 2]) << 8 | Int(b[o + 3]) }
+            guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return true }   // "DIRC"
+            let version = u32(4), count = u32(8)
+            guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return true }
+            let end = b.count - 20   // trailing checksum
+            var o = 12
+            for _ in 0..<count {
+                let start = o
+                guard o + 62 <= end else { return true }
+                if u32(o + 24) & 0xF000 == 0xE000 { return true }
+                let flags = Int(b[o + 60]) << 8 | Int(b[o + 61])
+                var fixed = 62
+                if version >= 3, flags & 0x4000 != 0 { fixed += 2 }
+                o = start + fixed
+                guard o <= end else { return true }
+                if version == 4 {
+                    while o < end, b[o] & 0x80 != 0 { o += 1 }   // varint: bytes to strip from the previous name
+                    o += 1
+                    while o < end, b[o] != 0 { o += 1 }
+                    guard o < end else { return true }
+                    o += 1
+                } else {
+                    let nameStart = o
+                    while o < end, b[o] != 0 { o += 1 }
+                    guard o < end else { return true }
+                    o = start + ((fixed + (o - nameStart) + 8) & ~7)   // each entry is padded with 1-8 NULs to a multiple of 8
+                }
+                guard o <= end else { return true }
+            }
+            // Extensions: a split index (`link`) or sparse directories (`sdir`) hide entries this reader does not model.
+            while o + 8 <= end {
+                if (b[o] == 0x6C && b[o + 1] == 0x69 && b[o + 2] == 0x6E && b[o + 3] == 0x6B) || (b[o] == 0x73 && b[o + 1] == 0x64 && b[o + 2] == 0x69 && b[o + 3] == 0x72) { return true }
+                o += 8 + u32(o + 4)
+            }
+            if o != end { return true }
+            return false
+        }
     }
 
     /// Whether Ari may start a git process in `root` with nobody watching (the per-message snapshot).

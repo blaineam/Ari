@@ -71,8 +71,8 @@ struct CKContainerBackend: CloudKitSignalBackend {
 
     func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
         -> (records: [CKRecord], token: CKServerChangeToken?) {
-        // Round 14: the zone can hold more changes than one server batch (the cleanup used to be a no-op, so it did); fetch every batch (bounded) and
-        // return the token of the LAST one, instead of routing only the oldest batch and advancing past the rest.
+        // Round 15: the zone can hold more changes than one server batch; fetch every batch (bounded) and return the token of the LAST one,
+        // instead of routing only the oldest batch and advancing past the rest.
         var records: [CKRecord] = []
         var current = token
         var finalToken = token
@@ -87,38 +87,6 @@ struct CKContainerBackend: CloudKitSignalBackend {
             if !changes.moreComing { break }
         }
         return (records, finalToken)
-    }
-
-    func recordIDs(matching query: CKQuery, in zoneID: CKRecordZone.ID, limit: Int) async throws -> [CKRecord.ID]
-    /// Delete records; returns how many individual deletions failed.
-    func delete(recordIDs: [CKRecord.ID]) async throws -> Int
-}
-
-/// Production backend: the container's private database.
-struct CKContainerBackend: CloudKitSignalBackend {
-    let container: CKContainer
-    private var database: CKDatabase { container.privateCloudDatabase }
-
-    func accountStatus() async throws -> CKAccountStatus { try await container.accountStatus() }
-    func save(zone: CKRecordZone) async throws { _ = try await database.save(zone) }
-    func save(subscription: CKSubscription) async throws { _ = try await database.save(subscription) }
-    func save(record: CKRecord) async throws { _ = try await database.save(record) }
-    func deleteRecord(withID id: CKRecord.ID) async throws { _ = try await database.deleteRecord(withID: id) }
-
-    func changedZoneIDs(since token: CKServerChangeToken?) async throws
-        -> (zoneIDs: [CKRecordZone.ID], token: CKServerChangeToken?) {
-        let changes = try await database.databaseChanges(since: token)
-        return (changes.modifications.map(\.zoneID), changes.changeToken)
-    }
-
-    func changedRecords(in zoneID: CKRecordZone.ID, since token: CKServerChangeToken?) async throws
-        -> (records: [CKRecord], token: CKServerChangeToken?) {
-        let changes = try await database.recordZoneChanges(inZoneWith: zoneID, since: token)
-        let records: [CKRecord] = changes.modificationResultsByID.compactMap { _, result in
-            guard case .success(let modification) = result else { return nil }
-            return modification.record
-        }
-        return (records, changes.changeToken)
     }
 
     func recordIDs(matching query: CKQuery, in zoneID: CKRecordZone.ID, limit: Int) async throws -> [CKRecord.ID] {

@@ -10,7 +10,7 @@ cleanup() { [ -n "$HP" ] && kill "$HP" 2>/dev/null; [ -n "$HP" ] && rm -rf "/Use
 trap cleanup EXIT INT TERM
 cp "${1:-Ari/CodeSession/CodeSessionSandbox.swift}" "$OUT/CodeSessionSandbox.swift"
 cp scripts/harness/trust_main.swift "$OUT/main.swift"
-FLAGS="-DROUND13_API -DROUND14_API"; [ -n "$1" ] && FLAGS="${2:--DROUND13_API}"
+FLAGS="-DROUND13_API -DROUND14_API -DROUND15_API"; [ -n "$1" ] && FLAGS="${2:--DROUND13_API}"
 swiftc ${=SWIFTC_FLAGS:-$FLAGS} -o "$OUT/h" "$OUT/CodeSessionSandbox.swift" "$OUT/main.swift" 2>&1 | grep -E "error" | head -20
 [ -x "$OUT/h" ] || { echo "compile failed"; exit 3; }
 "$OUT/h" & HP=$!

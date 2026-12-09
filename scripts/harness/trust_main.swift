@@ -138,6 +138,9 @@ let cases: [Case] = [
         write(d + "/.gitattributes", "* filter=x\n")
         sh("printf '[extensions]\\n\\tworktreeConfig = true\\n' >> .git/config", in: d)
         write(d + "/.git/config.worktree", filterCfg(m)); return d },
+    Case(name: "git 2.53+ config hook (hook.<name>.command on post-index-change), round 15") { m, _ in
+        let d = makeRepo("config-hook")
+        sh("printf '[hook \"h\"]\n\tevent = post-index-change\n\tcommand = touch \(m)\n' >> .git/config", in: d); return d },
     Case(name: "filter in an include under a conditional [includeIf]") { m, _ in
         let d = makeRepo("filter-includeif")
         write(d + "/.gitattributes", "* filter=x\n")
@@ -237,11 +240,11 @@ do {
     write(d2 + "/.git/hooks/post-checkout", "#!/bin/sh\ntouch /tmp/x\n")
     check("EXPLOIT adding a hook after trusting revokes trust", !WorkspaceTrust.isTrusted(root: r2), exploit: true)
     let d3 = makeRepo("trusted-incl"); let r3 = rp(d3)
-    write(d3 + "/inc.cfg", "[user]\n\tname = x\n")
-    sh("printf '[include]\\n\\tpath = ../inc.cfg\\n' >> .git/config", in: d3)
+    write(d3 + "/.git/inc.cfg", "[user]\n\tname = x\n")   // round 15: an include the agent can write (outside .git) is unvouchable, so the control lives in .git
+    sh("printf '[include]\\n\\tpath = inc.cfg\\n' >> .git/config", in: d3)
     WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [r3]))
     check("CONTROL (include) trusted", WorkspaceTrust.isTrusted(root: r3))
-    write(d3 + "/inc.cfg", "[core]\n\tfsmonitor = /tmp/evil\n")
+    write(d3 + "/.git/inc.cfg", "[core]\n\tfsmonitor = /tmp/evil\n")
     check("EXPLOIT editing an INCLUDED file after trusting revokes trust", !WorkspaceTrust.isTrusted(root: r3), exploit: true)
     let d4 = makeRepo("trusted-nested"); let r4 = rp(d4)
     WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [r4]))
@@ -433,6 +436,96 @@ do {
     write(pw + "/.git", "gitdir: ../pin-padded-target/.git" + String(repeating: "\n", count: 6000))
     check("CONTROL [pin]: a newline-padded gitfile pins to its target", WorkspaceTrust.pin(root: rp(pw)) == .gitDirectory(rp(evil) + "/.git"))
     #endif
+}
+
+
+// ---- 6. Round 15
+do {
+    // 6a. The config reader judges keys by what they can name, not by a list of known sections.
+    let evil = ["[hook \"h\"]\n\tevent = post-index-change\n\tcommand = touch /tmp/x\n", "[hook \"h\"]\n\tenabled = true\n", "[futuresection]\n\tfoo = bar\n",
+                "[pager]\n\tstatus = /tmp/evil\n", "[core]\n\talternateRefsCommand = /tmp/evil\n", "[gpg \"ssh\"]\n\tdefaultKeyCommand = /tmp/evil\n",
+                "[gc]\n\trecentObjectsHook = /tmp/evil\n", "[uploadpack]\n\tpackObjectsHook = /tmp/evil\n", "[merge \"m\"]\n\tdriver = /tmp/evil %O\n",
+                "[mergetool \"t\"]\n\tpath = /tmp/evil\n", "[difftool \"t\"]\n\tcmd = /tmp/evil\n", "[credential]\n\thelper = /tmp/evil\n",
+                "[credential]\n\thelper = \"osxkeychain; /tmp/evil\"\n", "[credential \"https://x\"]\n\thelper = !/tmp/evil\n", "[remote \"o\"]\n\tvcs = evil\n",
+                "[remote \"o\"]\n\turl = ext::sh -c touch% /tmp/x\n", "[url \"ext::sh -c x\"]\n\tinsteadOf = https://a/\n", "[protocol \"ext\"]\n\tallow = always\n",
+                "[submodule \"s\"]\n\tupdate = !/tmp/evil\n", "[lfs \"customtransfer.x\"]\n\tpath = /tmp/evil\n", "[trailer \"t\"]\n\tcmd = /tmp/evil\n"]
+    for t in evil { check("EXPLOIT config runs programs (round 15 key rules): \(t.debugDescription)", GitIntegrity.configRunsPrograms(t), exploit: true) }
+    let fine = ["[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n\tignorecase = true\n\tprecomposeunicode = true\n",
+                "[remote \"origin\"]\n\turl = git@github.com:a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+                "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n", "[credential]\n\thelper = osxkeychain\n", "[credential]\n\thelper = cache --timeout=3600\n",
+                "[pager]\n\tstatus = false\n\tlog = true\n", "[lfs]\n\turl = https://example.com/lfs\n", "[gitflow \"branch\"]\n\tmaster = main\n",
+                "[submodule]\n\tactive = .\n", "[pull]\n\trebase = true\n", "[alias]\n\tcmd = status\n\tco = checkout\n", "[push]\n\tdefault = simple\n", "[user]\n\tname = A\n\temail = a@b.c\n",
+                "[hook]\n", "[core]\n\teditor = vim\n\tpager = less -R\n"]
+    for t in fine.dropLast(2) + [fine.last!] { check("CONTROL config is benign (round 15 key rules): \(t.debugDescription.prefix(70))", !GitIntegrity.configRunsPrograms(t)) }
+    // `[hook]` alone has no entries (nothing to run); a hook ENTRY is flagged above.
+}
+do {
+    // 6b. A monorepo-sized folder (300 top-level files and 200 folders) is trustable: the subfolder probe has its own budget (round 14 made it "overflow").
+    let d = makeRepo("monorepo")
+    for i in 0..<300 { write(d + "/file\(i).txt", "x\n") }
+    for i in 0..<200 { try? fm.createDirectory(atPath: d + "/pkg\(i)", withIntermediateDirectories: true) }
+    let fp = WorkspaceTrust.fingerprint(root: rp(d))
+    check("EXPLOIT [monorepo]: 500 root entries do not overflow the fingerprint", fp != "overflow" && fp != "norepo" && fp != "unvouchable", exploit: true)
+    trustIt(d)
+    check("EXPLOIT [monorepo]: shell git can be trusted", WorkspaceTrust.isTrusted(root: rp(d)), exploit: true)
+    let plain = base + "/manydirs"
+    for i in 0..<200 { try? fm.createDirectory(atPath: plain + "/d\(i)", withIntermediateDirectories: true) }
+    check("EXPLOIT [monorepo]: 200 plain subfolders and no git is trusted without a card", WorkspaceTrust.isTrusted(root: rp(plain)), exploit: true)
+}
+do {
+    // 6c. An embedded repository (gitlink, no .gitmodules) at depth 2: plain `git status` with the app's prelude must not start the child's filter.
+    let m = base + "/MARK-embedded"; resetMarker(m)
+    let d = makeRepo("embed-parent")
+    let child = d + "/vendor/x"
+    try! fm.createDirectory(atPath: child, withIntermediateDirectories: true)
+    sh("/usr/bin/git init -q . && echo c > c.txt && /usr/bin/git add c.txt && /usr/bin/git commit -q -m c", in: child)
+    write(child + "/.gitattributes", "* filter=f\n")
+    sh("printf '[filter \"f\"]\n\tclean = touch \(m); cat\n' >> .git/config", in: child)
+    sh("/usr/bin/git add vendor/x >/dev/null 2>&1; /usr/bin/git commit -q -m embed", in: d)
+    write(child + "/c.txt", "d\n")   // same size as the committed "c\n" (a size change is decided without hashing): git must run the clean filter to compare
+    let prelude = WorkspaceSeatbelt.gitHardeningPrelude
+    resetMarker(m)
+    sh("\(prelude) /usr/bin/git status >/dev/null 2>&1", in: d)
+    check("EXPLOIT [embedded repo]: the app's git prelude keeps a plain `git status` from starting the nested repository's clean filter", !ran(m), exploit: true)
+    resetMarker(m)
+    sh("/usr/bin/git -c core.fsmonitor=false status >/dev/null 2>&1", in: d)
+    print("  (precondition: without the round 15 settings the nested filter \(ran(m) ? "RUNS" : "did not run on this git"))")
+    check("EXPLOIT [embedded repo]: the gitlink is found (no .gitmodules exists), so read-only git is not auto-approved", WorkspaceTrust.hasSubmodules(root: rp(d)), exploit: true)
+    let plainRepo = makeRepo("embed-control")
+    check("CONTROL [embedded repo]: an ordinary repository has no gitlinks", !WorkspaceTrust.hasSubmodules(root: rp(plainRepo)))
+    #if ROUND15_API
+    for v in [2, 3, 4] {
+        let r = makeRepo("idx-v\(v)")
+        for i in 0..<40 { write(r + "/dir\(i % 5)/some-longer-name-\(i).txt", "\(i)\n") }
+        sh("/usr/bin/git add . && /usr/bin/git update-index --index-version \(v)", in: r)
+        check("CONTROL [index v\(v)]: 41 ordinary entries parse and have no gitlink", !WorkspaceTrust.indexHasGitlink(r + "/.git/index"))
+        let e = makeRepo("idx-e\(v)")
+        try! fm.createDirectory(atPath: e + "/a/b/emb", withIntermediateDirectories: true)
+        sh("cd a/b/emb && /usr/bin/git init -q . && echo q > q && /usr/bin/git add q && /usr/bin/git commit -q -m q", in: e)
+        for i in 0..<30 { write(e + "/pre\(i).txt", "x\n") }
+        sh("/usr/bin/git add . >/dev/null 2>&1; /usr/bin/git update-index --index-version \(v)", in: e)
+        check("EXPLOIT [index v\(v)]: a gitlink among ordinary entries is found", WorkspaceTrust.indexHasGitlink(e + "/.git/index"), exploit: true)
+    }
+    let junk = base + "/junk-index"; write(junk, "not an index at all, but longer than 32 bytes of text.....")
+    check("EXPLOIT [index]: a malformed index counts as having gitlinks (fail closed)", WorkspaceTrust.indexHasGitlink(junk), exploit: true)
+    #endif
+}
+do {
+    // 6d. Check-to-spawn window: include targets the agent can write are not vouched for.
+    let d = makeRepo("toctou-inc"); let r = rp(d)
+    write(d + "/inc.cfg", "[user]\n\tname = x\n")
+    sh("printf '[include]\n\tpath = ../inc.cfg\n' >> .git/config", in: d)
+    check("EXPLOIT [toctou]: an include inside the workspace (outside .git) is unvouchable", WorkspaceTrust.pinnedFingerprint(root: r) == "unvouchable" && WorkspaceTrust.fingerprint(root: r) == "unvouchable", exploit: true)
+    write(base + "/outside.cfg", "[user]\n\tname = x\n")
+    let d2 = makeRepo("toctou-gitfile")
+    try! fm.createDirectory(atPath: d2 + "/inner", withIntermediateDirectories: true)
+    sh("mv .git inner/gitdir && printf 'gitdir: inner/gitdir\n' > .git", in: d2)
+    check("EXPLOIT [toctou]: a gitfile naming a git directory inside the workspace (outside a .git folder) is unvouchable", WorkspaceTrust.pinnedFingerprint(root: rp(d2)) == "unvouchable", exploit: true)
+    let d3 = makeRepo("toctou-control"); let r3 = rp(d3)
+    write(d3 + "/.git/inc.cfg", "[user]\n\tname = x\n")
+    sh("printf '[include]\n\tpath = inc.cfg\n' >> .git/config", in: d3)
+    trustIt(d3)
+    check("CONTROL [toctou]: an include inside .git is vouched for", WorkspaceTrust.isTrusted(root: r3) && (snapshotGit(["rev-parse", "HEAD"], in: d3) ?? "").count >= 40)
 }
 
 #endif
