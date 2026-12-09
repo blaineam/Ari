@@ -633,7 +633,7 @@ extension ToolSafetyVerifierTests {
     }
 
     func testHandoffProtectsLaunchAgents() {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let home = NSHomeDirectory()
         XCTAssertTrue(CodeSessionManager.isProtectedHandoffLocation(URL(fileURLWithPath: home + "/Library/LaunchAgents")))
         XCTAssertTrue(CodeSessionManager.isProtectedHandoffLocation(URL(fileURLWithPath: "/Library/LaunchDaemons")))
         XCTAssertFalse(CodeSessionManager.isProtectedHandoffLocation(URL(fileURLWithPath: home + "/Projects/app")))
