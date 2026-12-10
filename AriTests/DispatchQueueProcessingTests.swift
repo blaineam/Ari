@@ -277,7 +277,7 @@ final class DispatchQueueProcessingTests: XCTestCase {
         var p = makePrompt("my private question")
         p.isPrivateConversation = true
         // savePrompt encrypts on the way to disk, as the dispatching device does.
-        processor.savePrompt(p)
+        processor.savePrompt(p.signedAsSender)
         processor.queueItems = []
         XCTAssertFalse(try String(contentsOf: fileURL(p.id), encoding: .utf8).contains("private question"))
 

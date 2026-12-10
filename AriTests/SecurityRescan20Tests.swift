@@ -400,4 +400,46 @@ final class SecurityRescan20Tests: XCTestCase {
             XCTAssertTrue(reason.contains("full access"), "\(cmd): \(reason)")
         }
     }
+
+    // MARK: Review round 1
+
+    func testAForgedCreatedAtCannotCrashTheSigningPayload() throws {
+        for t in [1e300, -1e300, Double.infinity, Double.nan] {
+            XCTAssertEqual(RemoteApprovalManager.signedSeconds(Date(timeIntervalSince1970: t)), "invalid")
+        }
+        XCTAssertEqual(RemoteApprovalManager.signedSeconds(Date(timeIntervalSince1970: 1_700_000_000.9)), "1700000000")
+        let json = #"{"id":"6F0A4A27-4B5E-4D7E-9A5B-2D6E5C1B7A10","conversationID":"6F0A4A27-4B5E-4D7E-9A5B-2D6E5C1B7A11","sourceDeviceID":"p","executorDeviceID":"m","executorDeviceName":"M","createdAt":1e300,"toolCalls":[]}"#
+        if let r = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: Data(json.utf8)) {
+            XCTAssertFalse(r.hasValidRequestSignature)
+        }
+    }
+
+    func testTheApprovalCardPreviewFieldsAreSigned() {
+        DeviceSigning.store = MemoryMasterKeyStore()
+        var r = RemoteApprovalRequest(conversationID: UUID(), sourceDeviceID: "phone", executorDeviceID: "mac", executorDeviceName: "Mac",
+                                      toolCalls: [.init(tool: "write_file", description: "Write a.txt", path: "a.txt", content: "hello", digest: "d")])
+        r.signature = DeviceSigning.sign(r.requestPayload, purpose: .approvalRequest, as: "mac")
+        XCTAssertTrue(r.hasValidRequestSignature)
+        var a = r; a.toolCalls[0].content = "something else"; XCTAssertFalse(a.hasValidRequestSignature)
+        a = r; a.toolCalls[0].search = "x"; XCTAssertFalse(a.hasValidRequestSignature)
+        a = r; a.toolCalls[0].replace = "y"; XCTAssertFalse(a.hasValidRequestSignature)
+        a = r; a.executorDeviceName = "Dad's Mac"; XCTAssertFalse(a.hasValidRequestSignature)
+        DeviceSigning.store = KeychainMasterKeyStore()
+    }
+
+    func testAFinishedPromptIsNeverRunAgain() throws {
+        let text = try src("Ari/RemoteDispatch/DispatchQueueProcessor.swift")
+        XCTAssertTrue(text.contains("noteFinishedIfTerminal(prompt)"))
+        XCTAssertTrue(text.contains("if hasAlreadyFinished(prompt.id)"))
+        // the replay refusal sits between the signature gate and the authorization gate
+        let sig = try XCTUnwrap(text.range(of: "guard prompt.hasValidSignature else {"))
+        let replay = try XCTUnwrap(text.range(of: "if hasAlreadyFinished(prompt.id)"))
+        let auth = try XCTUnwrap(text.range(of: "guard isAuthorizedDevice(prompt.sourceDeviceID) else {"))
+        XCTAssertTrue(sig.lowerBound < replay.lowerBound && replay.lowerBound < auth.lowerBound)
+    }
+
+    func testPendingCleanDependenciesCardsKeepTheirFolderList() throws {
+        let text = try src("Ari/CodeSession/CodeSessionManager.swift")
+        XCTAssertTrue(text.contains("if pendingToolCalls[i].tool == \"clean_dependencies\" { continue }"))
+    }
 }

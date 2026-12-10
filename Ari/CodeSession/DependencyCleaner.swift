@@ -117,6 +117,10 @@ enum DependencyCleaner {
         var removed: [String] = [], failed: [String] = [], gone: [String] = []
         for item in approved {
             guard now.contains(item.path), isRealDirectory(item.path), !isSymlink(item.path) else { gone.append(item.relative); continue }
+            // Last check immediately before the unlink: the folder's real parent must still be inside a workspace root. This narrows a swap of
+            // a parent for a symlink (by a process still running in the workspace) to the instant between this line and the removal.
+            let realParent = real((item.path as NSString).deletingLastPathComponent)
+            guard roots.contains(where: { realParent == real($0) || inside(realParent, real($0)) }) else { gone.append(item.relative); continue }
             do { try FileManager.default.removeItem(atPath: item.path); removed.append(item.relative) }
             catch { failed.append("\(item.relative): \(error.localizedDescription)") }
         }

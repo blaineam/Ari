@@ -35,9 +35,19 @@ struct RemoteApprovalRequest: Codable {
     /// What the executor signs: who, when, and every call (tool, headline, command, path, digest) the request asks to approve.
     var requestPayload: Data {
         var f: [String] = ["ari.approval-request.v1", id.uuidString, conversationID.uuidString, sourceDeviceID, executorDeviceID,
-                           String(Int64(createdAt.timeIntervalSince1970.rounded(.down)))]
-        for c in toolCalls { f += [c.tool, c.description, c.path ?? "-", c.command ?? "-", c.digest ?? "-", c.summary ?? "-", String(c.omittedCharacters ?? -1)] }
+                           Self.signedSeconds(createdAt)]
+        for c in toolCalls {
+            f += [c.tool, c.description, c.path ?? "-", c.command ?? "-", c.digest ?? "-", c.summary ?? "-", String(c.omittedCharacters ?? -1),
+                  c.content ?? "-", c.search ?? "-", c.replace ?? "-"]
+        }
+        f.append(executorDeviceName)
         return DeviceSigning.canonical(f)
+    }
+    /// Whole seconds, safe for any decoded Double: a forged `createdAt` of 1e300 must not trap (it simply fails to verify).
+    static func signedSeconds(_ date: Date) -> String {
+        let t = date.timeIntervalSince1970
+        guard t.isFinite, abs(t) < 1e12 else { return "invalid" }
+        return String(Int64(t.rounded(.down)))
     }
     /// What the dispatcher signs: the request payload plus the answer.
     func responsePayload(_ answer: ApprovalResponse) -> Data {

@@ -654,9 +654,31 @@ class DispatchQueueProcessor: ObservableObject {
         inFlightPrompts[prompt.id] != nil || (prompt.conversationID.map { processingConversations.contains($0) } ?? false)
     }
 
+    // Round 20 (replay): `status`, `assignedDeviceID` and `completedAt` are not covered by the signature, so someone who can write the
+    // container could set a finished signed prompt back to `queued`. This device remembers every prompt it saw finish and never runs it again.
+    static let finishedPromptsKey = "DispatchQueue_FinishedPromptIDs"
+    private static let finishedPromptsLimit = 2000
+
+    private var finishedPromptIDs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: Self.finishedPromptsKey) ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(Self.finishedPromptsLimit)), forKey: Self.finishedPromptsKey) }
+    }
+
+    private func noteFinishedIfTerminal(_ prompt: QueuedPrompt) {
+        guard prompt.status == .completed || prompt.status == .failed || prompt.status == .cancelled else { return }
+        var known = finishedPromptIDs
+        let id = prompt.id.uuidString
+        guard !known.contains(id) else { return }
+        known.append(id)
+        finishedPromptIDs = known
+    }
+
+    func hasAlreadyFinished(_ id: UUID) -> Bool { finishedPromptIDs.contains(id.uuidString) }
+
     func updatePrompt(_ prompt: QueuedPrompt) {
         var prompt = prompt
         if prompt.status == .processing || prompt.status == .assigned { prompt.lastActivityAt = Date() }
+        noteFinishedIfTerminal(prompt)
         // Writes only this prompt's own file. No read-modify-write of a shared
         // document, so a status update from the executor can no longer stomp a
         // cancel the dispatcher wrote a moment earlier.
@@ -1689,6 +1711,17 @@ class DispatchQueueProcessor: ObservableObject {
             rejected.completedAt = Date()
             updatePrompt(rejected)
             DispatchDiagnosticLog.log("FAILED \(prompt.id): signature missing or invalid (source \(prompt.sourceDeviceID ?? "nil"))")
+            return true
+        }
+
+        // A prompt this device already saw finish is never run again, whatever its (unsigned) status field now says.
+        if hasAlreadyFinished(prompt.id) {
+            var refused = prompt
+            refused.status = .failed
+            refused.error = "Refused: this request already finished on this device and is not run a second time."
+            refused.completedAt = Date()
+            updatePrompt(refused)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): replay of a finished prompt refused")
             return true
         }
 

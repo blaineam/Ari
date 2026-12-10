@@ -3215,6 +3215,8 @@ class CodeSessionManager: ObservableObject {
         var approvedAny = false
         for i in pendingToolCalls.indices {
             guard pendingToolCalls[i].status == .pending else { continue }
+            // Round 20: a clean_dependencies card keeps its list of folders; it is never waved through here.
+            if pendingToolCalls[i].tool == "clean_dependencies" { continue }
             let verdict = ToolSafetyVerifier.evaluate(pendingToolCalls[i], mode: .smart, context: context)
             pendingToolCalls[i].safetyNote = verdict.reason
             if case .safe = verdict {
