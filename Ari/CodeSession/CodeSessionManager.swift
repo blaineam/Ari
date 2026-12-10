@@ -3558,6 +3558,11 @@ class CodeSessionManager: ObservableObject {
             )
         }
 
+        // A sub-agent's fetches never pass an approval card either: an address that can carry data is refused there (round 20).
+        if subagentDepth > 0, call.tool == "web_fetch", ToolCall.fetchURLCanCarryData(call.parameters["url"] ?? "") {
+            throw ToolError.general("[web_fetch blocked] A sub-agent may fetch plain page addresses only (no query string, fragment, credentials, port or long path). Ask the main session to fetch this address; it shows you a card.")
+        }
+
         // A sub-agent's writes never pass the verifier (no approval card, no `.git`
         // hold), so the holds that matter for what a later auto-approved command runs
         // are enforced here: its isolated worktree's `.git` file and any git config
@@ -3594,6 +3599,7 @@ class CodeSessionManager: ObservableObject {
             let isPlanFile = call.parameters["path"] == ".ari/plan.md"
             let allowed = call.isReadOnly || planSafeTools.contains(call.tool)
                 || call.tool == "lsp"
+                || call.tool == "web_fetch"   // a data-carrying address is not read-only, but its own card gates it
                 || (planFileTools.contains(call.tool) && isPlanFile)
                 || (call.tool == "task" && SubAgentMode.parse(call.parameters["mode"]) != .implement)
             if !allowed {

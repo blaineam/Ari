@@ -352,11 +352,18 @@ enum PinnedHTTPClient {
             defer { conn.cancel() }
             do {
                 try await conn.connect(timeout: min(timeout, 15))
-                var target = url.path.isEmpty ? "/" : url.path
-                if let q = url.query { target += "?" + q }
-                let hostHeader = url.port.map { "\(host):\($0)" } ?? host
+                // Percent-encoded forms: `url.path` decodes (a `%0d%0a` would become raw CRLF in the request line) and drops a trailing slash.
+                let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                var target = (comps?.percentEncodedPath).flatMap { $0.isEmpty ? nil : $0 } ?? "/"
+                if let q = comps?.percentEncodedQuery { target += "?" + q }
+                let bareHost = host.contains(":") ? "[\(host)]" : host
+                let hostHeader = url.port.map { "\(bareHost):\($0)" } ?? bareHost
                 let request = "GET \(target) HTTP/1.1\r\nHost: \(hostHeader)\r\nUser-Agent: \(userAgent)\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
                 try await conn.send(Data(request.utf8))
+                // A server that stalls after the headers must not hang the agent: cancelling the connection fails the pending receive.
+                let stall = DispatchWorkItem { conn.cancel() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stall)
+                defer { stall.cancel() }
                 var parser = HTTP1ResponseParser(keepBytes: keepBytes, drainLimit: drainLimit)
                 let deadline = Date().addingTimeInterval(timeout)
                 while !parser.isComplete, parser.failure == nil {

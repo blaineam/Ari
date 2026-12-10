@@ -665,8 +665,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         return nil
     }
 
-    /// Route a web view's data store through `PinningProxy` (round 20). `nonisolated` so tests can call it on any store.
-    nonisolated static func applyPinningProxy(to store: WKWebsiteDataStore) {
+    /// Route a web view's data store through `PinningProxy` (round 20). Main-actor: `WKWebsiteDataStore` is.
+    static func applyPinningProxy(to store: WKWebsiteDataStore) {
         let port = PinningProxy.shared.start() ?? 1   // port 1: nothing listens, every load fails
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: NWEndpoint.Port(rawValue: port) ?? 1)
         store.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]

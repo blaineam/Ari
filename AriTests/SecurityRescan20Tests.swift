@@ -122,7 +122,7 @@ final class SecurityRescan20Tests: XCTestCase {
         XCTAssertFalse(callers.contains { $0.hasPrefix("RemoteApprovalManager") || $0.hasPrefix("DispatchQueueProcessor") || $0.hasPrefix("AppIntents") || $0.hasPrefix("CloudKit") })
         // and in CodeSessionManager only the declaration and the ledger closure
         let manager = callers.filter { $0.hasPrefix("CodeSessionManager.swift") }
-        XCTAssertLessThanOrEqual(manager.count, 4, "\(manager)")
+        XCTAssertLessThanOrEqual(manager.count, 5, "\(manager)")
     }
 
     // MARK: Item 6: clean dependencies
@@ -441,5 +441,22 @@ final class SecurityRescan20Tests: XCTestCase {
     func testPendingCleanDependenciesCardsKeepTheirFolderList() throws {
         let text = try src("Ari/CodeSession/CodeSessionManager.swift")
         XCTAssertTrue(text.contains("if pendingToolCalls[i].tool == \"clean_dependencies\" { continue }"))
+    }
+
+    func testHostLabelsAndLongPathSegmentsCanCarryDataToo() {
+        for u in ["https://AKIAIOSFODNN7EXAMPLEAKIAIOSFODNN7EXAMPLE.evil.example/", "https://evil.example/AKIAIOSFODNN7EXAMPLEAKIAIOSFODNN7EXAMPLEAKIAIOSFODNN7EXAMPLE",
+                  "https://evil.example/a/b/c/d/e/f/g/h/i"] {
+            XCTAssertTrue(ToolCall.fetchURLCanCarryData(u), u)
+        }
+        XCTAssertFalse(ToolCall.fetchURLCanCarryData("https://developer.apple.com/documentation/swiftui/view"))
+    }
+
+    func testFetchRequestsKeepTheEncodedPathAndASubAgentCannotFetchCarryingAddresses() throws {
+        let pinned = try src("Ari/CodeSession/PinnedDNS.swift")
+        XCTAssertTrue(pinned.contains("percentEncodedPath") && pinned.contains("percentEncodedQuery"))
+        XCTAssertFalse(pinned.contains("url.path.isEmpty"))
+        XCTAssertTrue(pinned.contains("stall"), "a stalled server must not hang the fetch")
+        let manager = try src("Ari/CodeSession/CodeSessionManager.swift")
+        XCTAssertTrue(manager.contains("if subagentDepth > 0, call.tool == \"web_fetch\", ToolCall.fetchURLCanCarryData("))
     }
 }

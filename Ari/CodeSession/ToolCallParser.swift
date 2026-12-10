@@ -308,6 +308,10 @@ struct ToolCall: Identifiable, Codable {
         if c.user != nil || c.password != nil { return true }
         if let port = c.port, port != 80, port != 443 { return true }
         if c.percentEncodedPath.count > 120 { return true }
+        // Data can also ride in the host's labels (and so in the DNS lookup) or in a few long path segments.
+        if (c.host ?? "").split(separator: ".").contains(where: { $0.count > 30 }) { return true }
+        if c.percentEncodedPath.split(separator: "/").contains(where: { $0.count > 40 }) { return true }
+        if c.percentEncodedPath.split(separator: "/").count > 8 { return true }
         if c.percentEncodedPath.contains("%") || c.percentEncodedPath.contains(";") { return true }
         return false
     }
