@@ -3,6 +3,11 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 19: a crafted git index can no longer hide an embedded
+  repository by lying about file-name lengths; Draw Things video clips of the
+  default size and larger are accepted again (the size limit now follows the
+  requested video); Local AI behind an HTTPS proxy fetches generated images
+  again, always from the configured address.
 * Security round 18 (the close-out round of this audit):
   - Fixed: a hostile project folder could hide an embedded repository from
     Ari's git check by choosing the wrong hash format in its own git settings,

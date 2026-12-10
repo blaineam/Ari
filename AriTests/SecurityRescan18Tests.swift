@@ -138,6 +138,20 @@ final class SecurityRescan18Tests: XCTestCase {
         XCTAssertFalse(LocalAIMedia.sameOrigin(URL(string: "http://ai.example.com/a")!, https))
     }
 
+    func testLocalAIPayloadLinkIsRebuiltOnTheConfiguredOrigin() throws {
+        let https = try XCTUnwrap(URL(string: "https://ai.example.com"))
+        func pinned(_ s: String, _ origin: URL) -> String? { LocalAIMedia.pinnedToOrigin(URL(string: s)!, origin: origin)?.absoluteString }
+        XCTAssertEqual(pinned("http://ai.example.com/generated-images/x.png?v=1", https), "https://ai.example.com/generated-images/x.png?v=1", "a TLS proxy's http link is fetched over the configured https")
+        XCTAssertEqual(pinned("http://ai.example.com:8080/a.png", https), "https://ai.example.com/a.png", "an internal port is not used")
+        XCTAssertEqual(pinned("https://AI.example.com/a.png", https)?.lowercased(), "https://ai.example.com/a.png")
+        XCTAssertEqual(pinned("http://u:p@ai.example.com/a.png", https), "https://ai.example.com/a.png", "credentials in the link are dropped")
+        XCTAssertNil(pinned("https://evil.example.com/a.png", https))
+        XCTAssertNil(pinned("https://ai.example.com.evil.com/a.png", https))
+        let lan = try XCTUnwrap(URL(string: "http://192.168.1.5:8080"))
+        XCTAssertEqual(pinned("https://192.168.1.5:9000/a.png", lan), "http://192.168.1.5:8080/a.png")
+        XCTAssertNil(pinned("http://192.168.1.6:8080/a.png", lan))
+    }
+
     // MARK: Draw Things framing
 
     func testDrawThingsFramesAndInflationAreBounded() throws {

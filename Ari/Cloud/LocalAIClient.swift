@@ -199,6 +199,18 @@ enum LocalAIMedia {
         return a == b
     }
 
+    /// `url` rebuilt on `origin`'s scheme and port (path, query and fragment kept), or nil when its host is not `origin`'s host.
+    static func pinnedToOrigin(_ url: URL, origin: URL) -> URL? {
+        guard let host = url.host?.lowercased(), !host.isEmpty, host == origin.host?.lowercased(),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = origin.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        components.scheme = scheme
+        components.port = origin.port
+        components.user = nil
+        components.password = nil
+        return components.url
+    }
+
     /// `{ "error": { "message": … } }` or `{ "message": … }`.
     static func errorMessage(from data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -297,10 +309,12 @@ struct LocalAIClient {
         case .remote(let url):
             // Only follow a link back to the same server: the response is
             // untrusted, and the bearer token must not go anywhere else.
-            // Round 18: the ORIGIN must match (scheme, host and port), not just the host: another port on the same machine is another service, and
-            // http after https sends the token in clear. (A redirect is held to the same rule for a private host by `LocalServiceRedirectGuard`.)
-            guard LocalAIMedia.sameOrigin(url, root) else { throw LocalAIError.emptyResponse }
-            var download = URLRequest(url: url)
+            // Round 18/19: the bearer goes only to the CONFIGURED origin. The link's host must be the server's host; its scheme and port are not trusted
+            // (behind a TLS proxy a server often reports `http://host/...` or an internal port), so the request is rebuilt on the configured scheme and
+            // port with the link's path and query. A different host is refused. (A redirect is held to the same rule for a private host by
+            // `LocalServiceRedirectGuard`.)
+            guard let pinnedURL = LocalAIMedia.pinnedToOrigin(url, origin: root) else { throw LocalAIError.emptyResponse }
+            var download = URLRequest(url: pinnedURL)
             download.timeoutInterval = 300
             if let apiKey { download.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
             let (fileData, fileResponse) = try await session.data(for: download)
