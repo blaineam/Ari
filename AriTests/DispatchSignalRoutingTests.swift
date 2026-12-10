@@ -433,11 +433,26 @@ final class RemoteApprovalNotificationTests: XCTestCase {
         XCTAssertFalse(manager.pendingRequests.contains { $0.id == r.id })
     }
 
+    /// A real executor-side flow: this Mac POSTS the request (which is what makes it a request it is waiting on), the dispatcher answers it, and the
+    /// answer arrives by signal. `acceptsResponse` (round 8) refuses an answer for a request this Mac never posted, so the test posts one.
     func testTheExecutorStoresAResponseThatArrivesBySignal() async throws {
+        let call = ToolCall(tool: "run_command", parameters: ["command": "make"])
+        let id = manager.postApprovalRequest(conversationID: UUID(), sourceDeviceID: "phone", toolCalls: [call])
+        created.append(id)
+        var answered = try XCTUnwrap(onDisk(id), "the Mac wrote the request it is waiting on")
+        answered.response = .approvedAlways
+        answered.signForTest()   // the dispatcher ("phone") signs the answer
+        await manager.handleApprovalSignal(try JSONEncoder().encode(answered))
+        XCTAssertEqual(manager.checkForResponse(requestID: id), .approvedAlways)
+        XCTAssertNil(onDisk(id), "the executor cleans up once it has the answer")
+    }
+
+    /// The other half of the same rule: an answer for a request this Mac never posted is not stored.
+    func testAnAnswerForARequestThisMacNeverPostedIsNotStored() async throws {
         let r = request(source: "phone", executor: DeviceIdentification.deviceID, response: .approvedAlways)
         await manager.handleApprovalSignal(try JSONEncoder().encode(r))
-        XCTAssertEqual(manager.checkForResponse(requestID: r.id), .approvedAlways)
-        XCTAssertNil(onDisk(r.id), "the executor cleans up once it has the answer")
+        XCTAssertNil(onDisk(r.id), "nothing is written for an unposted request")
+        XCTAssertNil(manager.checkForResponse(requestID: r.id))
     }
 
     func testASignalForSomeoneElseFallsBackToScanningFiles() async throws {
