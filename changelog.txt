@@ -25,8 +25,9 @@ Ari Changelog
     older Ari version on one of your devices must be updated to dispatch.
   - web_fetch and the in-app browser now connect to the address they checked
     (DNS pinning), so a site cannot change its address to reach your network.
-  - Downloaded on-device models are checked against a published checksum, and
-    the bundled model is fetched at a fixed revision.
+  - Downloaded on-device models are checked against a pinned checksum or fetched
+    at a fixed revision, and the bundled model is fetched at a fixed revision
+    and checked.
 * Security round 19: a crafted git index can no longer hide an embedded
   repository by lying about file-name lengths; Draw Things video clips of the
   default size and larger are accepted again (the size limit now follows the

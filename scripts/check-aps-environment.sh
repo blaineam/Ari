@@ -11,7 +11,7 @@ target="$1"
 [ -n "$target" ] && [ -e "$target" ] || { echo "usage: $0 [--expect production|development] <xcarchive|app|ipa|plist>"; exit 2; }
 case "$expect" in production|development) ;; *) echo "bad --expect"; exit 2;; esac
 work=$(mktemp -d /private/tmp/ari-aps.XXXXXX); trap 'rm -rf "$work"' EXIT INT TERM
-bad=0; seen=0
+bad=0; seen=0; bundles=0
 check_plist() {   # $1 plist file, $2 label
   for key in aps-environment com.apple.developer.aps-environment; do
     v=$(/usr/libexec/PlistBuddy -c "Print :$key" "$1" 2>/dev/null) || continue
@@ -20,6 +20,7 @@ check_plist() {   # $1 plist file, $2 label
   done
 }
 check_bundle() {  # $1 bundle path
+  bundles=$((bundles+1))
   local ent="$work/ent.$RANDOM.plist"
   /usr/bin/codesign -d --entitlements "$ent" --xml "$1" >/dev/null 2>&1 || /usr/bin/codesign -d --entitlements :- "$1" > "$ent" 2>/dev/null
   if [ -s "$ent" ]; then check_plist "$ent" "$(basename "$1")"; else echo "note $(basename "$1"): unsigned or no entitlements"; fi
@@ -32,5 +33,6 @@ case "$target" in
   *.app) check_bundle "$target"; for n in "$target"/PlugIns/*.appex "$target"/Watch/*.app "$target"/Contents/PlugIns/*.appex; do [ -e "$n" ] && check_bundle "$n"; done;;
   *) echo "unsupported target"; exit 2;;
 esac
+case "$target" in *.plist) ;; *) [ $bundles -gt 0 ] || { echo "error: no app bundle found in $target; nothing was checked"; exit 2; };; esac
 [ $seen = 0 ] && echo "note: no aps-environment entitlement found"
 [ $bad = 0 ]
