@@ -459,4 +459,12 @@ final class SecurityRescan20Tests: XCTestCase {
         let manager = try src("Ari/CodeSession/CodeSessionManager.swift")
         XCTAssertTrue(manager.contains("if subagentDepth > 0, call.tool == \"web_fetch\", ToolCall.fetchURLCanCarryData("))
     }
+
+    func testAPreemptedPromptIsForgottenAsFinishedAndAKeylessDeviceWaits() throws {
+        let text = try src("Ari/RemoteDispatch/DispatchQueueProcessor.swift")
+        let forget = try XCTUnwrap(text.range(of: "forgetFinished(prompt.id)"))
+        let requeue = try XCTUnwrap(text.range(of: "requeued \\(prompt.id): preempted"))
+        XCTAssertTrue(forget.lowerBound < requeue.lowerBound)
+        XCTAssertTrue(text.contains("prompt.signature != nil, DeviceSigning.store?.existingMaster() == nil"))
+    }
 }

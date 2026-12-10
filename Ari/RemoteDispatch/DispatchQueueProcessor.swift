@@ -673,6 +673,13 @@ class DispatchQueueProcessor: ObservableObject {
         finishedPromptIDs = known
     }
 
+    private var awaitingSigningKeyLogged = Set<UUID>()
+
+    /// A preempted prompt is requeued on purpose: it must not look finished (the chat handler may have written a terminal state while it unwound).
+    func forgetFinished(_ id: UUID) {
+        finishedPromptIDs = finishedPromptIDs.filter { $0 != id.uuidString }
+    }
+
     func hasAlreadyFinished(_ id: UUID) -> Bool { finishedPromptIDs.contains(id.uuidString) }
 
     func updatePrompt(_ prompt: QueuedPrompt) {
@@ -1704,6 +1711,14 @@ class DispatchQueueProcessor: ObservableObject {
 
         // Round 20: the signature comes first. The source device id is a string anyone who can write the container can copy; only a device holding
         // the account's signing key can produce a valid signature for it. Unsigned, altered and forged prompts fail closed.
+        // A signed prompt on a device that does not hold the account key yet (iCloud Keychain still syncing) is not a forgery: it waits.
+        if prompt.signature != nil, DeviceSigning.store?.existingMaster() == nil {
+            if !awaitingSigningKeyLogged.contains(prompt.id) {
+                awaitingSigningKeyLogged.insert(prompt.id)
+                DispatchDiagnosticLog.log("waiting \(prompt.id): this device has no signing key yet (iCloud Keychain has not synced); the prompt stays queued")
+            }
+            return false
+        }
         guard prompt.hasValidSignature else {
             var rejected = prompt
             rejected.status = .failed
@@ -1843,6 +1858,7 @@ class DispatchQueueProcessor: ObservableObject {
             prompt.startedAt = nil
             prompt.progress = 0
             prompt.completedAt = nil
+            forgetFinished(prompt.id)
             updatePrompt(prompt)
             DispatchDiagnosticLog.log("requeued \(prompt.id): preempted by a local prompt — runs again when the gate opens")
             return
