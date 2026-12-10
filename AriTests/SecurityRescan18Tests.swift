@@ -98,19 +98,19 @@ final class SecurityRescan18Tests: XCTestCase {
     // MARK: Subagent route
 
     func testSubagentRouteIsPerCallTree() async {
-        XCTAssertNil(CodeSessionManager.subagentRoute, "no conversation's route is in scope by default")
+        XCTAssertNil(CodeSessionManager.currentSubagentRoute, "no conversation's route is in scope by default")
         async let cloud: String? = CodeSessionManager.$subagentRoute.withValue(CodeSessionManager.SubagentRoute(provider: .openai, model: "gpt")) {
             try? await Task.sleep(nanoseconds: 20_000_000)
-            return CodeSessionManager.subagentRoute?.provider?.rawValue
+            return CodeSessionManager.currentSubagentRoute?.provider?.rawValue
         }
         async let priv: String? = CodeSessionManager.$subagentRoute.withValue(CodeSessionManager.SubagentRoute(provider: nil, model: "x")) {
             try? await Task.sleep(nanoseconds: 5_000_000)
-            return CodeSessionManager.subagentRoute?.provider?.rawValue
+            return CodeSessionManager.currentSubagentRoute?.provider?.rawValue
         }
         let (c, p) = await (cloud, priv)
         XCTAssertEqual(c, ModelProvider.openai.rawValue)
         XCTAssertNil(p, "a private conversation's call tree never sees the other conversation's provider")
-        XCTAssertNil(CodeSessionManager.subagentRoute)
+        XCTAssertNil(CodeSessionManager.currentSubagentRoute)
     }
 
     func testSubagentsReadNoManagerWideProvider() throws {

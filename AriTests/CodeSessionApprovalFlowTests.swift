@@ -455,7 +455,7 @@ final class CodeSessionApprovalFlowTests: CodeSessionManagerTestCase {
         m.addToDangerous("dd")
         m.removeDangerous("dd")
         m.resetCommandLists()
-        XCTAssertNil(CodeSessionManager.subagentRoute)
+        XCTAssertNil(CodeSessionManager.currentSubagentRoute)
         let route = CodeSessionManager.SubagentRoute(provider: .grok, model: "")
         XCTAssertNil(route.model)
         XCTAssertEqual(CodeSessionManager.SubagentRoute(provider: .openai, model: "gpt-5").model, "gpt-5")

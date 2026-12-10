@@ -307,6 +307,8 @@ class CodeSessionManager: ObservableObject {
         }
     }
     @TaskLocal static var subagentRoute: SubagentRoute?
+    /// The route of the current call tree, readable from any isolation (the manager is main-actor isolated, so reading `subagentRoute` itself is not).
+    nonisolated static var currentSubagentRoute: SubagentRoute? { $subagentRoute.get() }
 
     /// The provider an extra model call made on behalf of a conversation (a subagent, a context summary) may use: the one the conversation itself uses,
     /// and only when that is a hosted or self-hosted model server. nil for an on-device model (local, Apple Intelligence, image tools), for a private
