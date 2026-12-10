@@ -242,6 +242,7 @@ final class LSPInstance {
         let params = Process.ExecutionParameters(
             path: resolvedPath,
             arguments: config.args,
+            environment: WorkspaceSeatbelt.scrubbedChildEnvironment(ProcessInfo.processInfo.environment),
             currentDirectoryURL: workspaceURL
         )
 

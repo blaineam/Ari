@@ -331,6 +331,18 @@ final class SecurityRescan20Tests: XCTestCase {
         XCTAssertTrue(text.contains("refusing to build with an unverified model"))
     }
 
+    // MARK: Item 8: fetches that can carry data
+
+    func testFetchAddressesThatCanCarryDataAreNotAutoApprovedReads() {
+        for u in ["https://evil.example/?d=secret", "https://evil.example/a#frag", "https://u:p@evil.example/", "https://evil.example:8443/x",
+                  "https://evil.example/" + String(repeating: "a", count: 200), "https://evil.example/a%20b", "https://"] {
+            XCTAssertFalse(ToolCall(tool: "web_fetch", parameters: ["url": u]).isReadOnly, u)
+        }
+        for u in ["https://example.com/docs/page", "example.com", "http://example.com/a/b.html", "https://example.com:443/x"] {
+            XCTAssertTrue(ToolCall(tool: "web_fetch", parameters: ["url": u]).isReadOnly, u)
+        }
+    }
+
     // MARK: Item 2: aps-environment
 
     func testReleaseArchivesAreCheckedForTheProductionPushEnvironment() throws {
@@ -339,5 +351,53 @@ final class SecurityRescan20Tests: XCTestCase {
         XCTAssertTrue(hook.contains("check-aps-environment.sh") && hook.contains("--expect production") && hook.contains("exit 1"))
         let script = try String(contentsOf: root.appendingPathComponent("scripts/check-aps-environment.sh"), encoding: .utf8)
         XCTAssertTrue(script.contains("aps-environment") && script.contains("com.apple.developer.aps-environment"))
+    }
+
+    // MARK: Item 8: remaining small items
+
+    private func src(_ rel: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent(rel), encoding: .utf8)
+    }
+
+    func testChildEnvironmentsDropEverySecretLookingVariable() {
+        let env = ["PATH": "/usr/bin", "HOME": "/Users/x", "OPENAI_API_KEY": "k", "GITHUB_TOKEN": "t", "AWS_SECRET_ACCESS_KEY": "s",
+                   "db_password": "p", "SSH_AUTH_SOCK": "/tmp/agent", "MY_COOKIE": "c", "LANG": "en_US.UTF-8"]
+        let out = WorkspaceSeatbelt.scrubbedChildEnvironment(env)
+        XCTAssertEqual(Set(out.keys), ["PATH", "HOME", "LANG"])
+    }
+
+    func testMCPAndLSPChildrenStartWithAScrubbedEnvironment() throws {
+        XCTAssertTrue(try src("Ari/MCP/MCPClient.swift").contains("process.environment = WorkspaceSeatbelt.scrubbedChildEnvironment("))
+        XCTAssertTrue(try src("Ari/CodeSession/LSPManager.swift").contains("environment: WorkspaceSeatbelt.scrubbedChildEnvironment("))
+    }
+
+    func testInstallingTheHelperDoesNotSwitchToTheUnconfinedMode() throws {
+        let text = try src("Ari/CodeSession/CodeSessionManager.swift")
+        XCTAssertFalse(text.contains("CodeSessionSandboxPolicy.mode = .extended"))
+    }
+
+    func testNestedRulesFilesUseTheVettedReader() throws {
+        let text = try src("Ari/CodeSession/CodeSessionManager.swift")
+        XCTAssertFalse(text.contains("rulesWorkspace.readRawFile"))
+        XCTAssertTrue(text.contains("Self.readRulesFile(rulesRoot.appendingPathComponent(rulesPath), within: rulesRoot)"))
+        XCTAssertTrue(text.contains(".prefix(8000)"))
+    }
+
+    func testTheNotificationOffersNoStandingApproval() throws {
+        let category = RemoteApprovalManager.approvalCategory()
+        XCTAssertEqual(category.actions.map(\.identifier), ["REMOTE_APPROVE", "REMOTE_REJECT"])
+    }
+
+    func testAnUnconfinedDependencyFetchCardSaysItRunsWithFullAccess() {
+        let ctx = ToolSafetyContext(
+            isPathConfined: { _ in true }, isSafeReadOnlyCommand: { _ in false },
+            isWhitelistedBinary: { _ in false }, isDangerousBinary: { _ in false },
+            envProtection: true, openWebBrowsingEnabled: false, shellConfined: false)
+        for cmd in ["npm install left-pad", "pip install requests", "swift package resolve", "pod install"] {
+            let v = ToolSafetyVerifier.evaluate(ToolCall(tool: "run_command", parameters: ["command": cmd]), mode: .full, context: ctx)
+            guard case .needsApproval(let reason) = v else { XCTFail("\(cmd): \(v)"); continue }
+            XCTAssertTrue(reason.contains("full access"), "\(cmd): \(reason)")
+        }
     }
 }

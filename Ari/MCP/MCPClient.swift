@@ -804,7 +804,7 @@ class MCPClient: ObservableObject {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command)
         process.arguments = config.arguments ?? []
-        process.environment = ProcessInfo.processInfo.environment
+        process.environment = WorkspaceSeatbelt.scrubbedChildEnvironment(ProcessInfo.processInfo.environment)
 
         let inPipe = Pipe()
         let outPipe = Pipe()

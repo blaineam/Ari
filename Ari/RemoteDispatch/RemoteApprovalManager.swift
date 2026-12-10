@@ -642,18 +642,13 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         UNNotificationCategory(identifier: reviewCategoryIdentifier, actions: [], intentIdentifiers: [], options: [])
     }
 
-    /// The approval category and its three actions, separate from registering
+    /// The approval category and its two actions (round 20: no "Always Approve" from a notification), separate from registering
     /// it so the shape can be checked without a notification center.
     static func approvalCategory() -> UNNotificationCategory {
         let approveAction = UNNotificationAction(
             identifier: "REMOTE_APPROVE",
             title: "Approve",
             // Approving runs a command on the Mac: not from a locked screen.
-            options: [.authenticationRequired]
-        )
-        let alwaysApproveAction = UNNotificationAction(
-            identifier: "REMOTE_ALWAYS_APPROVE",
-            title: "Always Approve",
             options: [.authenticationRequired]
         )
         let rejectAction = UNNotificationAction(
@@ -664,7 +659,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
         return UNNotificationCategory(
             identifier: "REMOTE_TOOL_APPROVAL",
-            actions: [approveAction, alwaysApproveAction, rejectAction],
+            actions: [approveAction, rejectAction],
             intentIdentifiers: [],
             options: []
         )

@@ -5,6 +5,28 @@ Ari Changelog
 --------------------
 * Licensing: trial registration now talks to the live Tessera worker host, and
   device activation uses the hardened v2 request that is bound to your license.
+* Security round 20 (the items that used to be left as decisions are built):
+  - New: a "Trust git in this folder" switch in Code Session settings, one per
+    folder. Until you turn it on, the agent's git commands and terminals in a
+    folder ask first. Approve All and remote approval never turn it on.
+  - New: a "clean_dependencies" tool. The agent can ask to delete node_modules,
+    .build, Pods and Carthage/Build; you see a card listing exactly the folders
+    and sizes, and only your own Approve in the app runs it.
+  - Private and on-device conversations now say, in the conversation, why
+    sub-agents and model-written summaries are not used there.
+  - Installing the Shell Helper no longer switches the sandbox to Extended on
+    its own; the approval notification no longer offers "Always Approve";
+    MCP and language servers start without secret-looking environment
+    variables; nested AGENTS.md and CLAUDE.md files are read with the same
+    checks as the root one; an unconfined dependency fetch card says that
+    package scripts run with your full access.
+  - Requests dispatched between your devices and remote approvals are now signed
+    with a key kept in iCloud Keychain and checked before anything runs; an
+    older Ari version on one of your devices must be updated to dispatch.
+  - web_fetch and the in-app browser now connect to the address they checked
+    (DNS pinning), so a site cannot change its address to reach your network.
+  - Downloaded on-device models are checked against a published checksum, and
+    the bundled model is fetched at a fixed revision.
 * Security round 19: a crafted git index can no longer hide an embedded
   repository by lying about file-name lengths; Draw Things video clips of the
   default size and larger are accepted again (the size limit now follows the

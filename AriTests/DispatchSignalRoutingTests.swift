@@ -449,17 +449,18 @@ final class RemoteApprovalNotificationTests: XCTestCase {
         XCTAssertFalse(manager.pendingRequests.contains { $0.id == theirs.id })
     }
 
-    func testTheApprovalCategoryCarriesItsThreeActions() {
+    func testTheApprovalCategoryCarriesItsTwoActions() {
         // The shape, not the registration: the system notification center is
         // slow to answer from a test host and adds nothing to this check.
         let category = RemoteApprovalManager.approvalCategory()
         XCTAssertEqual(category.identifier, "REMOTE_TOOL_APPROVAL")
         XCTAssertEqual(category.actions.map(\.identifier),
-                       ["REMOTE_APPROVE", "REMOTE_ALWAYS_APPROVE", "REMOTE_REJECT"])
-        XCTAssertEqual(category.actions.map(\.title), ["Approve", "Always Approve", "Reject"])
+                       ["REMOTE_APPROVE", "REMOTE_REJECT"])
+        XCTAssertFalse(category.actions.contains { $0.identifier == "REMOTE_ALWAYS_APPROVE" }, "a standing approval is never one tap on a notification")
+        XCTAssertEqual(category.actions.map(\.title), ["Approve", "Reject"])
         XCTAssertEqual(category.actions.last?.options.contains(.destructive), true)
         // Approving a Mac command from the lock screen must need Face ID / passcode.
-        for action in category.actions.prefix(2) {
+        for action in category.actions.prefix(1) {
             XCTAssertTrue(action.options.contains(.authenticationRequired), action.identifier)
         }
     }

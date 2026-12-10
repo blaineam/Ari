@@ -420,6 +420,17 @@ enum WorkspaceSeatbelt {
         return ["KEY", "TOKEN", "SECRET", "PASS", "CRED", "AUTH", "PRIVATE", "COOKIE", "BEARER"].contains { n.contains($0) }
     }
 
+    /// A child process environment without secrets (round 20): MCP stdio servers and language servers start with the
+    /// app's environment minus every variable whose name looks like a credential. Pure, so it is tested directly.
+    nonisolated static func scrubbedChildEnvironment(_ env: [String: String]) -> [String: String] {
+        let markers = ["KEY", "TOKEN", "SECRET", "PASS", "CRED", "AUTH", "PRIVATE", "COOKIE", "BEARER"]
+        return env.filter { name, _ in
+            let upper = name.uppercased()
+            if upper == "SSH_AUTH_SOCK" { return false }
+            return !markers.contains { upper.contains($0) }
+        }
+    }
+
     /// Shell text that unsets every exported secret, run INSIDE the confined shell (after the login shell has sourced
     /// its profile and exported them again).
     static let scrubEnvironmentPrelude =

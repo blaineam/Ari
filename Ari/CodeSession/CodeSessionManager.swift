@@ -222,7 +222,8 @@ class CodeSessionManager: ObservableObject {
             // Re-read from disk — only true when the current helper version is present.
             isShellHelperInstalled = ShellExecutor.isHelperInstalled
             if isShellHelperInstalled {
-                CodeSessionSandboxPolicy.mode = .extended
+                // The helper is installed but the mode is NOT switched to Extended: that is the unconfined path, and
+                // only the person picks it in the sandbox selector (round 20).
                 let path = ShellExecutor.helperScriptURL?.path ?? "(unknown path)"
                 workspaceFeedback = WorkspaceFeedback(
                     message: wasUpgrade
@@ -3651,9 +3652,12 @@ class CodeSessionManager: ObservableObject {
                     let rulesPath = dir == "." ? rulesFile : "\(dir)/\(rulesFile)"
                     let rulesKey = trackingKey(for: rulesPath)
                     guard !sessionInjectedRulePaths.contains(rulesKey) else { continue }
-                    if let (rulesWorkspace, _) = findWorkspace(for: rulesPath),
-                       let rulesContent = (try? rulesWorkspace.readRawFile(relativePath: rulesPath))?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) {
+                    // Round 20: the same vetted reader as the root rules (regular file, inside the workspace, not a
+                    // credential path, size-capped), and the text is capped, so a nested rules file that is a symlink to
+                    // a secret cannot be pulled into the prompt.
+                    if let (_, rulesRoot) = findWorkspace(for: rulesPath),
+                       let rawRules = Self.readRulesFile(rulesRoot.appendingPathComponent(rulesPath), within: rulesRoot) {
+                        let rulesContent = String(rawRules.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8000))
                         sessionInjectedRulePaths.insert(rulesKey)
                         let dirName = dir == "." ? workspaceURLs.first?.lastPathComponent ?? "workspace" : dir
                         result += "\n\n[Project Rules from \(dirName)/\(rulesFile)]\n\(rulesContent)\n[End Project Rules]"
