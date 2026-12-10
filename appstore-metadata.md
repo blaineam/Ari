@@ -50,10 +50,10 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• Security hardening: Code Session now checks every part of a chained shell command before approving it, links can no longer open your home or system folders as a workspace, and exported conversation pages no longer run HTML or scripts contained in a reply.
+• Security hardening: Code Session now checks every part of a chained shell command before approving it, links can no longer open your home or system folders as a workspace, and exported conversation pages no longer run HTML or scripts contained in a reply. A hostile project folder can no longer slip an embedded repository past the git check. Siri, Shortcuts and Lock Screen actions that look at or describe things now need the device unlocked. Sub-agents use only their own conversation's model provider. Bedrock model lists sign correctly again, a Draw Things server can no longer fill memory with an endless reply, Local AI image links never send your key to another address, and Draw Things video clips of the default size work again.
 
 ## whats_new_macos
-• Security hardening: Code Session now checks every part of a chained shell command before approving it, links can no longer open your home or system folders as a workspace, and exported conversation pages no longer run HTML or scripts contained in a reply.
+• Security hardening: Code Session now checks every part of a chained shell command before approving it, links can no longer open your home or system folders as a workspace, and exported conversation pages no longer run HTML or scripts contained in a reply. A hostile project folder can no longer slip an embedded repository past the git check. Siri, Shortcuts and Lock Screen actions that look at or describe things now need the device unlocked. Sub-agents use only their own conversation's model provider. Bedrock model lists sign correctly again, a Draw Things server can no longer fill memory with an endless reply, Local AI image links never send your key to another address, and Draw Things video clips of the default size work again.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
