@@ -154,6 +154,23 @@ final class SecurityRescan18Tests: XCTestCase {
         XCTAssertTrue(src.contains("willPerformHTTPRedirection"))
     }
 
+    /// Round 19: the cap follows the request, so a finished 49-frame 1280x720 float16 clip (about 271 MB) is accepted and a bomb is still refused.
+    func testDrawThingsCapFollowsTheExpectedTensor() throws {
+        let clip = 68 + 49 * 1280 * 720 * 6
+        XCTAssertGreaterThan(clip, DrawThingsFraming.maxFrameBytes)
+        let cap = DrawThingsFraming.frameCap(width: 1280, height: 720, frames: 49)
+        XCTAssertGreaterThanOrEqual(cap, 2 * clip)
+        var buffer = Data([0]); withUnsafeBytes(of: UInt32(clip).bigEndian) { buffer.append(contentsOf: $0) }
+        buffer.append(Data(count: 16))   // only the header and the start of the body: the frame is incomplete, not refused
+        XCTAssertEqual(try DrawThingsFraming.drain(&buffer, maxFrameBytes: cap).count, 0)
+        var refused = Data([0]); withUnsafeBytes(of: UInt32(clip).bigEndian) { refused.append(contentsOf: $0) }
+        XCTAssertThrowsError(try DrawThingsFraming.drain(&refused), "the default cap still refuses it")
+        XCTAssertEqual(DrawThingsFraming.frameCap(width: 512, height: 512, frames: 1), DrawThingsFraming.maxFrameBytes, "a small expected output keeps the 256 MiB floor")
+        XCTAssertEqual(DrawThingsFraming.frameCap(width: 16_384, height: 16_384, frames: 1_024, batch: 64), DrawThingsFraming.ceilingFrameBytes)
+        var bomb = Data([0]); withUnsafeBytes(of: UInt32(DrawThingsFraming.maxFrameBytes + 1).bigEndian) { bomb.append(contentsOf: $0) }
+        XCTAssertThrowsError(try DrawThingsFraming.drain(&bomb, maxFrameBytes: DrawThingsFraming.frameCap(width: 512, height: 512, frames: 1)))
+    }
+
     // MARK: MCP placeholder
 
     func testStdioPlaceholderURLNeverFails() {

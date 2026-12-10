@@ -430,7 +430,10 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
 
         let stream = try call(
             path: "\(validated.absoluteString)/ImageGenerationService/GenerateImage",
-            message: try proto.serializedData()
+            message: try proto.serializedData(),
+            maxFrameBytes: DrawThingsFraming.frameCap(
+                width: max(request.width, request.hiresFixWidth ?? 0), height: max(request.height, request.hiresFixHeight ?? 0),
+                frames: request.numFrames ?? 1, batch: request.batchSize)
         )
 
         var tracker = DrawThingsProgressTracker(
@@ -483,7 +486,7 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
     // MARK: Transport
 
     /// Performs a gRPC call and yields each response message as it arrives.
-    private func call(path: String, message: Data) throws -> AsyncThrowingStream<Data, Error> {
+    private func call(path: String, message: Data, maxFrameBytes: Int = DrawThingsFraming.maxFrameBytes) throws -> AsyncThrowingStream<Data, Error> {
         guard let url = URL(string: path) else { throw DrawThingsError.invalidServerURL }
 
         var httpRequest = URLRequest(url: url)
@@ -507,7 +510,7 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
         return AsyncThrowingStream { continuation in
             let queue = OperationQueue()
             queue.maxConcurrentOperationCount = 1
-            let delegate = DrawThingsStreamDelegate(continuation: continuation)
+            let delegate = DrawThingsStreamDelegate(continuation: continuation, maxFrameBytes: maxFrameBytes)
             let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
             let task = session.dataTask(with: httpRequest)
             continuation.onTermination = { _ in
@@ -535,6 +538,17 @@ enum DrawThingsFraming {
     /// A frame that announces more, or compressed data that inflates past it, ends the call: a hostile or broken server on the LAN could otherwise make
     /// the app buffer without limit.
     static let maxFrameBytes = 256 * 1024 * 1024
+    /// Largest cap ever used (the wire length is a UInt32; a finished video tensor can reach several hundred MB: 121 frames of 1280x720 float16 is about 669 MB).
+    static let ceilingFrameBytes = 2 * 1024 * 1024 * 1024
+
+    /// Round 19: the cap for one generation, from what the request should produce: twice the float16 RGB tensor (68-byte header plus
+    /// frames x height x width x 3 x 2), times the batch, never below 256 MiB and never above 2 GiB. A fixed 256 MiB refused the finished default
+    /// Wan clip (49 frames at 1280x720 is about 271 MB); a call whose expected output is small keeps the small cap, so a bomb is still refused.
+    static func frameCap(width: Int, height: Int, frames: Int, batch: Int = 1) -> Int {
+        let w = max(1, min(width, 16_384)), h = max(1, min(height, 16_384)), f = max(1, min(frames, 1_024)), b = max(1, min(batch, 64))
+        let (tensor, overflow) = (68 + f * h * w * 6).multipliedReportingOverflow(by: 2 * b)
+        return overflow ? ceilingFrameBytes : min(ceilingFrameBytes, max(maxFrameBytes, tensor))
+    }
 
     private static let compressedFlag: UInt8 = 0x01
     private static let trailersFlag: UInt8 = 0x80
@@ -549,7 +563,7 @@ enum DrawThingsFraming {
     }
 
     /// Pulls every complete frame out of `buffer`, leaving any partial tail.
-    static func drain(_ buffer: inout Data) throws -> [Frame] {
+    static func drain(_ buffer: inout Data, maxFrameBytes: Int = DrawThingsFraming.maxFrameBytes) throws -> [Frame] {
         var frames: [Frame] = []
         while buffer.count >= 5 {
             let flags = buffer[buffer.startIndex]
@@ -567,7 +581,7 @@ enum DrawThingsFraming {
             if flags & trailersFlag != 0 {
                 frames.append(.trailers(parseTrailers(payload)))
             } else if flags & compressedFlag != 0 {
-                guard let inflated = gunzip(payload) else {
+                guard let inflated = gunzip(payload, limit: maxFrameBytes) else {
                     throw DrawThingsError.compressionUnsupported
                 }
                 frames.append(.message(inflated))
@@ -601,7 +615,7 @@ enum DrawThingsFraming {
 
     /// gRPC's only widely used compressor. Servers honour our `identity`
     /// preference, but older builds ignore it.
-    static func gunzip(_ data: Data) -> Data? {
+    static func gunzip(_ data: Data, limit: Int = DrawThingsFraming.maxFrameBytes) -> Data? {
         guard data.count > 18, data[data.startIndex] == 0x1F, data[data.startIndex + 1] == 0x8B else {
             return nil
         }
@@ -620,7 +634,7 @@ enum DrawThingsFraming {
         if flags & 0x02 != 0 { index += 2 }
 
         guard index < data.endIndex - 8 else { return nil }
-        return inflateBounded(Data(data[index..<(data.endIndex - 8)]), limit: maxFrameBytes)
+        return inflateBounded(Data(data[index..<(data.endIndex - 8)]), limit: limit)
     }
 
     /// Inflates raw deflate data, giving up (nil) when the output would pass `limit` bytes or the data is corrupt.
@@ -666,8 +680,11 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
     /// Whether the server has said anything at all on this connection.
     private var receivedAnyData = false
 
-    init(continuation: AsyncThrowingStream<Data, Error>.Continuation) {
+    private let maxFrameBytes: Int
+
+    init(continuation: AsyncThrowingStream<Data, Error>.Continuation, maxFrameBytes: Int) {
         self.continuation = continuation
+        self.maxFrameBytes = maxFrameBytes
     }
 
     func urlSession(
@@ -707,7 +724,7 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
         receivedAnyData = true
         buffer.append(data)
         do {
-            for frame in try DrawThingsFraming.drain(&buffer) {
+            for frame in try DrawThingsFraming.drain(&buffer, maxFrameBytes: maxFrameBytes) {
                 switch frame {
                 case .message(let message):
                     continuation.yield(message)
