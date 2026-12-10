@@ -1102,6 +1102,16 @@ do {
     check9("R17 EXPLOIT a full table of young entries still records a new prompt (old code returned now without recording)", table[victim] == t1 && table.count == 512)
     let t2 = DispatchQueueProcessor.recordFirstSeen(&table, id: victim, now: now.addingTimeInterval(7200), timeout: 3600, capacity: 512)
     check9("R17 EXPLOIT and its first-seen time is kept, so it ages out (judged stale after the timeout)", t2 == t1 && now.addingTimeInterval(7200).timeIntervalSince(t2) > 3600)
+    // Round 18: a flood of fresh forged ids must not evict the legitimately OLDEST entry (its clock is the one nearest the stale threshold).
+    var flood: [UUID: Date] = [:]
+    let legit = UUID(), legitSeen = now.addingTimeInterval(-3000)
+    flood[legit] = legitSeen
+    for i in 0..<511 { flood[UUID()] = now.addingTimeInterval(Double(-i)) }
+    for _ in 0..<600 { _ = DispatchQueueProcessor.recordFirstSeen(&flood, id: UUID(), now: now, timeout: 3600, capacity: 512) }
+    check9("R18 EXPLOIT 600 forged ids do not evict (and so do not reset) the oldest legitimate first-seen entry", flood[legit] == legitSeen && flood.count == 512)
+    let later = now.addingTimeInterval(900)
+    let again = DispatchQueueProcessor.recordFirstSeen(&flood, id: legit, now: later, timeout: 3600, capacity: 512)
+    check9("R18 EXPLOIT so the oldest prompt keeps its original clock and is judged stale on time", again == legitSeen && later.timeIntervalSince(again) > 3600)
 }
 #endif
 

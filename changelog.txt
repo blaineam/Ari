@@ -3,6 +3,25 @@ Ari Changelog
 
 7.5.2
 --------------------
+* Security round 18 (the close-out round of this audit):
+  - Fixed: a hostile project folder could hide an embedded repository from
+    Ari's git check by choosing the wrong hash format in its own git settings,
+    so a read-only git command there was approved without asking. The check no
+    longer reads that setting.
+  - Behaviour you will notice: Siri, Shortcuts and the Lock Screen control for
+    "Look at Something", "Describe a Look for Luma" and "Write a Luma Recipe"
+    now need the device unlocked, like the other Ari shortcuts.
+  - Fixed: a subagent could use the model provider of a different
+    conversation running at the same time (for example a private one using a
+    cloud provider). Each conversation's subagents use only its own provider.
+  - Fixed: Bedrock (AWS keys) model lists and model ids containing a colon
+    failed to sign; Local AI image links that point to another port or to http
+    no longer receive your key; a Draw Things server can no longer fill memory
+    with an endless or compressed-bomb reply, and its redirects are not followed.
+  - Fixed: a crash when editing a command-line MCP server whose name has
+    unusual characters, a crash on a misaligned network frame from a peer, a
+    second Mac window removing the first window's sync listeners, and a
+    language server that could be started twice after a crash.
 * Security round 17: the first review that read all of the chat screen, and the
   fixes it led to.
   - Fixed: the app did not compile since round 16 (a loop in the MCP stdio

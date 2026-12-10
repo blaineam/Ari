@@ -979,11 +979,14 @@ class DispatchQueueProcessor: ObservableObject {
 
     /// The first-seen time of `id`, recording it. Round 17: a full table used to return `now` WITHOUT recording the id (512 future-dated prompts from
     /// a hostile peer made every later one "first seen now" on every call, so it was never judged stale). Entries past twice the timeout go first;
-    /// if the table is still full the OLDEST entry is dropped so the new id always gets a recorded time.
+    /// if the table is still full the NEWEST entry is dropped so the new id always gets a recorded time (round 18: it was the OLDEST, so 512 forged
+    /// ids evicted the legitimately oldest prompt, the one nearest its stale threshold, and reset its clock on every call). The entries closest to being
+    /// reaped keep their clocks; a flood can only churn the newest slots. Residual: a hostile peer that keeps flooding fresh ids can still keep a
+    /// brand-new date-less prompt from ever aging, but cannot reset an older one (it needs a device on the user's own iCloud account).
     nonisolated static func recordFirstSeen(_ table: inout [UUID: Date], id: UUID, now: Date, timeout: TimeInterval, capacity: Int) -> Date {
         if let d = table[id] { return min(d, now) }
         if table.count >= capacity { table = table.filter { now.timeIntervalSince($0.value) < 2 * timeout } }
-        while table.count >= capacity, let oldest = table.min(by: { $0.value < $1.value })?.key { table.removeValue(forKey: oldest) }
+        while table.count >= capacity, let newest = table.max(by: { $0.value < $1.value })?.key { table.removeValue(forKey: newest) }
         table[id] = now
         return now
     }

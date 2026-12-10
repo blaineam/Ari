@@ -62,5 +62,10 @@ MainActor.assumeIsolated {
     UserDefaults.standard.removeObject(forKey: hkey)
     UserDefaults.standard.removeObject(forKey: key)
 }
+// Round 18: a stdio server name that is not URL-safe must not crash the edit sheet (the placeholder URL was force-unwrapped).
+for name in ["xcode", "My Server", "50%", "naïve", "日本語", "a b/c", ""] {
+    let url = MCPServerConfig.stdioPlaceholderURL(name: name)
+    check("R18 EXPLOIT stdio placeholder URL for \(name.debugDescription) is built, never nil", url.scheme == "mcp" && url.host == "stdio")
+}
 print(failures == 0 ? "ALL PASS (\(total) cases)" : "FAILURES: \(failures) of \(total) cases")
 exit(failures == 0 ? 0 : 1)

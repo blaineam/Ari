@@ -296,8 +296,12 @@ struct AWSSigV4Signer {
 
         // Build canonical request
         let method = request.httpMethod ?? "POST"
-        let canonicalURI = request.url?.path ?? "/"
-        let canonicalQueryString = request.url?.query ?? ""
+        // Round 18: the canonical path and query follow the SigV4 rules (see `canonicalURI` / `canonicalQueryString`); the raw `url.query` was signed
+        // unsorted, so a request with more than one parameter out of alphabetical order, and a model id containing ':' (an inference-profile ARN), failed
+        // with SignatureDoesNotMatch.
+        let components = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        let canonicalURI = Self.canonicalURI(percentEncodedPath: components?.percentEncodedPath ?? "/")
+        let canonicalQueryString = Self.canonicalQueryString(percentEncodedQuery: components?.percentEncodedQuery)
 
         // Signed headers
         var signedHeaderNames = ["content-type", "host", "x-amz-content-sha256", "x-amz-date"]
@@ -353,6 +357,43 @@ struct AWSSigV4Signer {
         // Build authorization header
         let authorization = "AWS4-HMAC-SHA256 Credential=\(credentials.accessKeyID)/\(credentialScope), SignedHeaders=\(signedHeadersString), Signature=\(signature)"
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    }
+
+    // MARK: - Canonical request pieces
+
+    /// URI-encodes with SigV4's unreserved set (A-Z a-z 0-9 - _ . ~); everything else, including `/`, `:` and `%`, becomes `%XX`.
+    static func sigV4Encode(_ text: String) -> String {
+        var out = ""
+        for byte in text.utf8 {
+            switch byte {
+            case 0x41...0x5A, 0x61...0x7A, 0x30...0x39, 0x2D, 0x5F, 0x2E, 0x7E: out.append(Character(UnicodeScalar(byte)))
+            default: out += String(format: "%%%02X", byte)
+            }
+        }
+        return out
+    }
+
+    /// The canonical URI for a service other than S3: the path as sent (still percent-encoded), each segment URI-encoded once more, `/` kept.
+    static func canonicalURI(percentEncodedPath: String) -> String {
+        guard !percentEncodedPath.isEmpty else { return "/" }
+        return percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map { sigV4Encode(String($0)) }.joined(separator: "/")
+    }
+
+    /// The canonical query string: every `name=value` pair decoded (a `+` is a space, as AWS reads it), URI-encoded, sorted by encoded name then value,
+    /// joined with `&`. A name with no `=` has an empty value.
+    static func canonicalQueryString(percentEncodedQuery: String?) -> String {
+        guard let query = percentEncodedQuery, !query.isEmpty else { return "" }
+        func decode(_ s: Substring) -> String {
+            let spaced = s.replacingOccurrences(of: "+", with: " ")
+            return spaced.removingPercentEncoding ?? spaced
+        }
+        var pairs: [(String, String)] = []
+        for part in query.split(separator: "&", omittingEmptySubsequences: true) {
+            let kv = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            pairs.append((sigV4Encode(decode(kv[0])), sigV4Encode(kv.count > 1 ? decode(kv[1]) : "")))
+        }
+        pairs.sort { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }
+        return pairs.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
     }
 
     // MARK: - Crypto Helpers

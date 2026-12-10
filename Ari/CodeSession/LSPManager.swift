@@ -658,13 +658,13 @@ final class LSPManager {
             throw LSPError.serverNotFound("No LSP server configured for '.\(ext)' files")
         }
         let lang = ext.lowercased()
-        if let existing = instances[lang] {
-            if !existing.hasExited { return existing }
-            instances[lang] = nil   // the server died: start a new one
-            await existing.shutdown()
-        }
+        if let existing = instances[lang], !existing.hasExited { return existing }
+        // Round 18: the dead server (if any) is replaced in the table BEFORE anything is awaited. It used to be cleared, then shut down with an await, so a
+        // second concurrent call entered the gap, started its own server, and the first call's replacement overwrote it (a leaked server process).
+        let dead = instances[lang]
         let inst = LSPInstance(language: lang, workspaceURL: workspaceURL)
         instances[lang] = inst
+        await dead?.shutdown()
         do {
             try await inst.start(config: config)
         } catch {
@@ -679,10 +679,12 @@ final class LSPManager {
     // MARK: - Session Lifecycle
 
     func shutdownAll() async {
-        for inst in instances.values {
+        // Round 18: snapshot and clear first, so an instance added while a shutdown is awaited is kept (and shut down by the next call), not dropped unstopped.
+        let all = Array(instances.values)
+        instances = [:]
+        for inst in all {
             await inst.shutdown()
         }
-        instances = [:]
     }
 
     func notifyFileSaved(path: String) {

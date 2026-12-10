@@ -292,7 +292,7 @@ class CodeSessionManager: ObservableObject {
     var subagentSystemPromptOverride: String?
 
     /// Where a subagent started by one conversation's tool call may send its text (round 18).
-    /// Rounds 7 to 17 kept this as two variables on the manager (`preferredSubagentProvider`, `derivedCloudCallsAllowed`) that each turn overwrote, so a
+    /// Rounds 7 to 17 kept this as two variables on the manager that each turn overwrote, so a
     /// private or on-device conversation's subagent could read the provider a cloud conversation had just written (two runs share one manager: the user's
     /// own run and a dispatched one). It is now a task-local set around the tool execution of ONE conversation's turn (`executeApprovedToolCalls` in
     /// ChatView), so a subagent sees only the route of the call tree it was started from. `provider` is nil when that conversation must not cause any

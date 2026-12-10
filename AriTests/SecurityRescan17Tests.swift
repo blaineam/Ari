@@ -171,7 +171,7 @@ final class SecurityRescan17Tests: XCTestCase {
 
     func testChatViewObserversAreRegisteredOnce() throws {
         let chat = try source("ChatUI/ChatView.swift")
-        XCTAssertTrue(chat.contains("ChatViewObservers.shared.removeAll()"))
+        XCTAssertTrue(chat.contains("ChatViewObservers.shared.removeAll(owner: observerOwner)"))
         XCTAssertFalse(chat.contains("            NotificationCenter.default.addObserver(\n                forName: .cloudKitConversationSyncSignal"))
     }
 
