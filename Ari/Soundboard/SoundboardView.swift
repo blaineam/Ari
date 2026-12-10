@@ -956,7 +956,7 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
     private static let muteScript = "document.querySelectorAll('audio').forEach(function (a) { a.muted = true; });"
 
     /// How a page is loaded; tests replace it so nothing reaches the network.
-    nonisolated(unsafe) static var loadPage: (WKWebView, URL) -> Void = { view, url in
+    static var loadPage: @MainActor (WKWebView, URL) -> Void = { view, url in
         view.load(URLRequest(url: url))
     }
 
@@ -993,8 +993,8 @@ final class SunoWebPlayer: NSObject, ObservableObject, WKScriptMessageHandler, W
         Self.loadPage(view, URL(string: "about:blank")!)
     }
 
-    nonisolated func userContentController(_ controller: WKUserContentController,
-                                           didReceive message: WKScriptMessage) {
+    func userContentController(_ controller: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
         guard message.name == "ariEnded", let word = message.body as? String,
               let source = message.webView else { return }
         let sender = ObjectIdentifier(source)
