@@ -80,12 +80,13 @@ enum MediaModelSource: Sendable, Equatable {
     case zip(URL, bytes: Int)
     /// Loose files in a Hugging Face repository, pulled as a snapshot. No exact
     /// total is knowable up front, so this one is only an estimate for display.
-    case repositoryFolder(repository: String, matching: String, approximateBytes: Int)
+    /// `commit` is the repository revision (a full commit hash, never a branch) that is fetched: the files are whatever that commit holds.
+    case repositoryFolder(repository: String, commit: String, matching: String, approximateBytes: Int)
 
     var approximateBytes: Int {
         switch self {
         case .zip(_, let bytes): return bytes
-        case .repositoryFolder(_, _, let bytes): return bytes
+        case .repositoryFolder(_, _, _, let bytes): return bytes
         }
     }
 }
@@ -135,7 +136,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-x4plus.mlmodel.zip")!, bytes: 31_030_120),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
-        role: .upscale
+        role: .upscale,
+        sha256: "4274692712ceaaa6f82b88db759a1d15899c0d5b6bab898beae0aa45b8f9f4fd"
     )
 
     /// The same network trained on illustration, which keeps flat colour flat
@@ -147,7 +149,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-anime.mlmodel.zip")!, bytes: 8_306_306),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
-        role: .upscale
+        role: .upscale,
+        sha256: "53cf3c2033db9f1b9d815f9da957ea403d4d007d85cf8e207c01b55a3aa1e7fa"
     )
 
     /// Denoising that doesn't change the size. Small enough that the download
@@ -159,7 +162,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/DnCNN-color.mlmodel.zip")!, bytes: 1_224_755),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "GPL-3.0 (DnCNN)",
-        role: .denoise
+        role: .denoise,
+        sha256: "4ff62befe4680423b121b62f20a0e5168a8c6bd511d69e9394101c60c56d56ef"
     )
 
     /// The restorer for real photographic noise.
@@ -176,7 +180,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://github.com/blaineam/ari-media-models/releases/download/nafnet-v1/NAFNet-Denoise.mlpackage.zip")!, bytes: 108_406_255),
         sourcePage: URL(string: "https://github.com/blaineam/ari-media-models")!,
         licence: "MIT (NAFNet)",
-        role: .denoise
+        role: .denoise,
+        sha256: "999cf6517c3415c0eb06e3ace701d1005fce3ba6269277e2d74ccbe34b01559b"
     )
 
     /// The same network as the denoiser, trained on camera shake rather than
@@ -190,7 +195,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://github.com/blaineam/ari-media-models/releases/download/nafnet-v1/NAFNet-Deblur.mlpackage.zip")!, bytes: 63_621_338),
         sourcePage: URL(string: "https://github.com/blaineam/ari-media-models")!,
         licence: "MIT (NAFNet)",
-        role: .deblur
+        role: .deblur,
+        sha256: "d9103b4ce3608b1a8472a59ed897b5b08a72d3af64b7d2d33fd5cf619fc45db5"
     )
 
     /// Faces are where an upscaler's guesses are most obvious, so they get
@@ -202,7 +208,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/FaceRestore-lite.mlmodel.zip")!, bytes: 3_565_183),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "Apache-2.0 (GFPGAN lineage)",
-        role: .restoreFaces
+        role: .restoreFaces,
+        sha256: "b1bf3817d8cef0b282005819fa88ab3fd1d08c59f33b8431f8264a12b577c917"
     )
 
     /// Colour for a black-and-white picture: DDColor (2023), which sees the
@@ -233,7 +240,8 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml/resolve/main/SIGGraph17Colorizer.mlpackage.zip")!, bytes: 62_902_523),
         sourcePage: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml")!,
         licence: "MIT (Zhang et al. colorization)",
-        role: .colorize
+        role: .colorize,
+        sha256: "691e7feb36a58ae9f8e5392a75eddaef56964ea237be86e1d53e8a2fdab96b9c"
     )
 
     /// Fills in scratches, tears, creases and spots on a scanned photograph.
@@ -246,6 +254,7 @@ enum MediaModelCatalog {
         purpose: "Fills in scratches, tears and spots on a scanned photograph.",
         source: .repositoryFolder(
             repository: "mlboydaisuke/LaMa-CoreML",
+            commit: "5ed76e3799ab4cad31381750d29880c267477e18",
             matching: "LaMa.mlpackage/*",
             approximateBytes: 216_000_000
         ),
@@ -471,6 +480,10 @@ final class MediaModelStore: ObservableObject {
         currentRecords[model.id] = true
     }
 
+    nonisolated static func isFullCommitHash(_ s: String) -> Bool {
+        s.count == 40 && s.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
     nonisolated static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -518,8 +531,8 @@ final class MediaModelStore: ObservableObject {
         downloadProgress[model.id] = 0
         defer { downloadProgress[model.id] = nil }
 
-        if case .repositoryFolder(let repository, let matching, _) = model.source {
-            try await installFromRepository(model, repository: repository, matching: matching)
+        if case .repositoryFolder(let repository, let commit, let matching, _) = model.source {
+            try await installFromRepository(model, repository: repository, commit: commit, matching: matching)
             writeRecord(for: model, archiveSHA256: nil)
             installedRevision += 1
             return destination
@@ -541,7 +554,8 @@ final class MediaModelStore: ObservableObject {
         }
 
         // A copy that is the right size but not the published bytes is
-        // refused too, when the publisher's hash is known.
+        // refused too (round 20: every catalogue zip now carries a pinned
+        // SHA-256, and a test keeps it that way).
         var archiveSHA256: String?
         if model.sha256 != nil || model.revision > 0 {
             let digest = await Task.detached(priority: .userInitiated) { Self.sha256Hex(archive) }.value
@@ -591,8 +605,10 @@ final class MediaModelStore: ObservableObject {
     /// pruned — the same residue that made a diffusion model look installed
     /// twice until it was cleaned up.
     private func installFromRepository(
-        _ model: MediaModel, repository: String, matching: String
+        _ model: MediaModel, repository: String, commit: String, matching: String
     ) async throws {
+        // A branch name is a moving target: only a full commit hash is fetched.
+        guard Self.isFullCommitHash(commit) else { throw MediaModelError.downloadFailed("\(repository) is not pinned to a commit") }
         let staging = directory.appendingPathComponent("staging-\(model.id)", isDirectory: true)
         try? FileManager.default.removeItem(at: staging)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -606,7 +622,7 @@ final class MediaModelStore: ObservableObject {
         let downloaded: URL
         do {
             downloaded = try await hub.snapshot(
-                from: Hub.Repo(id: repository), matching: [matching]
+                from: Hub.Repo(id: repository), revision: commit, matching: [matching]
             ) { fraction in
                 reporter.report(fraction.fractionCompleted)
             }

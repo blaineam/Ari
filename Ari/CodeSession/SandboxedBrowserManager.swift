@@ -17,6 +17,7 @@
 import Foundation
 import SwiftUI
 import WebKit
+import Network
 #if os(iOS)
 import UIKit
 #endif
@@ -241,6 +242,10 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         // Don't keep any persistent cookies / cache — feature is for live preview only.
         // Each tab gets its own non-persistent store so tabs don't share cookies.
         config.websiteDataStore = .nonPersistent()
+        // Round 20: DNS pinning for the page itself. Every connection the web view makes (navigations, redirects, subresources, iframes) goes through a
+        // loopback CONNECT proxy that resolves the name once, vets every address and dials the vetted address, so DNS rebinding cannot steer the page
+        // to a private address. If the proxy cannot start, the web view is pointed at a dead loopback port: it loads nothing (fail closed).
+        Self.applyPinningProxy(to: config.websiteDataStore)
         // Disable JS-driven navigation to non-loopback URLs at the data-detector layer too.
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
 
@@ -658,6 +663,13 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             return "Refusing to fetch a loopback, private or local-network address (\(host)). Use run_command or the browser for local services."
         }
         return nil
+    }
+
+    /// Route a web view's data store through `PinningProxy` (round 20). `nonisolated` so tests can call it on any store.
+    nonisolated static func applyPinningProxy(to store: WKWebsiteDataStore) {
+        let port = PinningProxy.shared.start() ?? 1   // port 1: nothing listens, every load fails
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: NWEndpoint.Port(rawValue: port) ?? 1)
+        store.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: endpoint)]
     }
 
     /// True for a public-internet HTTPS URL that Open Web mode may load.

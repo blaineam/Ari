@@ -350,6 +350,7 @@ final class RemoteApprovalNotificationTests: XCTestCase {
                 RemoteApprovalRequest.RemoteToolCall(tool: "run_command", description: "Run step \($0)", command: "make \($0)")
             })
         r.response = response
+        r.signForTest()
         created.append(r.id)
         return r
     }

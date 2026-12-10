@@ -192,7 +192,7 @@ final class DispatchQueueProcessingTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         for p in prompts {
-            try encoder.encode(p).write(to: fileURL(p.id))
+            try encoder.encode(p.signedAsSender).write(to: fileURL(p.id))
         }
     }
 

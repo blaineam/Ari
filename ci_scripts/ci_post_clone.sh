@@ -57,7 +57,24 @@ mkdir -p "$MODEL_DIR"
 
 echo "==> Downloading Gemma 4 E2B MLX model..."
 
-HF_BASE="https://huggingface.co/mlx-community/gemma-4-e2b-it-4bit/resolve/main"
+# Round 20: pinned to one commit of the repository (never "main") and every file is checked against a SHA-256 before the build continues. The two
+# large files' hashes are the ones Hugging Face publishes for that commit (git-lfs oid); the small files were hashed when the commit was reviewed.
+# To move to a newer revision: pick the commit, download the files, update GEMMA_REVISION and every hash below in ONE commit.
+GEMMA_REVISION="238767527555cb75a05732a84dff5d6ba0dd6809"
+HF_BASE="https://huggingface.co/mlx-community/gemma-4-e2b-it-4bit/resolve/$GEMMA_REVISION"
+gemma_sha256() {
+    case "$1" in
+        config.json) echo 6397cb6eca41b911d1dcab74e17941351057bd759284052a2331918ff6f9246c;;
+        generation_config.json) echo d4226bbe3117d2d253ba4609720ba82c6c4ce4627a9a6ae05387c78983ac03de;;
+        model.safetensors) echo 038e39a37a7667373d2c3991375446b10c96ae1d717a68674870343db376b76e;;
+        model.safetensors.index.json) echo edb157dbf495e23f37377af4a628a9ad13c4ee7937f93ccb36ec9e9a19940f16;;
+        processor_config.json) echo de3e580aebdc98272d4c4547daffe6525fcbae18a83a0e0bcf0d7444d4ee6f37;;
+        tokenizer.json) echo cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f;;
+        tokenizer_config.json) echo 080d9e1aff284e2f6043889cd05367966f7c7b80e025fbc0b06745e218158656;;
+        chat_template.jinja) echo 2f1b4d75d067bae3fe44e676721c7f077d243bc007156cb9c2f8b5836613d082;;
+        *) echo "";;
+    esac
+}
 for f in config.json generation_config.json model.safetensors model.safetensors.index.json \
          processor_config.json tokenizer.json tokenizer_config.json chat_template.jinja; do
     echo "  Downloading $f..."
@@ -68,6 +85,13 @@ for f in config.json generation_config.json model.safetensors model.safetensors.
          --retry 5 --retry-delay 3 --retry-all-errors \
          --connect-timeout 30 --max-time 1800 \
          "$HF_BASE/$f" -o "$MODEL_DIR/$f"
+    want="$(gemma_sha256 "$f")"
+    got="$(shasum -a 256 "$MODEL_DIR/$f" | cut -d' ' -f1)"
+    if [ -z "$want" ] || [ "$want" != "$got" ]; then
+        echo "error: $f does not match the pinned SHA-256 (wanted '$want', got '$got'); refusing to build with an unverified model" >&2
+        rm -f "$MODEL_DIR/$f"
+        exit 1
+    fi
 done
 
 echo "==> Model ready ($(du -sh "$MODEL_DIR" | cut -f1))"

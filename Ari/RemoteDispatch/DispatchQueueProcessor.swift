@@ -636,6 +636,14 @@ class DispatchQueueProcessor: ObservableObject {
     func enqueue(_ prompt: QueuedPrompt) {
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
+        // Round 20: every queue file is signed by its sender and checked before it runs. No key (iCloud Keychain not available or not synced yet)
+        // means the prompt is recorded as failed with the reason, never sent unsigned.
+        if !newPrompt.sign() {
+            newPrompt.status = .failed
+            newPrompt.error = "Not sent: this device could not sign the request (iCloud Keychain is unavailable or has not synced yet). Check that iCloud Keychain is on, then try again."
+            newPrompt.completedAt = Date()
+            DispatchDiagnosticLog.log("FAILED \(newPrompt.id): could not sign (no device signing key)")
+        }
         admitThroughStopMarker(newPrompt)
         savePrompt(newPrompt)  // savePrompt handles encryption for private conversations
         print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
@@ -1672,6 +1680,18 @@ class DispatchQueueProcessor: ObservableObject {
             return true
         }
 
+        // Round 20: the signature comes first. The source device id is a string anyone who can write the container can copy; only a device holding
+        // the account's signing key can produce a valid signature for it. Unsigned, altered and forged prompts fail closed.
+        guard prompt.hasValidSignature else {
+            var rejected = prompt
+            rejected.status = .failed
+            rejected.error = "Rejected: the request's signature is missing or does not match (an older app version, a changed file, or a device without this account's iCloud Keychain key)."
+            rejected.completedAt = Date()
+            updatePrompt(rejected)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): signature missing or invalid (source \(prompt.sourceDeviceID ?? "nil"))")
+            return true
+        }
+
         // Verify the prompt comes from an authorized (registered) device
         guard isAuthorizedDevice(prompt.sourceDeviceID) else {
             var rejected = prompt
@@ -1877,11 +1897,13 @@ class DispatchQueueProcessor: ObservableObject {
                 expandedPrompt = expandedPrompt.replacingOccurrences(of: "{\(variable)}", with: valueSet[i])
             }
 
-            var iterationPrompt = prompt
+            // Round 20: the queue file keeps the prompt the sender signed (only progress is written back); the expanded text is for this run only.
+            var progressed = prompt
+            progressed.currentIteration = index + 1
+            progressed.progress = Double(index) / Double(total)
+            updatePrompt(progressed)
+            var iterationPrompt = progressed
             iterationPrompt.prompt = expandedPrompt
-            iterationPrompt.currentIteration = index + 1
-            iterationPrompt.progress = Double(index) / Double(total)
-            updatePrompt(iterationPrompt)
 
             if let conversationID = prompt.conversationID,
                let execute = onExecutePrompt {
@@ -1997,7 +2019,7 @@ class DispatchQueueProcessor: ObservableObject {
     #if os(macOS)
     private func processCodeSessionControl(_ control: QueuedPrompt.CodeSessionControl, prompt: inout QueuedPrompt) async {
         // Code session controls require stricter authorization — device must be online
-        guard isAuthorizedForControl(prompt.sourceDeviceID) else {
+        guard prompt.hasValidSignature, isAuthorizedForControl(prompt.sourceDeviceID) else {
             prompt.status = .failed
             prompt.error = "Rejected: device not authorized for code session control"
             prompt.completedAt = Date()

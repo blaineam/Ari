@@ -27,6 +27,31 @@ struct RemoteApprovalRequest: Codable {
     /// Response from the dispatcher (nil = not yet responded)
     var response: ApprovalResponse?
 
+    /// Round 20: HMAC by `executorDeviceID` over the request (see `requestPayload`); the phone shows no request whose signature fails.
+    var signature: String? = nil
+    /// Round 20: HMAC by `sourceDeviceID` (the dispatcher that answers) over the request AND the answer; the Mac acts on no response whose signature fails.
+    var responseSignature: String? = nil
+
+    /// What the executor signs: who, when, and every call (tool, headline, command, path, digest) the request asks to approve.
+    var requestPayload: Data {
+        var f: [String] = ["ari.approval-request.v1", id.uuidString, conversationID.uuidString, sourceDeviceID, executorDeviceID,
+                           String(Int64(createdAt.timeIntervalSince1970.rounded(.down)))]
+        for c in toolCalls { f += [c.tool, c.description, c.path ?? "-", c.command ?? "-", c.digest ?? "-", c.summary ?? "-", String(c.omittedCharacters ?? -1)] }
+        return DeviceSigning.canonical(f)
+    }
+    /// What the dispatcher signs: the request payload plus the answer.
+    func responsePayload(_ answer: ApprovalResponse) -> Data {
+        DeviceSigning.canonical(["ari.approval-response.v1", answer.rawValue, DeviceSigning.sha256Hex(requestPayload)])
+    }
+    var hasValidRequestSignature: Bool {
+        DeviceSigning.verify(signature, payload: requestPayload, purpose: .approvalRequest, from: executorDeviceID)
+    }
+    /// A response is genuine only when it was signed by the dispatcher the request names, for exactly this request and answer.
+    var hasValidResponseSignature: Bool {
+        guard let response else { return false }
+        return DeviceSigning.verify(responseSignature, payload: responsePayload(response), purpose: .approvalResponse, from: sourceDeviceID)
+    }
+
     struct RemoteToolCall: Codable {
         var tool: String
         var description: String      // Human-readable summary (e.g. "Edit src/main.swift")
@@ -160,13 +185,19 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             )
         }
 
-        let request = RemoteApprovalRequest(
+        var request = RemoteApprovalRequest(
             conversationID: conversationID,
             sourceDeviceID: sourceDeviceID,
             executorDeviceID: DeviceIdentification.deviceID,
             executorDeviceName: DeviceIdentification.deviceName,
             toolCalls: remoteToolCalls
         )
+        // Round 20: signed by this device. Without a signing key the request is not posted (the phone would not show it, and nothing would approve it).
+        guard let requestSignature = DeviceSigning.sign(request.requestPayload, purpose: .approvalRequest, as: request.executorDeviceID) else {
+            print("❌ [RemoteApproval] Not posting approval request: no device signing key (iCloud Keychain unavailable or not synced)")
+            return request.id
+        }
+        request.signature = requestSignature
 
         postedRequests = postedRequests.filter { Date().timeIntervalSince($0.value) < 300 }
         postedRequests[request.id] = Date()
@@ -247,6 +278,12 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         return true
     }
 
+    /// Round 20: the answer was signed by the dispatcher the request names, over this very request and answer, and the request itself was signed by its
+    /// executor. Every consumer of a response file checks this BEFORE `responseApplies`; an unsigned, altered or forged file is never acted on.
+    static func responseIsAuthentic(_ request: RemoteApprovalRequest) -> Bool {
+        request.response != nil && request.hasValidRequestSignature && request.hasValidResponseSignature
+    }
+
     /// Whether a response file may be applied to the calls pending NOW: it is the very
     /// request this Mac posted (id), still fresh (the 300 s the receiving side already
     /// enforces), for this conversation and executor, and it names exactly the pending
@@ -284,6 +321,13 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         }
 
         if let response = request.response {
+            // Round 20: a response counts only if the dispatcher named in the request signed it (the file is writable by anything that can write
+            // the iCloud container). A forged answer is deleted and ignored; the real one can still arrive.
+            guard request.id == requestID, request.hasValidRequestSignature, request.hasValidResponseSignature else {
+                print("🔔 [RemoteApproval] Ignored a response for \(requestID): signature missing or invalid")
+                try? FileManager.default.removeItem(at: url)
+                return nil
+            }
             // Clean up the file after reading the response
             try? FileManager.default.removeItem(at: url)
             postedRequests[requestID] = nil
@@ -332,6 +376,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
             // Only process requests targeting this device (we're the source/dispatcher)
             if request.sourceDeviceID == myDeviceID, request.response == nil {
+                guard request.hasValidRequestSignature else { print("🔔 [RemoteApproval] Ignored an unsigned or forged request"); return }
                 // Skip if older than 5 minutes (stale)
                 guard Date().timeIntervalSince(request.createdAt) < 300 else { return }
 
@@ -346,6 +391,9 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             // Check if this is a response to one of our approval requests (Mac-side)
             // The executor device gets the response payload directly
             if request.executorDeviceID == myDeviceID, request.response != nil {
+                guard request.hasValidRequestSignature, request.hasValidResponseSignature else {
+                    print("🔔 [RemoteApproval] Ignored a response for \(request.id): signature missing or invalid"); return
+                }
                 guard acceptsResponse(for: request.id, payloadBytes: data.count) else {
                     print("🔔 [RemoteApproval] Ignored a response for \(request.id): not a request this Mac is waiting on")
                     return
@@ -407,6 +455,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
             // Only show requests targeting this device (we're the source/dispatcher)
             guard request.sourceDeviceID == myDeviceID else { continue }
+            // Round 20: and only requests the executor signed.
+            guard request.hasValidRequestSignature else { print("🔔 [RemoteApproval] Ignored an unsigned or forged request file \(fileURL.lastPathComponent)"); continue }
 
             // Skip if already responded
             guard request.response == nil else { continue }
@@ -468,7 +518,18 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             return
         }
 
+        // Round 20: only a request the executor signed is answered, and the answer is signed by this device.
+        guard request.hasValidRequestSignature, request.sourceDeviceID == DeviceIdentification.deviceID else {
+            print("❌ [RemoteApproval] Not answering \(requestID): the request is not signed by its executor")
+            pendingRequests.removeAll { $0.id == requestID }
+            return
+        }
         request.response = response
+        guard let answerSignature = DeviceSigning.sign(request.responsePayload(response), purpose: .approvalResponse, as: DeviceIdentification.deviceID) else {
+            print("❌ [RemoteApproval] Not answering \(requestID): no device signing key")
+            return
+        }
+        request.responseSignature = answerSignature
 
         do {
             let data = try JSONEncoder().encode(request)

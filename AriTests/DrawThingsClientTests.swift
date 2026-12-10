@@ -591,8 +591,9 @@ final class MediaModelTests: XCTestCase {
                     "\(model.id)'s size looks rounded rather than exact"
                 )
             }
-            if case .repositoryFolder(let repository, let matching, _) = model.source {
+            if case .repositoryFolder(let repository, let commit, let matching, _) = model.source {
                 XCTAssertFalse(repository.isEmpty)
+                XCTAssertTrue(MediaModelStore.isFullCommitHash(commit), "\(model.id) is not pinned to a commit")
                 XCTAssertTrue(matching.contains("*"), "\(model.id) matches no files")
             }
         }

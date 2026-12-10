@@ -542,6 +542,7 @@ enum SubAgentRunner {
     ) async throws -> String {
         let fullFirstPrompt = systemPrompt + "\n\n## Task\n" + spec.prompt
         guard let subBot = makeSubBot(manager: manager) else {
+            await manager.postLocalOnlyNotice(.subagents)   // round 20: the person is told in the conversation, not only the model
             return "Subagents are unavailable in this conversation: it runs on an on-device model or is private, and a subagent would send its content to a cloud provider. Do the work directly with the file tools instead."
         }
 

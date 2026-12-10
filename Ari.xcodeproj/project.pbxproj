@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7EBA0FBE75CFEEDA24F2A8A0 /* PinnedDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AB8B857417419F869BF9BB /* PinnedDNS.swift */; };
+		EF6BF545D278F95B95F0E3DF /* PinnedDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AB8B857417419F869BF9BB /* PinnedDNS.swift */; };
+		FF360E6FDCC89FE7447BD4D5 /* DeviceSigningKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */; };
+		BC6BE053EF78B9363CFEACBD /* DeviceSigningKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */; };
+		2022593F377427B3E428D6FB /* DeviceSigning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10F532249D3E055BFE40D1B7 /* DeviceSigning.swift */; };
+		A0A9407A9F6FFAE1BAA5A3D3 /* DeviceSigning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10F532249D3E055BFE40D1B7 /* DeviceSigning.swift */; };
+		9BB7F0C4FAEADE44FB120879 /* DependencyCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F581EEF8F675EC5F5C8F4069 /* DependencyCleaner.swift */; };
+		10E840E0D47333DACD39F9D3 /* DependencyCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F581EEF8F675EC5F5C8F4069 /* DependencyCleaner.swift */; };
+		ECFB390D3150F8F1E892D061 /* ApprovalLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4091DE14FCD7707F621FC252 /* ApprovalLedger.swift */; };
+		D4E716EAD132C28FF60516AC /* ApprovalLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4091DE14FCD7707F621FC252 /* ApprovalLedger.swift */; };
 		01C58845ACAD44D5829E4C6C /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		028B17103348499F8CCC678B /* iCloudManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */; };
 		0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
@@ -607,6 +617,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		80AB8B857417419F869BF9BB /* PinnedDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedDNS.swift; sourceTree = "<group>"; };
+		F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigningKeychain.swift; sourceTree = "<group>"; };
+		10F532249D3E055BFE40D1B7 /* DeviceSigning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigning.swift; sourceTree = "<group>"; };
+		F581EEF8F675EC5F5C8F4069 /* DependencyCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyCleaner.swift; sourceTree = "<group>"; };
+		4091DE14FCD7707F621FC252 /* ApprovalLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalLedger.swift; sourceTree = "<group>"; };
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriEncryptionProvider.swift; sourceTree = "<group>"; };
@@ -1219,6 +1234,11 @@
 				AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */,
 				0D79B6F02F57A4A80025051D /* SessionMemoryStore.swift */,
 				0D79B6F22F57A4A80025051D /* CodeSessionSandbox.swift */,
+				80AB8B857417419F869BF9BB /* PinnedDNS.swift */,
+				F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */,
+				10F532249D3E055BFE40D1B7 /* DeviceSigning.swift */,
+				F581EEF8F675EC5F5C8F4069 /* DependencyCleaner.swift */,
+				4091DE14FCD7707F621FC252 /* ApprovalLedger.swift */,
 				0D79B6F42F57A4A80025051D /* MediaDocumentTools.swift */,
 				0D79B6F82F57A4A80025051D /* SubAgentRunner.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
@@ -1768,6 +1788,11 @@
 				AA0000010000000DSIDEBAR2 /* CodeSessionSidebarModel.swift in Sources */,
 				0D79B6F12F57A4A80025051D /* SessionMemoryStore.swift in Sources */,
 				0D79B6F32F57A4A80025051D /* CodeSessionSandbox.swift in Sources */,
+				7EBA0FBE75CFEEDA24F2A8A0 /* PinnedDNS.swift in Sources */,
+				FF360E6FDCC89FE7447BD4D5 /* DeviceSigningKeychain.swift in Sources */,
+				2022593F377427B3E428D6FB /* DeviceSigning.swift in Sources */,
+				9BB7F0C4FAEADE44FB120879 /* DependencyCleaner.swift in Sources */,
+				ECFB390D3150F8F1E892D061 /* ApprovalLedger.swift in Sources */,
 				0D79B6F52F57A4A80025051D /* MediaDocumentTools.swift in Sources */,
 				0D79B6F92F57A4A80025051D /* SubAgentRunner.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
@@ -1977,6 +2002,11 @@
 				AA0000010000000ESIDEBAR3 /* CodeSessionSidebarModel.swift in Sources */,
 				0DFFAAF02FD006BE00286A0D /* SessionMemoryStore.swift in Sources */,
 				0DFFAAF12FD006BE00286A0D /* CodeSessionSandbox.swift in Sources */,
+				EF6BF545D278F95B95F0E3DF /* PinnedDNS.swift in Sources */,
+				BC6BE053EF78B9363CFEACBD /* DeviceSigningKeychain.swift in Sources */,
+				A0A9407A9F6FFAE1BAA5A3D3 /* DeviceSigning.swift in Sources */,
+				10E840E0D47333DACD39F9D3 /* DependencyCleaner.swift in Sources */,
+				D4E716EAD132C28FF60516AC /* ApprovalLedger.swift in Sources */,
 				0DFFAAF22FD006BE00286A0D /* MediaDocumentTools.swift in Sources */,
 				0DFFAAF32FD006BE00286A0D /* SubAgentRunner.swift in Sources */,
 				0DFFA9FB2FD006BE00286A0D /* FileVersionStore.swift in Sources */,

@@ -238,6 +238,8 @@ struct ToolCall: Identifiable, Codable {
             return "Diff worktree \(parameters["name"] ?? parameters["branch"] ?? "")"
         case "worktree_merge":
             return "Merge \(parameters["branch"] ?? parameters["name"] ?? "agent branch")"
+        case "clean_dependencies":
+            return "Clean dependency folders (node_modules, .build, Pods, Carthage/Build)"
         case "worktree_prune":
             return "Prune worktree \(parameters["name"] ?? parameters["id"] ?? "")"
         default:
@@ -380,7 +382,7 @@ extension ToolCallResult {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "view_image", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
+private let knownTools: Set<String> = ["clean_dependencies", "read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "view_image", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -2590,6 +2592,8 @@ enum CodeSessionNativeTools {
                     "force": prop("string", "\"true\" to force prune (default true)")
                  ],
                  required: ["name"]),
+            tool("clean_dependencies", "Delete the dependency folders (node_modules, .build, Pods, Carthage/Build) at the workspace root and in its immediate subfolders. Takes no arguments. The person sees the exact folders on an approval card and must approve it in the app; use this instead of rm -rf, which the shell cannot do.",
+                 props: [:], required: []),
             tool("plan_submit", "Submit the plan for user review when Plan Mode is active.",
                  props: [:], required: [])
         ]
@@ -3965,6 +3969,9 @@ enum ToolSafetyVerifier {
         }
         if tool == "worktree_merge" {
             return .needsApproval(reason: "Merges an agent branch into your main working tree")
+        }
+        if tool == "clean_dependencies" {
+            return .needsApproval(reason: "Permanently deletes dependency folders; only your own approval in this app runs it")
         }
         if tool == "worktree_prune" {
             return .needsApproval(reason: "Deletes an agent worktree directory")

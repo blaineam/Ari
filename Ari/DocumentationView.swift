@@ -1356,6 +1356,7 @@ struct CodeSessionContent: View {
                 BulletPoint(text: "view_image — Look at an image file on disk; it is attached so the model sees it next turn")
                 BulletPoint(text: "task — Spawn a sub-agent (research or implement mode)")
                 BulletPoint(text: "worktree_list / worktree_diff / worktree_merge / worktree_prune — Agent worktree lifecycle")
+                BulletPoint(text: "clean_dependencies — Delete node_modules, .build, Pods and Carthage/Build after you approve a card listing exactly those folders")
             }
 
             Divider()

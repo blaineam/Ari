@@ -329,6 +329,34 @@ class CodeSessionManager: ObservableObject {
         }
     }
 
+    /// Round 20: what a person is told in the conversation when a sub-agent or a model-written summary is refused because the conversation is private
+    /// or on-device. Fail-closed by design; the text says why and what happens instead.
+    enum LocalOnlyNotice: String { case subagents, summary }
+    nonisolated static func localOnlyNoticeText(_ kind: LocalOnlyNotice, isPrivate: Bool) -> String {
+        let why = isPrivate
+            ? "This is a private conversation, and Ari never sends the contents of a private conversation to a cloud model."
+            : "This conversation runs on an on-device model, and Ari does not send its contents to a cloud model behind your back."
+        switch kind {
+        case .subagents:
+            return "ℹ️ Sub-agents are off here. \(why) A sub-agent is a separate model call that would carry your files and commands to a cloud provider, so Ari did the work directly with its own tools instead. Use a normal (non-private) conversation with a cloud model if you want sub-agents."
+        case .summary:
+            return "ℹ️ Long history was shortened on this device without a model summary. \(why) The older turns were replaced by your original request and the files touched, built locally, so some detail from earlier in the session may be missing. Use a normal conversation with a cloud model for model-written summaries."
+        }
+    }
+    private var postedLocalOnlyNotices: Set<String> = []
+    /// Append the notice to the active conversation once per kind. Never throws, never calls a model.
+    func postLocalOnlyNotice(_ kind: LocalOnlyNotice) async {
+        guard let convID = activeConversationID else { return }
+        let key = convID.uuidString + kind.rawValue
+        guard !postedLocalOnlyNotices.contains(key) else { return }
+        let isPrivate = ChatModel.shared.privateConversations.contains(where: { $0.id == convID })
+        guard var conv = ChatModel.shared.conversations.first(where: { $0.id == convID }) ?? ChatModel.shared.privateConversations.first(where: { $0.id == convID }) else { return }
+        postedLocalOnlyNotices.insert(key)
+        conv.messages.append(Message(content: Self.localOnlyNoticeText(kind, isPrivate: isPrivate), isCurrentUser: false))
+        ChatModel.shared.update(conv)
+        if ChatModel.shared.current?.id == conv.id { ChatModel.shared.current = conv; ChatModel.shared.objectWillChange.send() }
+    }
+
     /// What replaces the older turns when they may not be summarised by a model (round 17): the original request and the paths the session touched,
     /// built on this device. Nothing is sent anywhere.
     nonisolated static func deterministicCompactionSummary(dropped: [Chat]) -> String {
@@ -2227,6 +2255,10 @@ class CodeSessionManager: ObservableObject {
         {"tool": "worktree_prune", "name": "a1b2c3d4"}
         After implement tasks: worktree_diff → worktree_merge (if good) → worktree_prune.
 
+        ### clean_dependencies
+        Deletes node_modules, .build, Pods and Carthage/Build folders at the workspace root and one level below it. Takes no arguments. The shell cannot `rm -rf` these folders; this tool shows the person an approval card listing exactly what will be deleted, and only their own approval in the app runs it.
+        {"tool": "clean_dependencies"}
+
         \(lspToolCatalogSection())
         \(localSandboxSection())\(browserCapabilitySection())\(mediaDocumentsSection())\(memoryCapabilitySection())\(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())\(platformLimitationsSection())
         \(LLM.codeSessionToolsEndMarker)
@@ -2854,7 +2886,10 @@ class CodeSessionManager: ObservableObject {
     private var userApprovedCallIDs: Set<UUID> = []
     /// Round 12: git cards built while a "git state changed" report existed, with the report generations they showed. Only such a card, approved by
     /// the person in this app (not a remote or bulk approval), acknowledges those reports, and only those.
-    private var heldGitCards: [UUID: HeldGitCard] = [:]
+    private var approvalLedger = ApprovalLedger<HeldGitCard>()
+    /// Round 20: `clean_dependencies` cards. The plan the person saw, and whether they approved it in THIS app (not bulk, not remote).
+    private var cleanPlans: [UUID: DependencyCleaner.Plan] = [:]
+    private var cleanApprovedCallIDs: Set<UUID> = []
     /// Round 13: a card for a git call that was held, with what it SHOWED: the integrity-report generations and the workspace layout fingerprints
     /// (workspace trust). Approving it acknowledges and trusts exactly those, and the executor re-checks them against the state at run time.
     struct HeldGitCard: Equatable {
@@ -2863,13 +2898,29 @@ class CodeSessionManager: ObservableObject {
     }
     /// Calls a person approved in THIS app (the card's Approve button). Remote, notification and bulk approvals are not in it: they never
     /// release a git hold, and never trust a workspace (round 13).
-    private var locallyApprovedCallIDs: Set<UUID> = []
 
     /// Round 13: the explicit local decision "git may run programs in this workspace as its repository is now" (a settings switch or button calls
     /// this; the git card's Approve does the same for the layout it showed). Never called from a remote, Shortcut, dispatch or peer path.
     func trustGitInCurrentWorkspaces() {
         let roots = workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) }
         WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: roots))
+    }
+
+    /// Round 20: the per-folder switch. Called ONLY from `GitTrustSwitch` (a Toggle the person flips in this app, after its confirmation dialog).
+    /// No remote, Shortcut, dispatch, peer, bulk-approval or model-driven path calls these; `scripts/harness/run_approval.sh` and the trust harness cover
+    /// the decision, and `testGitTrustSwitchIsTheOnlyCallerOfTrustAPIs` fails the build of the tests if a second caller appears.
+    func trustGit(inWorkspace url: URL) {
+        let root = WorkspaceSeatbelt.realPath(url.path)
+        WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [root]))
+        objectWillChange.send()
+    }
+    func revokeGitTrust(inWorkspace url: URL) {
+        WorkspaceTrust.revoke(root: WorkspaceSeatbelt.realPath(url.path))
+        objectWillChange.send()
+    }
+    /// nil when git is trusted in this folder, otherwise why not (names the folder).
+    func gitTrustReason(inWorkspace url: URL) -> String? {
+        WorkspaceTrust.untrustedReason(roots: [WorkspaceSeatbelt.realPath(url.path)])
     }
 
     /// Whether git is trusted in every current workspace folder (a settings switch shows this).
@@ -3055,6 +3106,15 @@ class CodeSessionManager: ObservableObject {
             var queued = call
             let verdict = ToolSafetyVerifier.evaluate(call, mode: mode, context: context)
             queued.safetyNote = verdict.reason
+            if call.tool == "clean_dependencies" {
+                // Always a card, in every mode, listing exactly what will be deleted (round 20).
+                let plan = DependencyCleaner.plan(roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
+                if cleanPlans.count > 50 { cleanPlans.removeAll(); cleanApprovedCallIDs.removeAll() }
+                cleanPlans[call.id] = plan
+                queued.safetyNote = DependencyCleaner.describe(plan)
+                pendingToolCalls.append(queued)
+                continue
+            }
 
             #if os(iOS)
             // Shell/LSP don't exist on iPhone — auto-approve so executeTool can return
@@ -3073,8 +3133,7 @@ class CodeSessionManager: ObservableObject {
             // without consulting the verdict, so the hold applied in Smart/Full only (the default mode is Off).
             if let hold = ToolSafetyVerifier.gitHoldReason(call, context: context) {
                 if case .blocked(let why) = verdict { queued.safetyNote = hold + " | " + why } else { queued.safetyNote = hold }
-                if heldGitCards.count > 500 { heldGitCards.removeAll() }
-                heldGitCards[call.id] = currentHeldGitCard()
+                approvalLedger.hold(call.id, card: currentHeldGitCard())
                 print("🛠️ [CodeSession] Holding \(call.tool) for approval — untrusted git state")
                 pendingToolCalls.append(queued)
                 continue
@@ -3178,22 +3237,13 @@ class CodeSessionManager: ObservableObject {
             // Round 12: the set was never pruned; keep only ids that are still on the board once it grows.
             if userApprovedCallIDs.count > 500 { let live = Set(pendingToolCalls.map(\.id)); userApprovedCallIDs.formIntersection(live) }
             userApprovedCallIDs.insert(call.id)
-            if locallyApprovedCallIDs.count > 500 { let live = Set(pendingToolCalls.map(\.id)); locallyApprovedCallIDs.formIntersection(live) }
-            if !(bulk && heldGitCards[call.id] != nil) { locallyApprovedCallIDs.insert(call.id) }
-            // Round 12: acknowledging is an explicit act on a card that showed the report. It needs (a) a card built while the report existed
-            // (`heldGitCards`), (b) a call that really is a git invocation (not `echo git`), and clears only the reports that card showed.
-            // `approveAllPendingCalls` (remote, notification) never reaches here; its git calls run once and the hold stays.
-            // Round 13: the same card trusts the workspace layouts it showed (shell git only; a layout that changed since the card was built is not trusted).
-            // Round 14: a terminal card (`terminal_open`, `terminal_send`) trusts the layouts it showed too: its text says so, and the shell it starts
-            // runs git by itself. A bulk approval does neither.
-            if !bulk, let shown = heldGitCards[call.id] {
-                if ToolSafetyVerifier.isGitInvocation(call) {
-                    GitIntegrity.acknowledge(generations: shown.generations)
-                    if !call.tool.hasPrefix("git_") { WorkspaceTrust.trust(fingerprints: shown.trustFingerprints) }
-                } else if call.tool == "terminal_open" || call.tool == "terminal_send" {
-                    WorkspaceTrust.trust(fingerprints: shown.trustFingerprints)
-                }
-            }
+            if !bulk, call.tool == "clean_dependencies", cleanPlans[call.id] != nil { cleanApprovedCallIDs.insert(call.id) }
+            // Rounds 12-14: the decision lives in ApprovalLedger (pure; executed by scripts/harness/run_approval.sh). Acknowledging reports and trusting
+            // layouts happen only for a non-bulk, local approval of a card built under the hold, and only for what that card showed.
+            approvalLedger.approve(id: call.id, tool: call.tool, isGitInvocation: ToolSafetyVerifier.isGitInvocation(call), bulk: bulk,
+                                   liveIDs: Set(pendingToolCalls.map(\.id)),
+                                   acknowledge: { GitIntegrity.acknowledge(generations: $0.generations) },
+                                   trust: { WorkspaceTrust.trust(fingerprints: $0.trustFingerprints) })
 
             if alwaysAllow, call.tool == "run_command", let cmd = call.parameters["command"],
                let binary = Self.alwaysAllowableBinary(forCommand: cmd) {
@@ -3493,8 +3543,7 @@ class CodeSessionManager: ObservableObject {
         // Round 13: the card must have been approved in this app, and what the person saw (report generations, workspace layouts) must still be
         // what exists now; otherwise a newer report or a changed repository between the approval and the run would ride on the old approval.
         if let hold = ToolSafetyVerifier.gitHoldReason(call, context: safetyContext) {
-            guard let card = heldGitCards[call.id], locallyApprovedCallIDs.contains(call.id), card == currentHeldGitCard() else {
-                heldGitCards[call.id] = nil
+            guard approvalLedger.mayRunHeld(call.id, current: currentHeldGitCard()) else {
                 throw ToolError.general("[\(call.tool) held] \(hold). Ask the user to review the repository, then retry the git command so a fresh approval card is shown.")
             }
         }
@@ -4531,6 +4580,11 @@ class CodeSessionManager: ObservableObject {
         case "worktree_list":
             return try await executeWorktreeList()
 
+        case "clean_dependencies":
+            guard cleanApprovedCallIDs.contains(call.id), let planned = cleanPlans[call.id] else { throw DependencyCleaner.CleanError.notApproved }
+            cleanApprovedCallIDs.remove(call.id); cleanPlans[call.id] = nil
+            return DependencyCleaner.execute(approved: planned.items, roots: workspaceURLs.map { WorkspaceSeatbelt.realPath($0.path) })
+
         case "worktree_prune":
             guard let name = call.parameters["name"] ?? call.parameters["id"] else {
                 throw ToolError.missingParameter("name")
@@ -4778,7 +4832,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "terminal_list", "terminal_open", "terminal_read", "terminal_send", "terminal_key", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "browser_read_page", "browser_find", "browser_hover", "browser_form_input", "browser_key", "browser_scroll_to", "browser_network_log", "browser_network_body", "browser_tabs", "browser_batch", "browser_zoom_region", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge", "clean_dependencies"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -5963,32 +6017,21 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.webError(refusal)
         }
 
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
-
-        let monitor = PublicWebFetchMonitor()
-        // Stream the body and keep only the first 1.5 MB: the page is attacker-chosen, and
-        // buffering it whole (then running regexes over it on the main actor) froze or
-        // killed the app. Anything past 16 MB is not even read.
-        let (byteStream, response) = try await webSession.bytes(for: request, delegate: monitor)
-        var data = Data()
-        var totalRead = 0
-        for try await byte in byteStream {
-            totalRead += 1
-            if data.count < Self.webFetchMaxBytes { data.append(byte) }
-            if totalRead >= Self.webFetchDrainLimit { break }
+        // Round 20: DNS pinning. The name is resolved ONCE, every address is vetted, and the connection goes to the vetted address itself (TLS is
+        // checked against the host name), so a DNS answer that flips between the check and the connection cannot reach a private address. Redirects
+        // are followed by hand and every hop is resolved, vetted and pinned again. Only the first 1.5 MB is kept; nothing past 16 MB is read.
+        let fetched: PinnedHTTPResponse
+        do {
+            fetched = try await PinnedHTTPClient.get(url, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                                                     keepBytes: Self.webFetchMaxBytes, drainLimit: Self.webFetchDrainLimit,
+                                                     timeout: 30, allowLoopback: testLoopback)
+        } catch {
+            throw ToolError.webError(error.localizedDescription)
         }
-        if !testLoopback, let address = monitor.privateAddress {
-            throw ToolError.webError("Refusing the response: \(url.host ?? "the host") connected to a private or local address (\(address)).")
+        guard (200...299).contains(fetched.status) else {
+            throw ToolError.webError("HTTP \(fetched.status)")
         }
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw ToolError.webError("No HTTP response")
-        }
-
-        guard (200...299).contains(httpResponse.statusCode) else {
-            throw ToolError.webError("HTTP \(httpResponse.statusCode)")
-        }
+        let data = fetched.body
 
         // Lossy UTF-8: the 1.5 MB cut can land inside a multi-byte character.
         let html = String(decoding: data, as: UTF8.self)

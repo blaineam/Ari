@@ -729,6 +729,10 @@ struct CodeSessionView: View {
 
                 Divider()
 
+                GitTrustSwitch()
+
+                Divider()
+
                 if sessionManager.autoMode == .off {
                     Toggle("Auto-approve reads, web search and page fetches", isOn: Binding(
                         get: { sessionManager.autoApproveReads },
@@ -2755,6 +2759,48 @@ struct ApprovalPayloadView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+
+/// Round 20: "Trust git in this folder". One switch per workspace folder. Turning it on is the person's own, explicit decision that git may run
+/// programs this folder's repository configures (hooks, filters, fsmonitor, aliases) as the repository is NOW; any change to that configuration
+/// revokes it. Nothing else trusts a folder: not Approve All, not a remote approval, not a Shortcut or dispatch.
+struct GitTrustSwitch: View {
+    @ObservedObject private var sessionManager = CodeSessionManager.shared
+    @State private var confirming: URL? = nil
+    @State private var refresh = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Trust git in this folder").font(.subheadline.weight(.semibold))
+            if sessionManager.workspaceURLs.isEmpty {
+                Text("Open a folder first.").font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(sessionManager.workspaceURLs, id: \.path) { url in
+                let reason = sessionManager.gitTrustReason(inWorkspace: url)
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(isOn: Binding(
+                        get: { _ = refresh; return sessionManager.gitTrustReason(inWorkspace: url) == nil },
+                        set: { on in
+                            if on { confirming = url } else { sessionManager.revokeGitTrust(inWorkspace: url); refresh += 1 }
+                        })) {
+                        Text(url.lastPathComponent)
+                    }
+                    if let reason {
+                        Text(reason).font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            Text("Until you trust a folder, the agent's git commands and terminals there ask first, because a repository can configure git to run programs. Trust applies to the repository exactly as it is now and is revoked by any change to its git configuration or hooks. It is stored on this device only, and only this switch or approving a git card in this app grants it.")
+                .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .alert("Trust git in this folder?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
+            Button("Trust git here") { if let u = confirming { sessionManager.trustGit(inWorkspace: u); refresh += 1 }; confirming = nil }
+            Button("Cancel", role: .cancel) { confirming = nil }
+        } message: {
+            Text("Git may run programs that \(confirming?.path ?? "this folder")'s repository configures (hooks, filters, fsmonitor). Only trust folders whose repository you made or have read.")
         }
     }
 }

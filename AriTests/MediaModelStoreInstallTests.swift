@@ -326,7 +326,7 @@ final class MediaModelStoreInstallTests: XCTestCase {
             XCTAssertFalse(role.symbol.isEmpty)
         }
         XCTAssertEqual(MediaModelCatalog.nafnet.approximateMegabytes, 108)
-        XCTAssertEqual(MediaModelSource.repositoryFolder(repository: "r", matching: "*", approximateBytes: 5).approximateBytes, 5)
+        XCTAssertEqual(MediaModelSource.repositoryFolder(repository: "r", commit: String(repeating: "a", count: 40), matching: "*", approximateBytes: 5).approximateBytes, 5)
     }
 
     func testErrorsSayWhatHappened() {

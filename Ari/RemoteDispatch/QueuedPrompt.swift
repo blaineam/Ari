@@ -88,6 +88,10 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Remote code session control (for controlling code session from iOS → macOS)
     var codeSessionControl: CodeSessionControl? = nil
 
+    /// Round 20: HMAC by `sourceDeviceID` over everything the executor acts on (see `signingPayload`). Set by `DispatchQueueProcessor.enqueue`,
+    /// checked before the prompt runs. Status, progress and results are not covered: the executor and the sender update them.
+    var signature: String? = nil
+
     /// A remote control command for the macOS code session (sent from iOS, processed on macOS)
     struct CodeSessionControl: Codable, Equatable {
         enum Action: String, Codable {
@@ -272,5 +276,41 @@ extension QueuedPrompt {
         let ta = a.pauseChangedAt ?? .distantPast
         let tb = b.pauseChangedAt ?? .distantPast
         return ta >= tb ? (a.pauseRequested, a.pauseChangedAt) : (b.pauseRequested, b.pauseChangedAt)
+    }
+}
+
+
+extension QueuedPrompt {
+    /// The fields fixed when the prompt is created, in a canonical order. Executor-updated fields (status, assignedDeviceID, progress, result, error,
+    /// cancel/pause flags, timestamps other than `createdAt`, `isEncrypted`) are NOT covered, and `prompt` is signed in its PLAINTEXT form (a private
+    /// prompt is verified after it is decrypted).
+    var signingPayload: Data {
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        func json<T: Encodable>(_ v: T?) -> String { v.flatMap { try? enc.encode($0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "-" }
+        var fields: [String] = [
+            id.uuidString, prompt, executionType.rawValue, targetDeviceID ?? "-", sourceDeviceID ?? "-",
+            String(Int64(createdAt.timeIntervalSince1970.rounded(.down))),   // the queue file stores whole seconds (ISO-8601)
+            json(templateVariables), json(templateValues), String(executionType == .template ? 0 : repeatCount),   // a template run writes its row count into repeatCount
+            conversationID?.uuidString ?? "-", isPrivateConversation ? "1" : "0",
+            selectedProvider ?? "-", selectedModel ?? "-",
+            batchID?.uuidString ?? "-", String(batchIndex ?? -1), String(batchTotal ?? -1),
+            DeviceSigning.sha256Hex((imageData ?? []).reduce(into: Data()) { $0.append(Data(DeviceSigning.sha256Hex($1).utf8)) }), String(imageData?.count ?? -1),
+            json(videoSettings), json(imageSettings), json(drawThingsSettings), pictureModelID ?? "-",
+            codeSessionIsActive ? "1" : "0", json(codeSessionWorkspacePaths), json(codeSessionControl)
+        ]
+        fields.insert("ari.queued-prompt.v1", at: 0)
+        return DeviceSigning.canonical(fields)
+    }
+
+    /// Sign as this prompt's own `sourceDeviceID`. Nil when no signing key is available (the prompt is then not queued).
+    mutating func sign() -> Bool {
+        guard let source = sourceDeviceID, let sig = DeviceSigning.sign(signingPayload, purpose: .queuePrompt, as: source) else { return false }
+        signature = sig
+        return true
+    }
+
+    /// Whether `signature` is a valid signature by the prompt's `sourceDeviceID` over what the executor acts on.
+    var hasValidSignature: Bool {
+        DeviceSigning.verify(signature, payload: signingPayload, purpose: .queuePrompt, from: sourceDeviceID)
     }
 }

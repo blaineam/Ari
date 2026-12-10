@@ -50,6 +50,7 @@ final class RemoteApprovalManagerTests: XCTestCase {
             toolCalls: [.init(tool: "run_command", description: "Run tests", command: "swift test")])
         r.createdAt = Date().addingTimeInterval(-age)
         r.response = response
+        r.signForTest()
         return r
     }
 

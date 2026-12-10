@@ -9409,6 +9409,7 @@ struct ChatView: View {
                 if let data = RemoteApprovalManager.boundedApprovalFileData(at: fileURL),
                    let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data),
                    request.executorDeviceID == DeviceIdentification.deviceID,
+                   RemoteApprovalManager.responseIsAuthentic(request),   // round 20: signed by the dispatcher, else ignored
                    let response = request.response {
 
                     // Only the request THIS wait posted, still fresh, naming exactly the calls
@@ -9864,6 +9865,7 @@ struct ChatView: View {
             derivedCallProvider(conversationID: conversationID, bot: conversationBot).map { ($0, conversationBot.lastUsedModel) }
         }
         guard let derived else {
+            await codeSessionManager.postLocalOnlyNotice(.summary)   // round 20: tell the person why there is no model summary
             let note = CodeSessionManager.deterministicCompactionSummary(dropped: oldMessages)
             let compactedHistory: [Chat] = [
                 Chat(role: .user, content: "[Context Summary — Earlier Conversation]\n\(note)[End Context Summary]")
