@@ -480,4 +480,10 @@ final class SecurityRescan20Tests: XCTestCase {
             catch { /* refused, not crashed */ }
         }
     }
+
+    func testAFloodOfInterimResponsesFailsInsteadOfOverflowingTheStack() {
+        var parser = HTTP1ResponseParser(keepBytes: 1000, drainLimit: 10_000)
+        parser.feed(Data(String(repeating: "HTTP/1.1 100\r\n\r\n", count: 5000).utf8) + Data("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".utf8))
+        XCTAssertNotNil(parser.failure)
+    }
 }

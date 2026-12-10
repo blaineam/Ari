@@ -6004,6 +6004,8 @@ class CodeSessionManager: ObservableObject {
 
     /// Lets web_fetch tests read a loopback fixture server. Honoured only under XCTest.
     nonisolated(unsafe) static var testAllowsLoopbackFetch = false
+    /// XCTest only: serve `web_fetch` from the stubbed `webSession` (set by the tests that stub it), instead of the pinned client.
+    nonisolated(unsafe) static var testServesFetchFromWebSession = false
 
     /// Fetch a web page and return its content as markdown or plain text
     private func executeWebFetch(urlString: String, format: String = "markdown") async throws -> String {
@@ -6036,7 +6038,7 @@ class CodeSessionManager: ObservableObject {
         do {
             // Test seam (XCTest hosts only): a test that stubs `webSession` with a URLProtocol and has not asked for the loopback server is served
             // by that stub, as before; the shipping app never takes this branch.
-            if AriScreenshotMode.isRunningTests, !Self.testAllowsLoopbackFetch, !(webSession.configuration.protocolClasses ?? []).isEmpty {
+            if AriScreenshotMode.isRunningTests, !Self.testAllowsLoopbackFetch, Self.testServesFetchFromWebSession {
                 var request = URLRequest(url: url)
                 request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
                 let (stubData, stubResponse) = try await webSession.data(for: request)

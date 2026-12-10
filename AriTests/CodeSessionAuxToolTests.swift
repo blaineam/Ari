@@ -22,11 +22,13 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         StubURLProtocol.reset()
         savedSession = m.webSession
         m.webSession = URLSession(configuration: StubURLProtocol.configuration())
+        CodeSessionManager.testServesFetchFromWebSession = true
         m.auxCommandRunnerOverride = nil
     }
 
     override func tearDown() async throws {
         m.webSession = savedSession
+        CodeSessionManager.testServesFetchFromWebSession = false
         m.auxCommandRunnerOverride = nil
         StubURLProtocol.reset()
         try await super.tearDown()

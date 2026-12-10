@@ -239,7 +239,8 @@ struct HTTP1ResponseParser {
     mutating func feed(_ data: Data) {
         guard !isComplete, failure == nil else { return }
         buffer.append(data)
-        if !headersDone {
+        var interimHeads = 0
+        while !headersDone {
             guard let r = buffer.range(of: Data("\r\n\r\n".utf8)) else {
                 if buffer.count > Self.maxHeaderBytes { failure = "response headers too large" }
                 return
@@ -252,7 +253,12 @@ struct HTTP1ResponseParser {
             status = code
             for l in lines { if let c = l.firstIndex(of: ":") { headers[l[..<c].lowercased().trimmingCharacters(in: .whitespaces)] = l[l.index(after: c)...].trimmingCharacters(in: .whitespaces) } }
             // Interim responses (100 Continue, 103 Early Hints) are not the answer: drop them and parse the next head. 101 switches protocol: final.
-            if (100...199).contains(code), code != 101 { status = 0; headers = [:]; feed(Data()); return }
+            // A loop, not a recursion, and bounded: a server cannot overflow the stack with a read full of them.
+            if (100...199).contains(code), code != 101 {
+                interimHeads += 1
+                if interimHeads > 8 { failure = "too many interim responses"; return }
+                status = 0; headers = [:]; continue
+            }
             headersDone = true
             if (100...199).contains(code) || code == 204 || code == 304 { isComplete = true; return }
             if (headers["transfer-encoding"] ?? "").lowercased().contains("chunked") { chunked = true }
