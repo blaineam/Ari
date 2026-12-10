@@ -4,6 +4,7 @@
 //   scripts/harness/run_trust.sh <old.swift>      -> an earlier CodeSessionSandbox.swift (a29b50c): the same exploit corpus must FAIL there
 // Everything lives under /Users/Shared (never the real home); the throwaway home is not used for credentials, only for `~user` expansion.
 import Foundation
+import CryptoKit
 
 var failures = 0
 var total = 0
@@ -673,6 +674,69 @@ do {
     check("CONTROL [skipHash sha256]: the gitlink is found", WorkspaceTrust.indexHasGitlink(e2 + "/.git/index"))
     try? "[user]\n\tobjectformat = sha1\n".data(using: .utf8)!.write(to: URL(fileURLWithPath: e2 + "/.git/config"))
     check("EXPLOIT [skipHash layout, sha256 repo]: a hostile config cannot hide a gitlink in a SHA-256 zero-trailer index", WorkspaceTrust.indexHasGitlink(e2 + "/.git/index"), exploit: true)
+}
+do {
+    // 7f. Round 19: git sizes a version 2/3 entry from the flags name length (low 12 bits), not from the first NUL. Entry A claims 20 name bytes ('a' + 19
+    // NULs, a stride of 88); entry B, a 160000 gitlink, starts where git puts it, but a walker that stops A at its first NUL (stride 64) reads B's head as
+    // an ordinary second entry that ends exactly at the trailer and never sees mode 160000.
+    func entryBytes(mode: UInt32, name: [UInt8], flags: UInt16, ctime: UInt32 = 0, size: UInt32 = 0, total: Int) -> [UInt8] {
+        var e = [UInt8](repeating: 0, count: total)
+        func put(_ v: UInt32, _ at: Int) { for i in 0..<4 { e[at + i] = UInt8((v >> UInt32(24 - 8 * i)) & 255) } }
+        put(ctime, 0); put(mode, 24); put(size, 36)
+        let sha: [UInt8] = [0xe6, 0x9d, 0xe2, 0x9b, 0xb2, 0xd1, 0xd6, 0x43, 0x4b, 0x8b, 0x29, 0xae, 0x77, 0x5a, 0xd8, 0xc2, 0xe4, 0x8c, 0x53, 0x91]
+        e.replaceSubrange(40..<60, with: sha); e[60] = UInt8(flags >> 8); e[61] = UInt8(flags & 255)
+        e.replaceSubrange(62..<(62 + name.count), with: name)
+        return e
+    }
+    let a = entryBytes(mode: 0o100644, name: [0x61], flags: 20, total: 88)
+    let bEnt = entryBytes(mode: 0o160000, name: [0x62], flags: 1, ctime: 0x01010101, size: 0x01010101, total: 64)
+    let body = [UInt8]("DIRC".utf8) + [0, 0, 0, 2, 0, 0, 0, 2] + a + bEnt
+    for (label, trailer) in [("SHA-1 checksum", Array(Insecure.SHA1.hash(data: Data(body)))), ("zero trailer", [UInt8](repeating: 0, count: 20))] {
+        let r = base + "/lenmismatch-\(label.count)"
+        try! fm.createDirectory(atPath: r, withIntermediateDirectories: true)
+        sh("/usr/bin/git init -q .", in: r)
+        try! Data(body + trailer).write(to: URL(fileURLWithPath: r + "/.git/index"))
+        check("CONTROL [name length, \(label)]: real git lists the gitlink", sh("/usr/bin/git ls-files -s", in: r).1.contains("160000"))
+        check("EXPLOIT [name length, \(label)]: the walker finds the gitlink git sees (NUL-sized walking called this index clean)", WorkspaceTrust.indexHasGitlink(r + "/.git/index"), exploit: true)
+    }
+}
+do {
+    // 7g. Round 19: indexes written by real git (versions 2/3/4, SHA-1 and SHA-256, skipHash, skip-worktree extended flags, untracked cache, long names)
+    // are never reported as holding a gitlink or as malformed, and a registered gitlink is always found.
+    var rng = SystemRandomNumberGenerator()
+    var falseGitlinks = 0, missed = 0, total7g = 0
+    for i in 0..<240 {
+        let fmt = i % 4 == 3 ? "sha256" : "sha1"
+        let version = [2, 3, 4][Int.random(in: 0..<3, using: &rng)]
+        let skip = Bool.random(using: &rng)
+        let withLink = i % 3 == 0
+        let r = base + "/fuzz-\(i)"
+        try! fm.createDirectory(atPath: r, withIntermediateDirectories: true)
+        var cmd = "/usr/bin/git init -q --object-format=\(fmt) . && mkdir -p d/e"
+        for n in 0..<Int.random(in: 1...40, using: &rng) {
+            let name = n % 7 == 0 ? String(repeating: "n", count: Int.random(in: 60...200, using: &rng)) + "\(n)" : "f\(n)" + String(repeating: "x", count: Int.random(in: 0...30, using: &rng))
+            cmd += " && echo \(n) > \(n % 3 == 0 ? "d/e/" : (n % 3 == 1 ? "d/" : ""))\(name)"
+        }
+        let cfg = skip ? "-c index.skipHash=true " : ""
+        cmd += " && /usr/bin/git \(cfg)add -A"
+        if withLink {
+            let sha = fmt == "sha1" ? String(repeating: "a", count: 40) : String(repeating: "a", count: 64)
+            cmd += " && /usr/bin/git \(cfg)update-index --add --cacheinfo 160000,\(sha),vendor/emb"
+        }
+        if i % 5 == 0 { cmd += " && /usr/bin/git \(cfg)ls-files | head -3 | xargs /usr/bin/git \(cfg)update-index --skip-worktree" }
+        if i % 7 == 0 { cmd += " && /usr/bin/git \(cfg)update-index --untracked-cache" }
+        cmd += " && /usr/bin/git \(cfg)update-index --index-version \(version)"
+        guard sh(cmd, in: r).0 == 0 else { continue }
+        total7g += 1
+        let listed = sh("/usr/bin/git ls-files -s", in: r).1.contains("160000")
+        let found = WorkspaceTrust.indexHasGitlink(r + "/.git/index")
+        if found && !listed { falseGitlinks += 1; print("  false gitlink/malformed: i=\(i) fmt=\(fmt) v=\(version) skip=\(skip)") }
+        if listed && !found { missed += 1; print("  missed gitlink: i=\(i) fmt=\(fmt) v=\(version) skip=\(skip)") }
+        try? fm.removeItem(atPath: r)
+    }
+    check("CONTROL [fuzz]: at least 200 real-git indexes were produced (\(total7g))", total7g >= 200)
+    check("EXPLOIT [fuzz]: no ordinary real-git index is reported as a gitlink or as malformed (\(falseGitlinks) of \(total7g))", falseGitlinks == 0, exploit: true)
+    check("EXPLOIT [fuzz]: every registered gitlink is found (\(missed) missed)", missed == 0, exploit: true)
 }
 #endif
 

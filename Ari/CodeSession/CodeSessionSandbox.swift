@@ -1527,52 +1527,76 @@ enum WorkspaceTrust {
         return sha1 != .clean && sha256 != .clean
     }
 
-    /// Walks the index entries with a fixed hash size. `.gitlink` only when the whole structure is valid (a gitlink or `link`/`sdir` extension was seen
-    /// and the walk reached the trailer exactly); anything that does not parse is `.malformed`.
+    /// Walks the index entries with a fixed hash size, sizing each version 2/3 entry the way git does (round 19: from the flags name length) AND the
+    /// way earlier rounds did (to the first NUL of the name), because a crafted index can make the two disagree and git only follows the first.
+    /// `.gitlink` when either walk is structurally valid and sees a gitlink or a `link`/`sdir` extension; `.clean` only when both walks reach the trailer,
+    /// see none, and cut the entry area at exactly the same offsets; anything else (including a disagreement) is `.malformed`, which fails closed.
     static func walkIndex(_ data: Data, hashSize: Int) -> IndexWalk {
+        let git = walkIndexOnce(data, hashSize: hashSize, gitSizing: true)
+        let legacy = walkIndexOnce(data, hashSize: hashSize, gitSizing: false)
+        if git.result == .gitlink || legacy.result == .gitlink { return .gitlink }
+        if git.result == .clean && legacy.result == .clean && git.layout == legacy.layout { return .clean }
+        return .malformed
+    }
+
+    /// One walk. `gitSizing`: a version 2/3 entry is `(head + namelen + 8) & ~7` bytes with `namelen` the low 12 bits of the flags (strlen when 0xFFF),
+    /// as git's `create_from_disk` and `ondisk_ce_size` do; otherwise it is sized to the first NUL. `layout` is a hash of the entry start offsets.
+    static func walkIndexOnce(_ data: Data, hashSize: Int, gitSizing: Bool) -> (result: IndexWalk, layout: UInt64) {
         let head = 42 + hashSize
-        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> IndexWalk in
+        return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> (IndexWalk, UInt64) in
             let b = raw.bindMemory(to: UInt8.self)
-            guard b.count >= 12 + hashSize else { return .malformed }
+            guard b.count >= 12 + hashSize else { return (.malformed, 0) }
             func u32(_ o: Int) -> Int { Int(b[o]) << 24 | Int(b[o + 1]) << 16 | Int(b[o + 2]) << 8 | Int(b[o + 3]) }
-            guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return .malformed }   // "DIRC"
+            guard b[0] == 0x44, b[1] == 0x49, b[2] == 0x52, b[3] == 0x43 else { return (.malformed, 0) }   // "DIRC"
             let version = u32(4), count = u32(8)
-            guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return .malformed }
+            guard (2...4).contains(version), count >= 0, count <= 2_000_000 else { return (.malformed, 0) }
             let end = b.count - hashSize   // trailing checksum
             var o = 12
             var found = false
+            var layout: UInt64 = 1469598103934665603
             for _ in 0..<count {
                 let start = o
-                guard o + head <= end else { return .malformed }
+                layout = (layout ^ UInt64(start)) &* 1099511628211
+                guard o + head <= end else { return (.malformed, 0) }
                 if u32(o + 24) & 0xF000 == 0xE000 { found = true }
                 let flags = Int(b[o + head - 2]) << 8 | Int(b[o + head - 1])
                 var fixed = head
-                if version >= 3, flags & 0x4000 != 0 { fixed += 2 }
+                if flags & 0x4000 != 0 {
+                    guard version >= 3 else { return (.malformed, 0) }   // git refuses extended flags in a version 2 index
+                    fixed += 2
+                }
                 o = start + fixed
-                guard o <= end else { return .malformed }
+                guard o <= end else { return (.malformed, 0) }
                 if version == 4 {
                     while o < end, b[o] & 0x80 != 0 { o += 1 }   // varint: bytes to strip from the previous name
                     o += 1
                     while o < end, b[o] != 0 { o += 1 }
-                    guard o < end else { return .malformed }
+                    guard o < end else { return (.malformed, 0) }
                     o += 1
                 } else {
                     let nameStart = o
-                    while o < end, b[o] != 0 { o += 1 }
-                    guard o < end else { return .malformed }
-                    o = start + ((fixed + (o - nameStart) + 8) & ~7)   // each entry is padded with 1-8 NULs to a multiple of 8
+                    var length = flags & 0xFFF
+                    if !gitSizing || length == 0xFFF {
+                        var n = nameStart
+                        while n < end, b[n] != 0 { n += 1 }
+                        guard n < end else { return (.malformed, 0) }
+                        length = n - nameStart
+                    }
+                    guard nameStart + length <= end else { return (.malformed, 0) }
+                    o = start + ((fixed + length + 8) & ~7)   // each entry is padded with 1-8 NULs to a multiple of 8
                 }
-                guard o <= end else { return .malformed }
+                guard o <= end else { return (.malformed, 0) }
             }
+            layout = (layout ^ UInt64(o)) &* 1099511628211
             // Extensions: a split index (`link`) or sparse directories (`sdir`) hide entries this reader does not model.
             while o + 8 <= end {
                 if (b[o] == 0x6C && b[o + 1] == 0x69 && b[o + 2] == 0x6E && b[o + 3] == 0x6B) || (b[o] == 0x73 && b[o + 1] == 0x64 && b[o + 2] == 0x69 && b[o + 3] == 0x72) { found = true }
                 let next = o + 8 + u32(o + 4)
-                if next > end { return .malformed }
+                if next > end { return (.malformed, 0) }
                 o = next
             }
-            if o != end { return .malformed }
-            return found ? .gitlink : .clean
+            if o != end { return (.malformed, 0) }
+            return (found ? .gitlink : .clean, layout)
         }
     }
 
