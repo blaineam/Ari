@@ -179,6 +179,8 @@ final class SecurityRescan20Tests: XCTestCase {
         m.restoreState(CodeSessionManager.CodeSessionState(
             isActive: true, workspaceURLs: [workspace], activeConversationID: nil, workspaceManagers: [workspace: WorkspaceManager(url: workspace)],
             shellExecutors: [:], workspaceBookmarks: [:], pendingToolCalls: [], executedResults: []))
+        let savedMode = m.autoMode
+        defer { m.autoMode = savedMode }
         m.autoMode = .full
         _ = m.parseAndQueueToolCalls(from: "{\"tool\":\"clean_dependencies\"}")
         guard let card = m.pendingToolCalls.last else { return XCTFail("no card") }
@@ -466,5 +468,16 @@ final class SecurityRescan20Tests: XCTestCase {
         let requeue = try XCTUnwrap(text.range(of: "requeued \\(prompt.id): preempted"))
         XCTAssertTrue(forget.lowerBound < requeue.lowerBound)
         XCTAssertTrue(text.contains("prompt.signature != nil, DeviceSigning.store?.existingMaster() == nil"))
+    }
+
+    func testInterimResponsesAreSkippedAndBadPortsAreRefusedNotTrapped() async {
+        var parser = HTTP1ResponseParser(keepBytes: 1000, drainLimit: 10_000)
+        parser.feed(Data("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi".utf8))
+        XCTAssertEqual(parser.status, 200)
+        XCTAssertEqual(String(decoding: parser.body, as: UTF8.self), "hi")
+        for u in ["http://example.com:70000/", "http://example.com:0/"] {
+            do { _ = try await PinnedHTTPClient.get(URL(string: u)!, userAgent: "t", keepBytes: 10, drainLimit: 10, timeout: 2); XCTFail(u) }
+            catch { /* refused, not crashed */ }
+        }
     }
 }

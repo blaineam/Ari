@@ -25,11 +25,21 @@ check_bundle() {  # $1 bundle path
   /usr/bin/codesign -d --entitlements "$ent" --xml "$1" >/dev/null 2>&1 || /usr/bin/codesign -d --entitlements :- "$1" > "$ent" 2>/dev/null
   if [ -s "$ent" ]; then check_plist "$ent" "$(basename "$1")"; else echo "note $(basename "$1"): unsigned or no entitlements"; fi
 }
+if [ -d "$target" ] && [[ "$target" != *.xcarchive && "$target" != *.app ]]; then
+  found=0
+  for item in "$target"/*.ipa "$target"/*.pkg "$target"/*.app "$target"/*.xcarchive; do
+    found=1; "$0" --expect "$expect" "$item" || bad=$((bad+1))
+  done
+  [ $found = 1 ] || { echo "error: no .ipa, .pkg or .app in $target; nothing was checked"; exit 2; }
+  [ $bad = 0 ]; exit $?
+fi
 case "$target" in
   *.plist) check_plist "$target" "$(basename "$target")";;
   *.ipa) /usr/bin/ditto -x -k "$target" "$work/ipa" || exit 2
          for b in "$work"/ipa/Payload/*.app; do check_bundle "$b"; for n in "$b"/PlugIns/*.appex "$b"/Watch/*.app "$b"/Contents/PlugIns/*.appex; do [ -e "$n" ] && check_bundle "$n"; done; done;;
   *.xcarchive) for b in "$target"/Products/Applications/*.app; do [ -e "$b" ] || continue; check_bundle "$b"; for n in "$b"/PlugIns/*.appex "$b"/Watch/*.app "$b"/Contents/PlugIns/*.appex; do [ -e "$n" ] && check_bundle "$n"; done; done;;
+  *.pkg) /usr/sbin/pkgutil --expand-full "$target" "$work/pkg" || exit 2
+         for b in "$work"/pkg/*/Payload/*.app "$work"/pkg/Payload/*.app; do check_bundle "$b"; for n in "$b"/Contents/PlugIns/*.appex; do [ -e "$n" ] && check_bundle "$n"; done; done;;
   *.app) check_bundle "$target"; for n in "$target"/PlugIns/*.appex "$target"/Watch/*.app "$target"/Contents/PlugIns/*.appex; do [ -e "$n" ] && check_bundle "$n"; done;;
   *) echo "unsupported target"; exit 2;;
 esac

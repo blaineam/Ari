@@ -6034,9 +6034,19 @@ class CodeSessionManager: ObservableObject {
         // are followed by hand and every hop is resolved, vetted and pinned again. Only the first 1.5 MB is kept; nothing past 16 MB is read.
         let fetched: PinnedHTTPResponse
         do {
+            // Test seam (XCTest hosts only): a test that stubs `webSession` with a URLProtocol and has not asked for the loopback server is served
+            // by that stub, as before; the shipping app never takes this branch.
+            if AriScreenshotMode.isRunningTests, !Self.testAllowsLoopbackFetch, !(webSession.configuration.protocolClasses ?? []).isEmpty {
+                var request = URLRequest(url: url)
+                request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+                let (stubData, stubResponse) = try await webSession.data(for: request)
+                fetched = PinnedHTTPResponse(status: (stubResponse as? HTTPURLResponse)?.statusCode ?? 0, headers: [:], body: stubData, url: url,
+                                             truncated: false, connectedAddress: "stub")
+            } else {
             fetched = try await PinnedHTTPClient.get(url, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
                                                      keepBytes: Self.webFetchMaxBytes, drainLimit: Self.webFetchDrainLimit,
                                                      timeout: 30, allowLoopback: testLoopback)
+            }
         } catch {
             throw ToolError.webError(error.localizedDescription)
         }

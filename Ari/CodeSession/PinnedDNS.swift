@@ -251,6 +251,8 @@ struct HTTP1ResponseParser {
             guard first.count >= 2, first[0].hasPrefix("HTTP/1."), let code = Int(first[1]), (100...599).contains(code) else { failure = "bad status line"; return }
             status = code
             for l in lines { if let c = l.firstIndex(of: ":") { headers[l[..<c].lowercased().trimmingCharacters(in: .whitespaces)] = l[l.index(after: c)...].trimmingCharacters(in: .whitespaces) } }
+            // Interim responses (100 Continue, 103 Early Hints) are not the answer: drop them and parse the next head. 101 switches protocol: final.
+            if (100...199).contains(code), code != 101 { status = 0; headers = [:]; feed(Data()); return }
             headersDone = true
             if (100...199).contains(code) || code == 204 || code == 304 { isComplete = true; return }
             if (headers["transfer-encoding"] ?? "").lowercased().contains("chunked") { chunked = true }
@@ -345,7 +347,7 @@ enum PinnedHTTPClient {
         case .failure(let r): throw FetchError.refused(r)
         case .success(let a): addresses = a
         }
-        let port = UInt16(url.port ?? (scheme == "https" ? 443 : 80))
+        guard let port = UInt16(exactly: url.port ?? (scheme == "https" ? 443 : 80)), port != 0 else { throw FetchError.unsupported("Invalid port.") }
         var lastError: Error = FetchError.unsupported("no address")
         for address in addresses.prefix(4) {
             let conn = PinnedConnection(address: address, port: port, tlsServerName: scheme == "https" ? host : nil)
