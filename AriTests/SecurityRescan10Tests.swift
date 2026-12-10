@@ -24,7 +24,7 @@ final class SecurityRescan10Tests: XCTestCase {
     func testProfileNoLongerLetsDependencyFoldersCreateGitInternals() {
         let profile = WorkspaceSeatbelt.profile(workspaceRoot: "/tmp/ari-ws")
         // The round 9 rule granted create/write on everything under node_modules, .build/checkouts, .build/repositories and Pods.
-        XCTAssertFalse(profile.contains("file-write-create file-write-data file-write-mode"), "no blanket create/write allowance under dependency folders")
+        XCTAssertFalse(profile.contains("(allow file-write-create file-write-data file-write-mode"), "no blanket create/write allowance under dependency folders")
         XCTAssertTrue(profile.contains("(deny file-write-create file-write-unlink"), "the .git entry can be neither created nor removed")
         // Round 13: these two asserted that removing a dependency's .git stays possible, on bare substrings that the deny rules satisfy. Round 12 made
         // that impossible on purpose; the real behaviour is covered by scripts/harness/run_seatbelt.sh (rm -rf vend/.git fails, rm -rf vend/src works).

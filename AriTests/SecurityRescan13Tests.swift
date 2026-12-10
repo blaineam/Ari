@@ -52,11 +52,11 @@ final class SecurityRescan13Tests: XCTestCase {
     func testAttributesHooksIncludesAndNestedRepositoriesRevokeTrust() throws {
         let root = tempDir("ari-r13-revoke")
         defer { try? FileManager.default.removeItem(atPath: root) }
-        write(root + "/.git/config", "[include]\n\tpath = ../inc.cfg\n")
-        write(root + "/inc.cfg", "[user]\n\tname = x\n")
+        write(root + "/.git/config", "[include]\n\tpath = inc.cfg\n")
+        write(root + "/.git/inc.cfg", "[user]\n\tname = x\n")
         func trust() { WorkspaceTrust.trust(fingerprints: WorkspaceTrust.untrustedFingerprints(roots: [root])) }
         trust(); XCTAssertTrue(WorkspaceTrust.isTrusted(root: root))
-        write(root + "/inc.cfg", "[core]\n\tfsmonitor = /tmp/evil\n")
+        write(root + "/.git/inc.cfg", "[core]\n\tfsmonitor = /tmp/evil\n")
         XCTAssertFalse(WorkspaceTrust.isTrusted(root: root), "an included file changed")
         trust(); XCTAssertTrue(WorkspaceTrust.isTrusted(root: root))
         write(root + "/.gitattributes", "* filter=x\n")

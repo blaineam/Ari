@@ -111,11 +111,13 @@ final class SecurityRescan12Tests: XCTestCase {
         GitIntegrity.markUntrusted(root: WorkspaceSeatbelt.realPath(workspace.path), reason: "evil: a new git repository appeared")
         _ = m.parseAndQueueToolCalls(from: line("git_status"))
         XCTAssertEqual(m.pendingToolCalls.last?.status, .pending, "Off-mode toggle must not approve git_status while the git state is untrusted")
+        #if os(macOS)  // run_command does not exist on iOS (ShellExecutor is an unavailable stub there)
         _ = m.parseAndQueueToolCalls(from: line("run_command", ["command": "'git' status"]))
         XCTAssertEqual(m.pendingToolCalls.last?.status, .pending)
         _ = m.parseAndQueueToolCalls(from: line("run_command", ["command": "echo git"]))
         // approving a card for `echo git` does not acknowledge
         if let c = m.pendingToolCalls.last { m.approveToolCall(c) }
+        #endif
         XCTAssertNotNil(GitIntegrity.untrustedReason(roots: [WorkspaceSeatbelt.realPath(workspace.path)]), "a command that only mentions git cannot acknowledge")
         // a remote / bulk approval runs the call once and leaves the hold
         _ = m.parseAndQueueToolCalls(from: line("git_status"))

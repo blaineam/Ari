@@ -224,6 +224,7 @@ final class SecurityRescan14Tests: XCTestCase {
         XCTAssertTrue(why?.contains(root) ?? false, "the card says WHICH folder it would trust")
     }
 
+    #if os(macOS)  // drives run_command: the shell-git hold card exists only where run_command does (ShellExecutor is an unavailable stub on iOS)
     @MainActor
     func testBulkApprovalNeverTrustsAWorkspace() async throws {
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("ari-r14-bulk-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
@@ -248,6 +249,7 @@ final class SecurityRescan14Tests: XCTestCase {
         m.approveToolCall(second)
         XCTAssertTrue(WorkspaceTrust.isTrusted(root: root), "the person's own approval of that card trusts the layout it showed")
     }
+    #endif
 
     // MARK: The ninth review's other findings
 
