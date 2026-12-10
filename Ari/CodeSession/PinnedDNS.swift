@@ -336,7 +336,8 @@ enum PinnedHTTPClient {
         let authority = rest.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
         let hostPart = authority.split(separator: "@").last.map(String.init) ?? String(authority)
         if hostPart.hasPrefix("[") { return hostPart.contains("]:") }
-        return hostPart.contains(":")
+        guard let colon = hostPart.lastIndex(of: ":") else { return false }
+        return hostPart.index(after: colon) != hostPart.endIndex   // a bare trailing colon means the default port
     }
 
     /// GET `url`. The host is resolved once per hop, vetted, and the connection goes to the vetted address. `resolver` is injectable for tests.
@@ -357,15 +358,15 @@ enum PinnedHTTPClient {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { throw FetchError.unsupported("Only http(s) URLs can be fetched") }
         guard let host = url.host, !host.isEmpty else { throw FetchError.unsupported("URL has no host") }
         guard url.user == nil, url.password == nil else { throw FetchError.unsupported("URLs with embedded credentials are not fetched") }
+        // A port that does not fit (`:99999999999999999999` parses with `url.port == nil`) is refused, not turned into port 80.
+        if let authority = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedHost.map({ _ in url.absoluteString }),
+           url.port == nil, Self.authorityHasPort(authority) { throw FetchError.unsupported("Invalid port.") }
+        guard let port = UInt16(exactly: url.port ?? (scheme == "https" ? 443 : 80)), port != 0 else { throw FetchError.unsupported("Invalid port.") }
         let addresses: [String]
         switch await Task.detached(priority: .userInitiated, operation: { PinnedDNS.vet(host: host, allowLoopback: allowLoopback, resolver: resolver, isPublic: isPublic) }).value {
         case .failure(let r): throw FetchError.refused(r)
         case .success(let a): addresses = a
         }
-        // A port that does not fit (`:99999999999999999999` parses with `url.port == nil`) is refused, not turned into port 80.
-        if let authority = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedHost.map({ _ in url.absoluteString }),
-           url.port == nil, Self.authorityHasPort(authority) { throw FetchError.unsupported("Invalid port.") }
-        guard let port = UInt16(exactly: url.port ?? (scheme == "https" ? 443 : 80)), port != 0 else { throw FetchError.unsupported("Invalid port.") }
         var lastError: Error = FetchError.unsupported("no address")
         for address in addresses.prefix(4) {
             let conn = PinnedConnection(address: address, port: port, tlsServerName: scheme == "https" ? host : nil)
