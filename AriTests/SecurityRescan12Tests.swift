@@ -9,6 +9,7 @@
 import XCTest
 @testable import Ari
 
+@MainActor
 final class SecurityRescan12Tests: XCTestCase {
 
     private func context(untrusted: String? = nil) -> ToolSafetyContext {
@@ -198,6 +199,7 @@ final class SecurityRescan12Tests: XCTestCase {
 
     // MARK: ZIP total expansion, MCP tool-call timeout
 
+    #if os(macOS)  // MCPClient's stdio transport is macOS-only
     func testMCPToolCallsGetALongerTimeoutThanListing() {
         let call = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}"#.utf8)
         let list = Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8)
@@ -205,4 +207,5 @@ final class SecurityRescan12Tests: XCTestCase {
         XCTAssertEqual(MCPClient.stdioTimeout(forBody: list), MCPClient.stdioRequestTimeout)
         XCTAssertGreaterThan(MCPClient.stdioToolCallTimeout, MCPClient.stdioRequestTimeout)
     }
+    #endif
 }

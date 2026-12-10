@@ -11,6 +11,7 @@
 import XCTest
 @testable import Ari
 
+@MainActor
 final class SecurityRescan14Tests: XCTestCase {
 
     override func setUp() {

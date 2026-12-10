@@ -59,8 +59,8 @@ final class SecurityRescan17Tests: XCTestCase {
     }
 
     func testDeterministicCompactionKeepsPathsAndNoContent() {
-        let dropped = [Chat(role: .user, content: "Fix Sources/App/Login.swift"),
-                       Chat(role: .user, content: "result: /Users/x/p/Login.swift token=sk-SECRET-123 body")]
+        let dropped = [Ari.Chat(role: .user, content: "Fix Sources/App/Login.swift"),
+                       Ari.Chat(role: .user, content: "result: /Users/x/p/Login.swift token=sk-SECRET-123 body")]
         let note = CodeSessionManager.deterministicCompactionSummary(dropped: dropped)
         XCTAssertTrue(note.contains("Fix Sources/App/Login.swift"))
         XCTAssertTrue(note.contains("/Users/x/p/Login.swift"))
@@ -146,11 +146,13 @@ final class SecurityRescan17Tests: XCTestCase {
         XCTAssertEqual(first.count, 5)
     }
 
+    #if os(macOS)  // the LSP client is macOS-only
     func testLSPPositionsAreRangeChecked() {
         XCTAssertNil(CodeSessionManager.lspPosition("9223372036854775807"))
         XCTAssertNil(CodeSessionManager.lspPosition("-1"))
         XCTAssertEqual(CodeSessionManager.lspPosition("12"), 12)
     }
+    #endif
 
     func testApprovalFileReadIsBounded() throws {
         let dir = tempDir("ari-r17-approval")

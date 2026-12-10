@@ -9,6 +9,7 @@
 import XCTest
 @testable import Ari
 
+@MainActor
 final class SecurityRescan11Tests: XCTestCase {
 
     private func context(untrusted: String? = nil) -> ToolSafetyContext {
@@ -153,7 +154,7 @@ final class SecurityRescan11Tests: XCTestCase {
     // MARK: DNS gate
 
     func testTheDNSGateDropsLookupsForPagesThatAlreadyTimedOutAndKeepsAFixedPool() {
-        let lock = NSLock(); var ran = 0
+        let lock = NSLock(); nonisolated(unsafe) var ran = 0
         let gate = NavigationDNSGate(slots: 1, maxPending: 4, ttl: 60, resolver: { _ in lock.lock(); ran += 1; lock.unlock(); Thread.sleep(forTimeInterval: 0.6); return nil })
         let g = DispatchGroup()
         for i in 0..<4 { g.enter(); gate.check(host: "h\(i).example", timeout: 0.1) { _ in g.leave() } }

@@ -12,6 +12,7 @@ import XCTest
 import CryptoKit
 @testable import Ari
 
+@MainActor
 final class SecurityRescan16Tests: XCTestCase {
 
     override func setUp() {
