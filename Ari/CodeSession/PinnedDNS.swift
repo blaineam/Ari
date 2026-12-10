@@ -223,6 +223,7 @@ struct HTTP1ResponseParser {
     private var contentLength: Int?
     private var chunked = false
     private var read = 0
+    private var interimHeads = 0
     private var chunkRemaining = -1   // -1: expecting a size line
     private var inTrailers = false
     static let maxHeaderBytes = 64 * 1024
@@ -239,7 +240,6 @@ struct HTTP1ResponseParser {
     mutating func feed(_ data: Data) {
         guard !isComplete, failure == nil else { return }
         buffer.append(data)
-        var interimHeads = 0
         while !headersDone {
             guard let r = buffer.range(of: Data("\r\n\r\n".utf8)) else {
                 if buffer.count > Self.maxHeaderBytes { failure = "response headers too large" }
@@ -330,6 +330,15 @@ enum PinnedHTTPClient {
         }
     }
 
+    private static func authorityHasPort(_ absolute: String) -> Bool {
+        guard let schemeEnd = absolute.range(of: "://") else { return false }
+        let rest = absolute[schemeEnd.upperBound...]
+        let authority = rest.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        let hostPart = authority.split(separator: "@").last.map(String.init) ?? String(authority)
+        if hostPart.hasPrefix("[") { return hostPart.contains("]:") }
+        return hostPart.contains(":")
+    }
+
     /// GET `url`. The host is resolved once per hop, vetted, and the connection goes to the vetted address. `resolver` is injectable for tests.
     static func get(_ url: URL, userAgent: String, keepBytes: Int, drainLimit: Int, maxRedirects: Int = 5, timeout: TimeInterval = 30,
                     allowLoopback: Bool = false, resolver: @escaping @Sendable (String) -> [String] = PinnedDNS.systemResolver,
@@ -353,6 +362,9 @@ enum PinnedHTTPClient {
         case .failure(let r): throw FetchError.refused(r)
         case .success(let a): addresses = a
         }
+        // A port that does not fit (`:99999999999999999999` parses with `url.port == nil`) is refused, not turned into port 80.
+        if let authority = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedHost.map({ _ in url.absoluteString }),
+           url.port == nil, Self.authorityHasPort(authority) { throw FetchError.unsupported("Invalid port.") }
         guard let port = UInt16(exactly: url.port ?? (scheme == "https" ? 443 : 80)), port != 0 else { throw FetchError.unsupported("Invalid port.") }
         var lastError: Error = FetchError.unsupported("no address")
         for address in addresses.prefix(4) {

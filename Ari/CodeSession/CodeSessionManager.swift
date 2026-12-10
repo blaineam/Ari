@@ -346,8 +346,8 @@ class CodeSessionManager: ObservableObject {
     }
     private var postedLocalOnlyNotices: Set<String> = []
     /// Append the notice to the active conversation once per kind. Never throws, never calls a model.
-    func postLocalOnlyNotice(_ kind: LocalOnlyNotice) async {
-        guard let convID = activeConversationID else { return }
+    func postLocalOnlyNotice(_ kind: LocalOnlyNotice, conversationID: UUID? = nil) async {
+        guard let convID = conversationID ?? activeConversationID else { return }
         let key = convID.uuidString + kind.rawValue
         guard !postedLocalOnlyNotices.contains(key) else { return }
         let isPrivate = ChatModel.shared.privateConversations.contains(where: { $0.id == convID })

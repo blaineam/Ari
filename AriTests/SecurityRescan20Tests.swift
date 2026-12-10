@@ -138,7 +138,7 @@ final class SecurityRescan20Tests: XCTestCase {
         let rel = Set(plan.items.map(\.relative))
         XCTAssertEqual(rel, ["node_modules", ".build", "app/Pods"])
         XCTAssertTrue(plan.skipped.contains { $0.hasPrefix("Pods") })
-        XCTAssertTrue(DependencyCleaner.describe(plan).contains(root + "/node_modules"), "the card lists the exact paths")
+        XCTAssertTrue(DependencyCleaner.describe(plan).contains((root as NSString).resolvingSymlinksInPath + "/node_modules"), "the card lists the exact paths")
         let report = DependencyCleaner.execute(approved: plan.items, roots: [root])
         XCTAssertFalse(exists(root + "/node_modules") || exists(root + "/.build") || exists(root + "/app/Pods"), report)
         XCTAssertTrue(exists(root + "/src/keep.swift") && exists(root + "/.git/node_modules/trap") && exists(outside + "/precious.txt"))
@@ -407,9 +407,9 @@ final class SecurityRescan20Tests: XCTestCase {
 
     func testAForgedCreatedAtCannotCrashTheSigningPayload() throws {
         for t in [1e300, -1e300, Double.infinity, Double.nan] {
-            XCTAssertEqual(RemoteApprovalManager.signedSeconds(Date(timeIntervalSince1970: t)), "invalid")
+            XCTAssertEqual(RemoteApprovalRequest.signedSeconds(Date(timeIntervalSince1970: t)), "invalid")
         }
-        XCTAssertEqual(RemoteApprovalManager.signedSeconds(Date(timeIntervalSince1970: 1_700_000_000.9)), "1700000000")
+        XCTAssertEqual(RemoteApprovalRequest.signedSeconds(Date(timeIntervalSince1970: 1_700_000_000.9)), "1700000000")
         let json = #"{"id":"6F0A4A27-4B5E-4D7E-9A5B-2D6E5C1B7A10","conversationID":"6F0A4A27-4B5E-4D7E-9A5B-2D6E5C1B7A11","sourceDeviceID":"p","executorDeviceID":"m","executorDeviceName":"M","createdAt":1e300,"toolCalls":[]}"#
         if let r = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: Data(json.utf8)) {
             XCTAssertFalse(r.hasValidRequestSignature)
@@ -484,6 +484,12 @@ final class SecurityRescan20Tests: XCTestCase {
     func testAFloodOfInterimResponsesFailsInsteadOfOverflowingTheStack() {
         var parser = HTTP1ResponseParser(keepBytes: 1000, drainLimit: 10_000)
         parser.feed(Data(String(repeating: "HTTP/1.1 100\r\n\r\n", count: 5000).utf8) + Data("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".utf8))
+        XCTAssertNotNil(parser.failure)
+    }
+
+    func testTheInterimResponseCapHoldsAcrossReads() {
+        var parser = HTTP1ResponseParser(keepBytes: 1000, drainLimit: 10_000)
+        for _ in 0..<50 { parser.feed(Data(String(repeating: "HTTP/1.1 100\r\n\r\n", count: 8).utf8)) }
         XCTAssertNotNil(parser.failure)
     }
 }
