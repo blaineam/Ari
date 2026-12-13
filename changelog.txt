@@ -3,6 +3,8 @@ Ari Changelog
 
 7.5.1
 --------------------
+* Licensing: trial registration now talks to the live Tessera worker host, and
+  device activation uses the hardened v2 request that is bound to your license.
 * Security round 19: a crafted git index can no longer hide an embedded
   repository by lying about file-name lengths; Draw Things video clips of the
   default size and larger are accepted again (the size limit now follows the
