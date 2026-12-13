@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-7.5.1
+7.5.2
 --------------------
 * Licensing: trial registration now talks to the live Tessera worker host, and
   device activation uses the hardened v2 request that is bound to your license.
@@ -28,6 +28,9 @@ Ari Changelog
   - Downloaded on-device models are checked against a pinned checksum or fetched
     at a fixed revision, and the bundled model is fetched at a fixed revision
     and checked.
+
+7.5.1
+--------------------
 * Security round 19: a crafted git index can no longer hide an embedded
   repository by lying about file-name lengths; Draw Things video clips of the
   default size and larger are accepted again (the size limit now follows the
