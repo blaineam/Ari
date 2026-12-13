@@ -55,7 +55,7 @@ enum AriLicense {
             trialSalt: "ari-tessera-v1-2026",
             purchaseURL: purchaseURL,
             appDisplayName: "Ari",
-            trialRegistryURL: URL(string: "https://tessera.blaineams3.workers.dev")!,
+            trialRegistryURL: URL(string: "https://tessera.wemiller.workers.dev")!,
             trialRegistrySecret: secret,
             expectedTeamID: "8ZVSPZYSVF"
         )
