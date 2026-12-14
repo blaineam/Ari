@@ -103,6 +103,13 @@ struct AriPaywallSheet: View {
                                                  lifetimeProductID: AriSuiteConfig.lifetimeProductID)
     @Environment(\.dismiss) private var dismiss
 
+    init() {
+        #if CAPTURE_STOREKIT
+        // Capture rig only (never set in a shipping build): serves product prices from a local StoreKit test file.
+        SuiteCaptureStoreKit.start(path: ProcessInfo.processInfo.environment["SUITE_STOREKIT"] ?? "")
+        #endif
+    }
+
     var body: some View {
         SuitePaywallView(model: model, content: AriPaywall.content, theme: AriPaywall.theme)
             .task {
