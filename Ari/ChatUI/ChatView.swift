@@ -2146,7 +2146,14 @@ struct ChatView: View {
                 // If pendingPrivateConversationAuth is nil, no authentication needed
             }
         }
-        .onChange(of: selectedCloudProvider) { _, _ in
+        .onChange(of: selectedCloudProvider) { _, newProvider in
+            // Free tier: choosing a cloud or server provider opens the paywall and keeps the on-device model.
+            if newProvider.requiresAriPaidTier, ariSuite.hasRefreshed, !ariSuite.hasFullAccess {
+                useSelectedModel = false
+                selectedCloudProvider = .local
+                _ = ariSuite.require(.networkedModels)
+                return
+            }
             // Update prompts when switching cloud providers
             if useSelectedModel {
                 updateSuggestedPrompts()
@@ -6496,6 +6503,8 @@ struct ChatView: View {
     /// so whether the composer shows the Prompt / Negative tabs.
     private var negativePromptAvailable: Bool {
         guard let conv = chatModel.current else { return false }
+        // Picture and video settings (negative prompt included) are paid; free uses the model's defaults.
+        guard ariSuite.hasFullAccess else { return false }
         let provider = useSelectedModel ? selectedCloudProvider : conv.selectedProvider
         return NegativePromptPolicy.isSupported(
             provider: provider,
@@ -12079,6 +12088,7 @@ struct ChatView: View {
         // Repeating a template means running the whole permutation set again,
         // not sending the raw "{a,b}" text N times.
         if count > 1, PromptTemplateParser.isTemplatedPrompt(message.content) {
+            guard AriSuite.shared.require(.promptTemplates) else { return }
             let template = PromptTemplateParser.extractTemplate(message.content)
             if let permutations = try? PromptTemplateParser.generatePermutations(template),
                permutations.count > 1 {
@@ -13287,6 +13297,22 @@ struct ChatView: View {
             return
         }
 
+        // Free tier: a saved cloud or server provider falls back to the on-device model, with an explanation.
+        // Wait for the first entitlement answer first, so an existing buyer is never switched by a slow launch.
+        if useSelectedModel, selectedCloudProvider.requiresAriPaidTier, !AriSuite.shared.hasFullAccess {
+            if !AriSuite.shared.hasRefreshed {
+                Task { @MainActor in
+                    await AriSuite.shared.refresh()
+                    queryLLM()
+                }
+                return
+            }
+            let blockedProvider = selectedCloudProvider
+            useSelectedModel = false
+            selectedCloudProvider = .local
+            AriSuite.shared.announceProviderFallback(from: blockedProvider)
+        }
+
         // CRITICAL: Determine which provider will ACTUALLY be used (from global UI settings, not conversation settings)
         // This matches what will happen in executeQuery when it syncs settings
         let providerToUse = useSelectedModel ? selectedCloudProvider : .local
@@ -13301,6 +13327,8 @@ struct ChatView: View {
 
         // Check if this is a templated prompt
         if PromptTemplateParser.isTemplatedPrompt(inputText) {
+            // Prompt templates are paid. The text stays in the box so nothing is lost.
+            guard AriSuite.shared.require(.promptTemplates) else { return }
             let template = PromptTemplateParser.extractTemplate(inputText)
 
             // Try to generate permutations upfront for simple templates
@@ -13791,6 +13819,18 @@ struct ChatView: View {
                     loading = false
                 }
                 return
+            }
+
+            // Free tier: a conversation saved with a cloud or server provider runs on the on-device model instead,
+            // with an explanation, until Ari Pro or Miller Suite is active. The saved provider keys are kept.
+            if !picturesOnly, conversationProvider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+                let blockedProvider = conversationProvider
+                conversationProvider = .local
+                await MainActor.run {
+                    currentConversation.selectedProvider = .local
+                    chatModel.update(currentConversation)
+                    AriSuite.shared.announceProviderFallback(from: blockedProvider)
+                }
             }
 
             print("🔵 🎯 Using CONVERSATION-SPECIFIC settings:")
@@ -14395,6 +14435,41 @@ struct ChatView: View {
                 // Update CONVERSATION settings
                 targetConversation.selectedProvider = fallback.provider
                 targetConversation.selectedModel = fallback.model
+            }
+        }
+
+        // Free tier: cloud and server picture providers need Ari Pro or Miller Suite. Use an on-device picture
+        // model when there is one; otherwise say so in the conversation instead of failing.
+        if imageProvider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+            let blockedProvider = imageProvider
+            let pictureConversation = targetConversation
+            let onDevice: LocalDiffusionModel? = await MainActor.run {
+                LocalDiffusion.shared.pictureModel(for: pictureConversation) ?? LocalDiffusion.shared.preferredInstalledModel
+            }
+            if let onDevice {
+                imageProvider = .local
+                imageModel = onDevice.displayName
+                apiKey = "local"
+                providerExplicitlySelected = true
+                onDevicePictureModelID = onDevice.id
+                await MainActor.run { AriSuite.shared.announceProviderFallback(from: blockedProvider) }
+            } else {
+                let explanation = String(localized: "\(blockedProvider.rawValue) pictures need Ari Pro or Miller Suite. Install an on-device picture model in Settings to make pictures for free.")
+                if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                    targetConversation.messages[targetConversation.messages.count - 1].content = explanation
+                } else {
+                    targetConversation.messages.append(Message(content: explanation, isCurrentUser: false))
+                }
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if targetResult.isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                    AriSuite.shared.paywallRequestedFor = .networkedModels
+                }
+                return
             }
         }
 

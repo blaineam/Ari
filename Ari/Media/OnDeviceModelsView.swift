@@ -590,6 +590,7 @@ struct CheckpointModelSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings: CheckpointGenerationSettings
     @State private var confirmingRemove = false
+    @ObservedObject private var suite = AriSuite.shared
 
     init(model: LocalDiffusionModel) {
         self.model = model
@@ -604,6 +605,14 @@ struct CheckpointModelSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !suite.hasFullAccess {
+                    // Free uses the model's defaults; customising them is part of Ari Pro.
+                    Section {
+                        AriLockedPanel(feature: .mediaGenerationSettings)
+                    } footer: {
+                        Text("Defaults for this kind of model: \(defaults.size) × \(defaults.size), \(defaults.steps) steps, guidance \(String(format: "%.1f", defaults.guidance)).")
+                    }
+                } else {
                 Section {
                     Picker("Size", selection: $settings.size) {
                         ForEach(CheckpointGenerationSettings.sizes, id: \.self) { value in
@@ -646,6 +655,12 @@ struct CheckpointModelSettingsView: View {
                 Section {
                     Button("Restore Defaults") { settings = defaults }
                     Button("Remove Model", role: .destructive) { confirmingRemove = true }
+                }
+                }
+                if !suite.hasFullAccess {
+                    Section {
+                        Button("Remove Model", role: .destructive) { confirmingRemove = true }
+                    }
                 }
             }
             .formStyle(.grouped)
@@ -860,6 +875,7 @@ struct ConversationPictureSettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var diffusion = LocalDiffusion.shared
+    @ObservedObject private var suite = AriSuite.shared
 
     private var overrides: PictureOverrides { conversation.pictureOverrides ?? PictureOverrides() }
 
@@ -883,6 +899,10 @@ struct ConversationPictureSettingsView: View {
                     } footer: {
                         Text("Settings here apply to this conversation only, over the model's own settings.")
                     }
+                    if !suite.hasFullAccess {
+                        // Free makes pictures with the model's defaults; customising them is part of Ari Pro.
+                        Section { AriLockedPanel(feature: .mediaGenerationSettings) }
+                    } else {
                     Section {
                         if fields.contains(.size) {
                             field(.size, resolved.sources) {
@@ -968,6 +988,7 @@ struct ConversationPictureSettingsView: View {
                                 onChange(conversation)
                             }
                         }
+                    }
                     }
                 } else {
                     Text("This conversation has no picture model on this device. Choose one under Select Model › Local Models.")

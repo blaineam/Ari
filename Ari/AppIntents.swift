@@ -730,6 +730,13 @@ enum IntentModelRouter {
         imageDataArray: [Data] = [],
         maxTokens: Int? = nil
     ) async throws -> String {
+        // Free tier: cloud and server models need Ari Pro or Miller Suite. Shortcuts and Siri keep working on the
+        // on-device model instead of failing.
+        var model = model
+        if model.provider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+            let local = MLXModelRegistry.recommendedLocalModelName
+            model = ResolvedModel(provider: .local, modelID: local, displayName: local)
+        }
         // Fortress Mode: same provider gate as Bot.respond.
         guard FortressMode.shared.isProviderAllowed(model.provider) else {
             throw AriIntentError.message(FortressMode.shared.blockedMessage(for: model.provider))
