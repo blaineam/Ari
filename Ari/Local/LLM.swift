@@ -628,9 +628,11 @@ open class LLM: ObservableObject {
         // Qwen4 keeps its 12.8 GB+ n-gram embedding table memory-mapped on disk and reads only the
         // rows it needs, so resident memory is about two thirds of the file size (21 of 33 GB
         // measured for the 4-bit build, 30 of 45 GB for the 6-bit one).
+#if !SCREENSHOT_BUILD
         if Qwen4TokenizerLoader.handles(directory: URL(fileURLWithPath: modelPath)) {
             weightsMB = Int64(Double(weightsMB) * 0.65)
         }
+#endif
         if weightsMB > 0 {
             let estimatedWithOverheadMB = Int64(Double(weightsMB) * 1.2)
             let limitMB = Int64(LLM.deviceModelSizeLimitMB)
