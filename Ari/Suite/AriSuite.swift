@@ -39,7 +39,7 @@ enum AriSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
     static let bundleID = "com.blaineam.Ari"
     /// The app's own one-time unlock (to be created in App Store Connect).
-    static let lifetimeProductID = "com.blainemiller.ari.lifetime"
+    static let lifetimeProductID = "com.blaineam.Ari.lifetime"
     /// Shared keychain group (without the team prefix, which is read at runtime).
     static let keychainGroup = "com.blainemiller.suite.entitlement"
     static let keychainService = "suite"
