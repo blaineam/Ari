@@ -1082,6 +1082,8 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
+    /// Miller Suite: re-renders the gated menu labels when the entitlement changes.
+    @ObservedObject private var ariSuite = AriSuite.shared
     /// macOS only: address bar text for the inline browser pane (legacy single-tab).
     @State private var inlineBrowserAddress: String = ""
     /// Whether the Code Session tools sidebar is visible (sections are tabbed inside).
@@ -2063,7 +2065,7 @@ struct ChatView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionViewForApproval)) { _ in
             // User tapped the "Approval needed" notification — open CodeSessionView
-            showingCodeSessionSheet = true
+            if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
         }
         #endif
         .modifier(ExternalConversationOpenModifier(onOpen: handleExternalConversationOpen))
@@ -2393,7 +2395,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingSoundboard) {
             PrivacyBlurWrapper {
-                NavigationStack { SoundboardView() }
+                NavigationStack { SoundboardView().requiresAriPro(.soundboard, fillsSpace: true) }
             }
         }
         #else
@@ -2592,7 +2594,10 @@ struct ChatView: View {
         // file/git/browser tools only (no shell); see mobileCodeSessionBanner.
         .sheet(isPresented: $showingCodeSessionSheet) {
             CodeSessionView()
+                .requiresAriPro(.codeSession, fillsSpace: true)
         }
+        // Presents the Miller Suite paywall when a locked entry point above is used.
+        .ariSuitePaywallHost()
         #if os(macOS)
         .background(ShareSheetPresenter(item: $shareItemURL))
         // "Export Generated Images" sets this flag; iOS answers it with a sheet,
@@ -2946,7 +2951,7 @@ struct ChatView: View {
             // entry for it was a second way to the same place and made the menu
             // longer for nothing.
             Button(action: { presentFilms() }) {
-                Label("Film Studio", systemImage: "film.stack")
+                Label("Film Studio", systemImage: ariSuite.isPro ? "film.stack" : "lock.fill")
             }
 
             Button(action: { presentPhotoStudio() }) {
@@ -2954,7 +2959,7 @@ struct ChatView: View {
             }
 
             Button(action: { presentSoundboard() }) {
-                Label("Soundboard", systemImage: "music.note.list")
+                Label("Soundboard", systemImage: ariSuite.isPro ? "music.note.list" : "lock.fill")
             }
 
             Button(action: { showingDocumentation = true }) {
@@ -3454,11 +3459,11 @@ struct ChatView: View {
             // Code Session: full agentic loop on macOS (files + shell + git + browser)
             // and native-tools-only on iOS (files + in-process git + browser; no shell).
             Button(action: {
-                showingCodeSessionSheet = true
+                if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
             }) {
                 Label(
                     (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id) ? "Code Session (Active)" : "Code Session...",
-                    systemImage: "chevron.left.forwardslash.chevron.right"
+                    systemImage: ariSuite.isPro ? "chevron.left.forwardslash.chevron.right" : "lock.fill"
                 )
             }
 
@@ -4815,7 +4820,7 @@ struct ChatView: View {
                 tint: .secondary,
                 help: "Code Session settings"
             ) {
-                showingCodeSessionSheet = true
+                if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
             }
             sidebarCircleButton(
                 icon: "xmark",
@@ -7273,6 +7278,7 @@ struct ChatView: View {
                         Button(action: {
                             // Open Code Session sheet first so user sees the full how-to,
                             // then kick setup (panel has steps too).
+                            guard AriSuite.shared.require(.codeSession) else { return }
                             showingCodeSessionSheet = true
                             Task {
                                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -7310,9 +7316,9 @@ struct ChatView: View {
                         }
 
                         Button(action: {
-                            showingDevicePickerSheet = true
+                            if AriSuite.shared.require(.remoteDispatch) { showingDevicePickerSheet = true }
                         }) {
-                            Label("Send to Remote Ari", systemImage: "antenna.radiowaves.left.and.right")
+                            Label("Send to Remote Ari", systemImage: ariSuite.isPro ? "antenna.radiowaves.left.and.right" : "lock.fill")
                         }
                     }
                 }
@@ -13003,6 +13009,7 @@ struct ChatView: View {
         workspacePath: String? = nil,
         pictureModelID: String? = nil
     ) {
+        guard AriSuite.shared.require(.remoteDispatch) else { return }
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
         let isPrivateConversation = chatModel.current?.isPrivate ?? false
@@ -15508,6 +15515,7 @@ struct ChatView: View {
     }
 
     private func presentFilms() {
+        guard AriSuite.shared.require(.filmStudio) else { return }
         #if os(macOS)
         openWindow(id: FilmStudioWindow.windowID)
         #else
@@ -15516,6 +15524,7 @@ struct ChatView: View {
     }
 
     private func presentSoundboard() {
+        guard AriSuite.shared.require(.soundboard) else { return }
         #if os(macOS)
         openWindow(id: SoundboardWindow.windowID)
         #else

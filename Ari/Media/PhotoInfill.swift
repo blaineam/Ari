@@ -206,7 +206,8 @@ enum PhotoInfillInstaller {
         PhotoGenerativeInfill.repaint = { prompt, source, area, mask, engine in
             try await repaint(prompt: prompt, source: source, area: area, mask: mask, engine: engine)
         }
-        PhotoGenerativeInfill.panel = { AnyView(PhotoGeneratePanel(canvas: $0)) }
+        // Miller Suite: generative infill is a paid feature; a locked install sees the lock panel here.
+        PhotoGenerativeInfill.panel = { AnyView(PhotoGeneratePanel(canvas: $0).requiresAriPro(.photoInfill)) }
     }
 
     /// Whichever image model is selected, local or hosted. Draw Things is sent
@@ -217,6 +218,9 @@ enum PhotoInfillInstaller {
     private static func repaint(
         prompt: String, source: CGImage, area: CGRect, mask: PhotoMask, engine: PhotoInfillEngine
     ) async throws -> CGImage {
+        guard await AriSuite.shared.isEntitled() else {
+            throw MediaEnhancementError.unsupported(String(localized: "Generative infill is included with Miller Suite or the Ari unlock."))
+        }
         guard let crop = PhotoCompositor.crop(source, to: area),
               let cropPNG = PhotoCompositor.png(crop)
         else {

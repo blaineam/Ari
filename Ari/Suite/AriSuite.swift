@@ -126,7 +126,11 @@ final class AriSuite: ObservableObject {
 
     private init() {
         // Start from the last answer so an entitled person never sees a locked flash at launch.
+        #if DEBUG
+        isPro = UserDefaults.standard.bool(forKey: Self.lastKnownKey) || Self.debugForcesPro
+        #else
         isPro = UserDefaults.standard.bool(forKey: Self.lastKnownKey)
+        #endif
 
         let trust: SuiteTrust
         if let url = Bundle.main.url(forResource: "AppleRootCA-G3", withExtension: "cer"),
@@ -152,14 +156,14 @@ final class AriSuite: ObservableObject {
         let verifier = SuiteVerifier(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([AriSuiteConfig.bundleID]),
                                      acceptedEnvironments: environments)
 
-        var stores: [SuiteEntitlementStore] = [
-            KeychainEntitlementStore(accessGroup: Self.keychainAccessGroup(), service: AriSuiteConfig.keychainService)
-        ]
-        #if !DIRECT_DISTRIBUTION
+        let keychain = KeychainEntitlementStore(accessGroup: Self.keychainAccessGroup(), service: AriSuiteConfig.keychainService)
+        #if DIRECT_DISTRIBUTION
+        let stores: [SuiteEntitlementStore] = [keychain]
+        #else
         // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
-        if !AriScreenshotMode.skipsLaunchServices {
-            stores.append(CloudKitEntitlementStore(containerID: AriSuiteConfig.cloudContainer))
-        }
+        let stores: [SuiteEntitlementStore] = AriScreenshotMode.skipsLaunchServices
+            ? [keychain]
+            : [keychain, CloudKitEntitlementStore(containerID: AriSuiteConfig.cloudContainer)]
         #endif
 
         access = SuiteAccess(verifier: verifier, stores: stores,

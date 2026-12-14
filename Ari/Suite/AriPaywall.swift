@@ -203,13 +203,6 @@ extension View {
     }
 }
 
-extension AriSuite {
-    /// A menu or button label that swaps its icon for a lock while the feature is locked (never hides it).
-    func gatedLabel(_ title: LocalizedStringKey, _ systemImage: String) -> some View {
-        Label(title, systemImage: isPro ? systemImage : "lock.fill")
-    }
-}
-
 // MARK: - Settings page
 
 /// Settings, "Miller Suite": the status when entitled, otherwise what it unlocks and how to get it.

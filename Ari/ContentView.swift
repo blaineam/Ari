@@ -353,6 +353,11 @@ struct ContentView: View {
                 #endif
             }
         }
+        // Miller Suite: re-read the entitlement whenever the app comes forward (a purchase or
+        // subscription change made elsewhere shows up here).
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { Task { await AriSuite.shared.refresh() } }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:

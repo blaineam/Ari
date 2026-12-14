@@ -2065,6 +2065,7 @@ struct OpenFolderInCodeSession: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.codeSession)
         guard let url = folder.fileURL else {
             throw AriIntentError.message("The folder has no location on disk that Ari can open.")
         }
@@ -2110,6 +2111,7 @@ struct RunCodeSession: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.codeSession)
         // Find a regular conversation with a code session workspace —
         // prefer the current one.
         let candidates = AppIntentPrivacyPolicy.resolvable(ChatModel.shared.conversations)
@@ -2224,6 +2226,7 @@ struct DispatchToMac: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.remoteDispatch)
         // Resolve the target Mac (explicit pick, or the first online Mac).
         let targetID: String
         let targetName: String

@@ -140,6 +140,8 @@ struct MCPSettingsView: View {
                 manager.updateServer(updated)
             }
         }
+        // Miller Suite: the MCP client is a paid feature; locked installs see the lock panel instead.
+        .requiresAriPro(.mcpClient, fillsSpace: true)
     }
 
     #if os(macOS)
