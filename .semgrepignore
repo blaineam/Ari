@@ -1,0 +1,3 @@
+:include .gitignore
+# A redaction test that feeds fake API key shapes through the log scrubber.
+AriTests/LocalInferenceServerTests.swift
