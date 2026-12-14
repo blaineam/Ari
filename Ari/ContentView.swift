@@ -116,7 +116,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if let bot = bot {
+            if AriScreenshotMode.isActive, AriScreenshotMode.scene == "paywall" {
+                AriPaywallSheet()   // capture: the paywall on its own, like a full-screen sheet
+            } else if let bot = bot {
                 ChatView(bot)
             } else {
                 VStack(spacing: 20) {
