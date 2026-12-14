@@ -110087,6 +110087,1068 @@
           }
         }
       }
+    },
+    "More than three on-device models": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than three on-device models"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr als drei Modelle auf dem Gerät"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más de tres modelos en el dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus de trois modèles sur l’appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più di tre modelli sul dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3つを超えるオンデバイスモデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3개를 넘는 온디바이스 모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais de três modelos no dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过三个设备端模型"
+          }
+        }
+      }
+    },
+    "Prompt templates": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt templates"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt-Vorlagen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plantillas de prompts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles de prompts"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelli di prompt"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロンプトテンプレート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "프롬프트 템플릿"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示词模板"
+          }
+        }
+      }
+    },
+    "Cloud and server models": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud and server models"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud- und Servermodelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos en la nube y en servidores"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles cloud et serveur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelli cloud e server"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドとサーバーのモデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클라우드 및 서버 모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos na nuvem e em servidores"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云端与服务器模型"
+          }
+        }
+      }
+    },
+    "Picture and video settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture and video settings"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild- und Videoeinstellungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de imagen y vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages image et vidéo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni di immagini e video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像と動画の設定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 및 비디오 설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de imagem e vídeo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片与视频设置"
+          }
+        }
+      }
+    },
+    "Free keeps three models installed at once. Install as many as your device can hold.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free keeps three models installed at once. Install as many as your device can hold."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostenlos sind drei installierte Modelle gleichzeitig möglich. Installiere so viele, wie dein Gerät fasst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La versión gratuita permite tener tres modelos instalados a la vez. Instala tantos como quepan en tu dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La version gratuite garde trois modèles installés à la fois. Installez-en autant que votre appareil peut en contenir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La versione gratuita permette tre modelli installati alla volta. Installane quanti ne può contenere il tuo dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無料版では同時にインストールできるモデルは3つまでです。デバイスに入るだけ好きなだけインストールできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무료 버전에서는 한 번에 모델 3개까지 설치할 수 있습니다. 기기에 들어가는 만큼 설치하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A versão gratuita mantém três modelos instalados ao mesmo tempo. Instale quantos o seu dispositivo comportar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免费版同一时间最多安装三个模型。设备能容纳多少，就可以安装多少。"
+          }
+        }
+      }
+    },
+    "Chat with cloud APIs, your own keys, OpenAI-compatible servers, and your own Draw Things, ComfyUI or LocalAI servers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat with cloud APIs, your own keys, OpenAI-compatible servers, and your own Draw Things, ComfyUI or LocalAI servers."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chatte mit Cloud-APIs, deinen eigenen Schlüsseln, OpenAI-kompatiblen Servern und deinen eigenen Draw-Things-, ComfyUI- oder LocalAI-Servern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chatea con APIs en la nube, tus propias claves, servidores compatibles con OpenAI y tus propios servidores de Draw Things, ComfyUI o LocalAI."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discutez avec des API cloud, vos propres clés, des serveurs compatibles OpenAI et vos propres serveurs Draw Things, ComfyUI ou LocalAI."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chatta con API cloud, le tue chiavi, server compatibili con OpenAI e i tuoi server Draw Things, ComfyUI o LocalAI."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドAPI、ご自身のキー、OpenAI互換サーバー、ご自身のDraw Things・ComfyUI・LocalAIサーバーでチャットできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클라우드 API, 내 키, OpenAI 호환 서버, 내 Draw Things·ComfyUI·LocalAI 서버와 대화하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Converse com APIs na nuvem, suas próprias chaves, servidores compatíveis com OpenAI e seus próprios servidores Draw Things, ComfyUI ou LocalAI."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过云端 API、你自己的密钥、兼容 OpenAI 的服务器，以及你自己的 Draw Things、ComfyUI 或 LocalAI 服务器进行对话。"
+          }
+        }
+      }
+    },
+    "Steps, guidance, seed, size, sampler, negative prompt and clip length.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steps, guidance, seed, size, sampler, negative prompt and clip length."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritte, Guidance, Seed, Größe, Sampler, Negativ-Prompt und Clip-Länge."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasos, guía, semilla, tamaño, muestreador, prompt negativo y duración del clip."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étapes, guidage, graine, taille, échantillonneur, prompt négatif et durée du clip."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggi, guida, seed, dimensioni, campionatore, prompt negativo e durata della clip."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ数、ガイダンス、シード、サイズ、サンプラー、ネガティブプロンプト、クリップの長さ。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단계 수, 가이던스, 시드, 크기, 샘플러, 네거티브 프롬프트, 클립 길이."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passos, orientação, semente, tamanho, amostrador, prompt negativo e duração do clipe."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步数、引导强度、种子、尺寸、采样器、反向提示词和片段时长。"
+          }
+        }
+      }
+    },
+    "Write one prompt with options in braces and run every combination.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write one prompt with options in braces and run every combination."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibe einen Prompt mit Optionen in geschweiften Klammern und führe jede Kombination aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe un prompt con opciones entre llaves y ejecuta todas las combinaciones."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écrivez un prompt avec des options entre accolades et lancez chaque combinaison."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrivi un prompt con opzioni tra parentesi graffe ed esegui ogni combinazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "波括弧で選択肢を入れたプロンプトを1つ書くと、すべての組み合わせを実行します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중괄호로 옵션을 넣은 프롬프트 하나를 작성하면 모든 조합을 실행합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escreva um prompt com opções entre chaves e execute todas as combinações."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写一条带花括号选项的提示词，即可运行所有组合。"
+          }
+        }
+      }
+    },
+    "Remote Dispatch and MCP servers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch and MCP servers"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch und MCP-Server"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch y servidores MCP"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch et serveurs MCP"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch e server MCP"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートディスパッチとMCPサーバー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "원격 디스패치 및 MCP 서버"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote Dispatch e servidores MCP"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程调度与 MCP 服务器"
+          }
+        }
+      }
+    },
+    "Send prompts to your other devices, and connect your own tools through the Model Context Protocol.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send prompts to your other devices, and connect your own tools through the Model Context Protocol."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sende Prompts an deine anderen Geräte und verbinde deine eigenen Werkzeuge über das Model Context Protocol."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envía prompts a tus otros dispositivos y conecta tus propias herramientas mediante el Model Context Protocol."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyez des prompts à vos autres appareils et connectez vos propres outils via le Model Context Protocol."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia prompt ai tuoi altri dispositivi e collega i tuoi strumenti tramite il Model Context Protocol."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのデバイスにプロンプトを送り、Model Context Protocolでご自身のツールを接続できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기로 프롬프트를 보내고, Model Context Protocol로 내 도구를 연결하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envie prompts para seus outros dispositivos e conecte suas próprias ferramentas pelo Model Context Protocol."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向你的其他设备发送提示词，并通过 Model Context Protocol 连接你自己的工具。"
+          }
+        }
+      }
+    },
+    "%@ is included with Ari Pro and Miller Suite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is included with Ari Pro and Miller Suite"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist in Ari Pro und Miller Suite enthalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está incluido en Ari Pro y Miller Suite"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est inclus dans Ari Pro et Miller Suite"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ è incluso in Ari Pro e Miller Suite"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はAri ProとMiller Suiteに含まれます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@은(는) Ari Pro 및 Miller Suite에 포함되어 있습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ está incluído no Ari Pro e no Miller Suite"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 包含在 Ari Pro 和 Miller Suite 中"
+          }
+        }
+      }
+    },
+    "Subscribe once for every Miller app, or choose Ari on its own.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subscribe once for every Miller app, or choose Ari on its own."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einmal abonnieren für jede Miller-App, oder Ari einzeln wählen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suscríbete una vez para todas las apps de Miller, o elige Ari por separado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abonnez-vous une fois pour toutes les apps Miller, ou choisissez Ari seule."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbonati una volta per tutte le app Miller, oppure scegli Ari da sola."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1回の登録でMillerのすべてのアプリを利用できます。Ariだけを選ぶこともできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "한 번 구독하면 모든 Miller 앱을 사용할 수 있으며, Ari만 따로 선택할 수도 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assine uma vez para todos os apps Miller, ou escolha só o Ari."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "订阅一次即可使用所有 Miller 应用，也可以单独选择 Ari。"
+          }
+        }
+      }
+    },
+    "Ari Pro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari Pro"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht jetzt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora no"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas maintenant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ora"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今はしない"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora não"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不"
+          }
+        }
+      }
+    },
+    "%@ needs Ari Pro or Miller Suite. Ari switched to your on-device model so you can keep chatting. Your saved settings are kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ needs Ari Pro or Miller Suite. Ari switched to your on-device model so you can keep chatting. Your saved settings are kept."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ erfordert Ari Pro oder Miller Suite. Ari hat auf dein Modell auf dem Gerät umgeschaltet, damit du weiterchatten kannst. Deine gespeicherten Einstellungen bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requiere Ari Pro o Miller Suite. Ari cambió a tu modelo del dispositivo para que puedas seguir chateando. Tus ajustes guardados se conservan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nécessite Ari Pro ou Miller Suite. Ari est passée à votre modèle sur l’appareil pour que vous puissiez continuer à discuter. Vos réglages enregistrés sont conservés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ richiede Ari Pro o Miller Suite. Ari è passata al tuo modello sul dispositivo così puoi continuare a chattare. Le impostazioni salvate vengono conservate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@にはAri ProまたはMiller Suiteが必要です。チャットを続けられるよう、Ariはデバイス上のモデルに切り替えました。保存した設定はそのまま残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 사용하려면 Ari Pro 또는 Miller Suite가 필요합니다. 대화를 계속할 수 있도록 Ari가 온디바이스 모델로 전환했습니다. 저장한 설정은 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requer o Ari Pro ou o Miller Suite. O Ari mudou para o seu modelo no dispositivo para você continuar conversando. Seus ajustes salvos foram mantidos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 需要 Ari Pro 或 Miller Suite。Ari 已切换到你的设备端模型，方便你继续对话。已保存的设置会保留。"
+          }
+        }
+      }
+    },
+    "Free Ari keeps up to %lld on-device models installed at once. Your current models stay exactly as they are and keep working. To add another, remove one you no longer use, or unlock Ari Pro.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free Ari keeps up to %lld on-device models installed at once. Your current models stay exactly as they are and keep working. To add another, remove one you no longer use, or unlock Ari Pro."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das kostenlose Ari erlaubt bis zu %lld installierte Modelle auf dem Gerät gleichzeitig. Deine aktuellen Modelle bleiben unverändert und funktionieren weiter. Um ein weiteres hinzuzufügen, entferne eines, das du nicht mehr brauchst, oder schalte Ari Pro frei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Ari gratuito permite hasta %lld modelos instalados en el dispositivo a la vez. Tus modelos actuales siguen exactamente igual y siguen funcionando. Para añadir otro, elimina uno que ya no uses o desbloquea Ari Pro."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari gratuite garde jusqu’à %lld modèles installés sur l’appareil à la fois. Vos modèles actuels restent tels quels et continuent de fonctionner. Pour en ajouter un autre, supprimez-en un que vous n’utilisez plus, ou débloquez Ari Pro."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari gratuita permette fino a %lld modelli installati sul dispositivo alla volta. I tuoi modelli attuali restano come sono e continuano a funzionare. Per aggiungerne un altro, rimuovine uno che non usi più oppure sblocca Ari Pro."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無料版のAriでは、デバイス上に同時にインストールできるモデルは%lld個までです。現在のモデルはそのまま残り、引き続き使えます。別のモデルを追加するには、使わないモデルを削除するか、Ari Proを有効にしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무료 Ari는 기기에 한 번에 최대 %lld개의 온디바이스 모델을 설치할 수 있습니다. 현재 모델은 그대로 유지되며 계속 사용할 수 있습니다. 다른 모델을 추가하려면 쓰지 않는 모델을 삭제하거나 Ari Pro를 활성화하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari gratuito mantém até %lld modelos instalados no dispositivo ao mesmo tempo. Seus modelos atuais continuam exatamente como estão e seguem funcionando. Para adicionar outro, remova um que você não usa mais ou desbloqueie o Ari Pro."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免费版 Ari 同一时间最多在设备上安装 %lld 个模型。你现有的模型保持原样并可继续使用。要添加新模型，请先移除不再使用的模型，或解锁 Ari Pro。"
+          }
+        }
+      }
+    },
+    "%@ pictures need Ari Pro or Miller Suite. Install an on-device picture model in Settings to make pictures for free.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pictures need Ari Pro or Miller Suite. Install an on-device picture model in Settings to make pictures for free."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-Bilder erfordern Ari Pro oder Miller Suite. Installiere in den Einstellungen ein Bildmodell auf dem Gerät, um kostenlos Bilder zu erstellen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las imágenes de %@ requieren Ari Pro o Miller Suite. Instala un modelo de imágenes en el dispositivo desde Ajustes para crear imágenes gratis."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images de %@ nécessitent Ari Pro ou Miller Suite. Installez un modèle d’image sur l’appareil dans Réglages pour créer des images gratuitement."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le immagini di %@ richiedono Ari Pro o Miller Suite. Installa un modello di immagini sul dispositivo in Impostazioni per creare immagini gratis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の画像生成にはAri ProまたはMiller Suiteが必要です。設定でデバイス上の画像モデルをインストールすると、無料で画像を作成できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 이미지 생성에는 Ari Pro 또는 Miller Suite가 필요합니다. 설정에서 온디바이스 이미지 모델을 설치하면 무료로 이미지를 만들 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As imagens do %@ exigem o Ari Pro ou o Miller Suite. Instale um modelo de imagens no dispositivo em Ajustes para criar imagens de graça."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 图片生成需要 Ari Pro 或 Miller Suite。在设置中安装设备端图片模型，即可免费生成图片。"
+          }
+        }
+      }
+    },
+    "Defaults for this kind of model: %lld × %lld, %lld steps, guidance %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defaults for this kind of model: %1$lld × %2$lld, %3$lld steps, guidance %4$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard für diese Art Modell: %1$lld × %2$lld, %3$lld Schritte, Guidance %4$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valores predeterminados para este tipo de modelo: %1$lld × %2$lld, %3$lld pasos, guía %4$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valeurs par défaut pour ce type de modèle : %1$lld × %2$lld, %3$lld étapes, guidage %4$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predefiniti per questo tipo di modello: %1$lld × %2$lld, %3$lld passaggi, guida %4$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このタイプのモデルの既定値: %1$lld × %2$lld、%3$lldステップ、ガイダンス %4$@。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 유형 모델의 기본값: %1$lld × %2$lld, %3$lld단계, 가이던스 %4$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrões para este tipo de modelo: %1$lld × %2$lld, %3$lld passos, orientação %4$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此类模型的默认值：%1$lld × %2$lld，%3$lld 步，引导强度 %4$@。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

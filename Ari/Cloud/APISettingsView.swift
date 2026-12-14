@@ -111,11 +111,15 @@ struct SettingsCategoryRow: View {
 
 struct APISettingsView: View {
     var body: some View {
-        #if os(macOS)
-        APISettingsViewMacOS()
-        #else
-        APISettingsViewiOS()
-        #endif
+        Group {
+            #if os(macOS)
+            APISettingsViewMacOS()
+            #else
+            APISettingsViewiOS()
+            #endif
+        }
+        // Settings holds the local-model pages; this lets the model cap and locked providers present from here.
+        .ariSuitePaywallHost()
     }
 }
 

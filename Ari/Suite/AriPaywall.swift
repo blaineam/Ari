@@ -37,11 +37,20 @@ enum AriPaywall {
             headline: String(localized: "Ari, with every tool switched on"),
             covers: String(localized: "Included in Ultimate and Miller Suite"),
             features: [
-                .init(title: String(localized: "MCP servers"),
-                      detail: String(localized: "Connect your own tools and apps to Ari through the Model Context Protocol."),
-                      symbol: AriFeature.mcpClient.symbol),
-                .init(title: String(localized: "Remote Dispatch"),
-                      detail: String(localized: "Send a prompt to your other devices and watch it run there."),
+                .init(title: String(localized: "More on-device models"),
+                      detail: String(localized: "Free keeps three models installed at once. Install as many as your device can hold."),
+                      symbol: AriFeature.moreModels.symbol),
+                .init(title: String(localized: "Cloud and server models"),
+                      detail: String(localized: "Chat with cloud APIs, your own keys, OpenAI-compatible servers, and your own Draw Things, ComfyUI or LocalAI servers."),
+                      symbol: AriFeature.networkedModels.symbol),
+                .init(title: String(localized: "Picture and video settings"),
+                      detail: String(localized: "Steps, guidance, seed, size, sampler, negative prompt and clip length."),
+                      symbol: AriFeature.mediaGenerationSettings.symbol),
+                .init(title: String(localized: "Prompt templates"),
+                      detail: String(localized: "Write one prompt with options in braces and run every combination."),
+                      symbol: AriFeature.promptTemplates.symbol),
+                .init(title: String(localized: "Remote Dispatch and MCP servers"),
+                      detail: String(localized: "Send prompts to your other devices, and connect your own tools through the Model Context Protocol."),
                       symbol: AriFeature.remoteDispatch.symbol),
                 .init(title: String(localized: "Film Studio and Soundboard"),
                       detail: String(localized: "Plan, generate and cut short films, and make and arrange music."),
@@ -49,9 +58,6 @@ enum AriPaywall {
                 .init(title: String(localized: "Code Session"),
                       detail: String(localized: "Let Ari read, edit and run code in your project folders."),
                       symbol: AriFeature.codeSession.symbol),
-                .init(title: String(localized: "Self-hosted pictures"),
-                      detail: String(localized: "Use your own Draw Things, ComfyUI or LocalAI servers."),
-                      symbol: AriFeature.selfHostedMedia.symbol),
                 .init(title: String(localized: "Generative infill"),
                       detail: String(localized: "Repaint part of a photo in Photo Studio from a description."),
                       symbol: AriFeature.photoInfill.symbol),
@@ -100,7 +106,8 @@ struct AriPaywallHero: View {
 @MainActor
 struct AriPaywallSheet: View {
     @State private var model = SuitePaywallModel(bundleID: AriSuiteConfig.bundleID, family: .utility,
-                                                 lifetimeProductID: AriSuiteConfig.lifetimeProductID)
+                                                 lifetimeProductID: AriSuiteConfig.lifetimeProductID,
+                                                 ownSubscriptionIDs: AriSuiteConfig.ownSubscriptionIDs, ownName: "Ari")
     @Environment(\.dismiss) private var dismiss
 
     init() {
@@ -156,10 +163,10 @@ struct AriLockedPanel: View {
             Image(systemName: feature.symbol)
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text(String(localized: "\(feature.title) is included with Miller Suite"))
+            Text(String(localized: "\(feature.title) is included with Ari Pro and Miller Suite"))
                 .font(.headline)
                 .multilineTextAlignment(.center)
-            Text(String(localized: "Subscribe once for every Miller app, or unlock Ari on its own with a one-time purchase."))
+            Text(String(localized: "Subscribe once for every Miller app, or choose Ari on its own."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -192,9 +199,34 @@ private struct AriProGate: ViewModifier {
 @MainActor
 private struct AriPaywallHost: ViewModifier {
     @ObservedObject private var suite = AriSuite.shared
+    @State private var hostID = UUID()
+
+    private var isTop: Bool { suite.isTopHost(hostID) }
 
     func body(content: Content) -> some View {
-        content.sheet(item: $suite.paywallRequestedFor) { _ in AriPaywallSheet() }
+        content
+            .onAppear { suite.registerHost(hostID) }
+            .onDisappear { suite.unregisterHost(hostID) }
+            .sheet(item: Binding(
+                get: { isTop ? suite.paywallRequestedFor : nil },
+                set: { suite.paywallRequestedFor = $0 }
+            )) { _ in AriPaywallSheet() }
+            .alert(
+                String(localized: "Ari Pro"),
+                isPresented: Binding(
+                    get: { isTop && suite.notice != nil && suite.paywallRequestedFor == nil },
+                    set: { if !$0 { suite.notice = nil } }
+                ),
+                presenting: suite.notice
+            ) { notice in
+                Button(String(localized: "See options")) {
+                    suite.notice = nil
+                    suite.paywallRequestedFor = notice.feature
+                }
+                Button(String(localized: "Not now"), role: .cancel) { suite.notice = nil }
+            } message: { notice in
+                Text(notice.message)
+            }
     }
 }
 

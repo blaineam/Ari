@@ -10,9 +10,9 @@
 //    - owns Ari's own one-time unlock,
 //    - holds a Miller Suite / Ultimate subscription that covers Ari.
 //
-//  Approved gate list (nothing else is ever gated: chat, cloud and local
-//  providers, Privacy/Fortress, encryption, Apple Intelligence stay free):
-//  see `AriFeature`.
+//  Free tier: chatting with on-device models (at most three installed at
+//  once, see `AriModelCap`), Apple Intelligence, Privacy/Fortress, encryption.
+//  Everything else is on the approved gate list: see `AriFeature`.
 //
 
 import Foundation
@@ -40,6 +40,8 @@ enum AriSuiteConfig {
     static let bundleID = "com.blaineam.Ari"
     /// The app's own one-time unlock (to be created in App Store Connect).
     static let lifetimeProductID = "com.blaineam.Ari.lifetime"
+    /// Ari's own standalone plans, in the same subscription group as the Suite plans.
+    static let ownSubscriptionIDs = ["com.blaineam.Ari.pro.monthly", "com.blaineam.Ari.pro.yearly"]
     /// Shared keychain group (without the team prefix, which is read at runtime).
     static let keychainGroup = "com.blainemiller.suite.entitlement"
     static let keychainService = "suite"
@@ -53,6 +55,14 @@ enum AriSuiteConfig {
 /// The approved gate list. Adding a case here is a product decision.
 enum AriFeature: String, CaseIterable, Identifiable {
     case mcpClient, remoteDispatch, filmStudio, soundboard, codeSession, selfHostedMedia, photoInfill
+    /// A fourth (or later) on-device model. Free keeps three installed at once.
+    case moreModels
+    /// Templated prompts ("templated:" with {a,b} options).
+    case promptTemplates
+    /// Any model call that leaves the device: cloud APIs, API-key providers, OpenAI-compatible and self-hosted servers.
+    case networkedModels
+    /// Steps, guidance, seed, size, sampler and negative prompt for picture and video generation.
+    case mediaGenerationSettings
 
     var id: String { rawValue }
 
@@ -65,6 +75,10 @@ enum AriFeature: String, CaseIterable, Identifiable {
         case .codeSession:     return String(localized: "Code Session")
         case .selfHostedMedia: return String(localized: "Self-hosted pictures")
         case .photoInfill:     return String(localized: "Generative infill")
+        case .moreModels:      return String(localized: "More than three on-device models")
+        case .promptTemplates: return String(localized: "Prompt templates")
+        case .networkedModels: return String(localized: "Cloud and server models")
+        case .mediaGenerationSettings: return String(localized: "Picture and video settings")
         }
     }
 
@@ -77,6 +91,10 @@ enum AriFeature: String, CaseIterable, Identifiable {
         case .codeSession:     return "terminal"
         case .selfHostedMedia: return "server.rack"
         case .photoInfill:     return "wand.and.stars"
+        case .moreModels:      return "square.stack.3d.up"
+        case .promptTemplates: return "curlybraces"
+        case .networkedModels: return "cloud"
+        case .mediaGenerationSettings: return "slider.horizontal.3"
         }
     }
 }
@@ -86,7 +104,7 @@ enum AriFeature: String, CaseIterable, Identifiable {
 /// What Ari contributes to the Suite check: grandfathering or its own lifetime unlock.
 struct AriOwnEntitlement: SuiteAppEntitlement {
     var appID: String { AriSuiteConfig.bundleID }
-    var ownProductIDs: [String] { [AriSuiteConfig.lifetimeProductID] }
+    var ownProductIDs: [String] { [AriSuiteConfig.lifetimeProductID] + AriSuiteConfig.ownSubscriptionIDs }
 
     func hasOwnEntitlement() async -> Bool {
         let grandfathered = await SuiteGrandfather.check(
@@ -94,7 +112,7 @@ struct AriOwnEntitlement: SuiteAppEntitlement {
         if grandfathered { return true }
         for await result in Transaction.currentEntitlements {
             guard case .verified(let tx) = result,
-                  tx.productID == AriSuiteConfig.lifetimeProductID,
+                  tx.productID == AriSuiteConfig.lifetimeProductID || AriSuiteConfig.ownSubscriptionIDs.contains(tx.productID),
                   tx.revocationDate == nil else { continue }
             return true
         }
@@ -117,6 +135,12 @@ final class AriSuite: ObservableObject {
     @Published private(set) var isPro: Bool
     /// Set by `require` / the lock panels; the paywall host presents it.
     @Published var paywallRequestedFor: AriFeature?
+    /// A plain-language explanation shown over whatever the person is doing (model cap reached, a saved cloud
+    /// provider replaced by an on-device model). The paywall host presents it with a way to see the options.
+    @Published var notice: AriSuiteNotice?
+    /// Screens that can present the paywall and notice (root chat, model and settings sheets). Only the most
+    /// recently appeared one presents, so a request made inside a sheet is not lost behind it.
+    @Published private(set) var hostStack: [UUID] = []
 
     private static let lastKnownKey = "AriSuite.lastKnownPro"
     private let access: SuiteAccess
@@ -227,13 +251,30 @@ final class AriSuite: ObservableObject {
 
     // MARK: Gate
 
+    /// True when nothing is limited: entitled, grandfathered, or the screenshot / test rig.
+    var hasFullAccess: Bool { isPro || AriScreenshotMode.skipsLaunchServices }
+
     /// True when the feature is available. Otherwise presents the paywall and returns false.
     @discardableResult
     func require(_ feature: AriFeature) -> Bool {
-        if isPro { return true }
+        if hasFullAccess { return true }
         paywallRequestedFor = feature
         return false
     }
+
+    /// Shows `message` with a "See options" button that opens the paywall for `feature`.
+    func announce(_ message: String, feature: AriFeature) {
+        notice = AriSuiteNotice(message: message, feature: feature)
+    }
+
+    func registerHost(_ id: UUID) {
+        hostStack.removeAll { $0 == id }
+        hostStack.append(id)
+    }
+
+    func unregisterHost(_ id: UUID) { hostStack.removeAll { $0 == id } }
+
+    func isTopHost(_ id: UUID) -> Bool { hostStack.last == id }
 
     /// For App Intents and other non-UI starts: waits for the first real answer, then throws when locked.
     func requireForIntent(_ feature: AriFeature) async throws {
@@ -246,7 +287,39 @@ final class AriSuite: ObservableObject {
     /// Same check for a plain async path (a repaint, a connection).
     func isEntitled() async -> Bool {
         if !hasRefreshed { await refresh() }
-        return isPro
+        return hasFullAccess
+    }
+
+    // MARK: Free tier: networked providers
+
+    /// A saved provider selection a free person cannot use. Returns true when `provider` may be used now.
+    /// When it may not, the person is told why; the caller switches to an on-device model.
+    func allowsProvider(_ provider: ModelProvider) async -> Bool {
+        guard provider.requiresAriPaidTier else { return true }
+        return await isEntitled()
+    }
+
+    /// Explains that a cloud or server model was replaced by the on-device model.
+    func announceProviderFallback(from provider: ModelProvider) {
+        announce(String(localized: "\(provider.rawValue) needs Ari Pro or Miller Suite. Ari switched to your on-device model so you can keep chatting. Your saved settings are kept."),
+                 feature: .networkedModels)
+    }
+
+    // MARK: Free tier: model cap
+
+    /// Checks (and, when over the cap, explains and refuses) one new on-device model install. `name` is the
+    /// model being installed; it is not counted against itself.
+    func authorizeModelInstall(named name: String) async throws {
+        _ = await isEntitled()
+        let entitled = hasFullAccess
+        let counts = AriModelCap.currentCounts(excluding: name)
+        switch AriModelCap.decide(installed: counts.installed, inFlight: counts.inFlight, entitled: entitled) {
+        case .allowed:
+            return
+        case .blocked(let limit, _):
+            announce(AriModelCap.message(limit: limit), feature: .moreModels)
+            throw AriModelCapError.limitReached(limit: limit)
+        }
     }
 
     // MARK: Keychain group
@@ -273,5 +346,86 @@ final class AriSuite: ObservableObject {
               let group = attrs[kSecAttrAccessGroup as String] as? String,
               let team = group.split(separator: ".").first, !team.isEmpty else { return nil }
         return "\(team).\(AriSuiteConfig.keychainGroup)"
+    }
+}
+
+
+// MARK: - Notice
+
+struct AriSuiteNotice: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let feature: AriFeature
+}
+
+// MARK: - Networked providers
+
+extension ModelProvider {
+    /// True for every provider whose calls leave the device: cloud APIs, API-key providers, OpenAI-compatible
+    /// endpoints and self-hosted servers. Free keeps the on-device model and Apple Intelligence.
+    var requiresAriPaidTier: Bool {
+        switch self {
+        case .local, .appleIntelligence: return false
+        case .openai, .anthropic, .claudeAgent, .grok, .gemini, .ollama, .openAICompatible,
+             .drawThings, .comfyUI, .localAI, .bedrock:
+            return true
+        }
+    }
+}
+
+// MARK: - On-device model cap
+
+enum AriModelCapError: LocalizedError {
+    case limitReached(limit: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .limitReached(let limit): return AriModelCap.message(limit: limit)
+        }
+    }
+}
+
+/// Free keeps three on-device models installed at once, across text, vision and picture models. Nothing is ever
+/// removed or disabled: only a NEW install past the cap is refused. Entitled and grandfathered people have no cap.
+enum AriModelCap {
+    static let freeLimit = 3
+
+    enum Decision: Equatable {
+        case allowed
+        case blocked(limit: Int, installed: Int)
+    }
+
+    /// The whole decision, pure. `inFlight` counts downloads already running so two taps cannot both pass.
+    static func decide(installed: Int, inFlight: Int = 0, entitled: Bool, limit: Int = freeLimit) -> Decision {
+        if entitled { return .allowed }
+        let total = max(0, installed) + max(0, inFlight)
+        return total >= limit ? .blocked(limit: limit, installed: total) : .allowed
+    }
+
+    static func message(limit: Int = freeLimit) -> String {
+        String(localized: "Free Ari keeps up to \(limit) on-device models installed at once. Your current models stay exactly as they are and keep working. To add another, remove one you no longer use, or unlock Ari Pro.")
+    }
+
+    /// Models installed on this device right now (text, vision and picture), plus downloads in flight.
+    /// Built-in and system models (Apple Intelligence) are not on disk and never count. Partial downloads
+    /// are not installed models; they count only while actually running.
+    @MainActor
+    static func currentCounts(excluding name: String? = nil) -> (installed: Int, inFlight: Int) {
+        let language = MLXModelDownloader.shared.completeModelNames()
+        let gguf = legacyGGUFCount()
+        let diffusion = LocalDiffusion.shared
+        let pictureIDs = Set(diffusion.listedModels().filter { diffusion.isInstalled($0) }.map(\.id))
+        let installed = language.count + gguf + pictureIDs.count
+
+        var running = Set(MLXModelDownloader.shared.activeDownloads.keys).subtracting(language)
+        var pictureRunning = Set(diffusion.downloadProgress.keys).subtracting(pictureIDs)
+        if let name { running.remove(name); pictureRunning.remove(name) }
+        return (installed, running.count + pictureRunning.count)
+    }
+
+    private static func legacyGGUFCount() -> Int {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+              let contents = try? FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) else { return 0 }
+        return contents.filter { $0.pathExtension.lowercased() == "gguf" }.count
     }
 }
