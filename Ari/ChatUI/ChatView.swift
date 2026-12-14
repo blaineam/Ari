@@ -1488,6 +1488,7 @@ struct ChatView: View {
                         StoryboardStore.shared.seedScreenshotFilm()
                         showingStoryboards = true
                     case "live-camera":      showingLiveCamera = true
+                    case "paywall":          AriSuite.shared.paywallRequestedFor = .mcpClient
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true
                         showingMediaGallery = true
