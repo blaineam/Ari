@@ -371,6 +371,16 @@
 		0DFFAAF32FD006BE00286A0D /* SubAgentRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6F82F57A4A80025051D /* SubAgentRunner.swift */; };
 		0DHF00040000000000000001 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DHF00030000000000000001 /* HuggingFace */; };
 		0DKEYSTNE002000000000003 /* Keystone in Frameworks */ = {isa = PBXBuildFile; productRef = 0DKEYSTNE002000000000002 /* Keystone */; };
+		5A17E0000000000000000011 /* AriSuite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000001 /* AriSuite.swift */; };
+		5A17E0000000000000000012 /* AriPaywall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000002 /* AriPaywall.swift */; };
+		5A17E0000000000000000013 /* AriSuite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000001 /* AriSuite.swift */; };
+		5A17E0000000000000000014 /* AriPaywall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000002 /* AriPaywall.swift */; };
+		5A17E0000000000000000015 /* MillerSuiteRegistry.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000003 /* MillerSuiteRegistry.json */; };
+		5A17E0000000000000000016 /* AppleRootCA-G3.cer in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000004 /* AppleRootCA-G3.cer */; };
+		5A17E0000000000000000017 /* MillerSuiteRegistry.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000003 /* MillerSuiteRegistry.json */; };
+		5A17E0000000000000000018 /* AppleRootCA-G3.cer in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000004 /* AppleRootCA-G3.cer */; };
+		5A17E0000000000000000024 /* MillerSuite in Frameworks */ = {isa = PBXBuildFile; productRef = 5A17E0000000000000000022 /* MillerSuite */; };
+		5A17E0000000000000000025 /* MillerSuite in Frameworks */ = {isa = PBXBuildFile; productRef = 5A17E0000000000000000023 /* MillerSuite */; };
 		0DLOCALAPI0000000000BF01 /* LocalInferenceServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DLOCALAPI0000000000FIL1 /* LocalInferenceServer.swift */; };
 		0DLOCALAPI0000000000BF02 /* LocalAPIToolProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DLOCALAPI0000000000FIL2 /* LocalAPIToolProtocol.swift */; };
 		0DLOCALAPI0000000000BF03 /* LocalInferenceServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DLOCALAPI0000000000FIL1 /* LocalInferenceServer.swift */; };
@@ -672,6 +682,10 @@
 		0DA70E0A2FA3000000AE0001 /* PromptRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptRetry.swift; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000001 /* AriSuite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriSuite.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000002 /* AriPaywall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriPaywall.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000003 /* MillerSuiteRegistry.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MillerSuiteRegistry.json; sourceTree = "<group>"; };
+		5A17E0000000000000000004 /* AppleRootCA-G3.cer */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AppleRootCA-G3.cer"; sourceTree = "<group>"; };
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
 		0D94C8612E5E25E30029A9C6 /* ImageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViews.swift; sourceTree = "<group>"; };
 		0D94C8622E5E25E30029A9C6 /* ModelClients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelClients.swift; sourceTree = "<group>"; };
@@ -868,6 +882,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000024 /* MillerSuite in Frameworks */,
 				0D94C87E2E5EDC830029A9C6 /* GRPCCodeGen in Frameworks */,
 				0D94C8802E5EDC830029A9C6 /* GRPCCore in Frameworks */,
 				0D3A9CFC2F5E7D3900C071C1 /* LanguageClient in Frameworks */,
@@ -919,6 +934,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000025 /* MillerSuite in Frameworks */,
 				3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */,
 				0DE11AB500000000000200B2 /* ElevenLabsVoice in Frameworks */,
 				0DTESSERA0050000000000002 /* Tessera in Frameworks */,
@@ -1040,6 +1056,7 @@
 				BA00000100000031BACKGRP1 /* Backends */,
 				0D94C8762E5EB06E0029A9C6 /* DocumentPicker.swift */,
 				0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */,
+				5A17E0000000000000000005 /* Suite */,
 				0D685C0D2E6169D90073E9B5 /* ChatUI */,
 				0D685C0E2E616A080073E9B5 /* Audio */,
 				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
@@ -1149,6 +1166,17 @@
 				0D94C88F2E5EDDD80029A9C6 /* imageService.pb.swift */,
 			);
 			path = DrawThings;
+			sourceTree = "<group>";
+		};
+		5A17E0000000000000000005 /* Suite */ = {
+			isa = PBXGroup;
+			children = (
+				5A17E0000000000000000001 /* AriSuite.swift */,
+				5A17E0000000000000000002 /* AriPaywall.swift */,
+				5A17E0000000000000000003 /* MillerSuiteRegistry.json */,
+				5A17E0000000000000000004 /* AppleRootCA-G3.cer */,
+			);
+			path = Suite;
 			sourceTree = "<group>";
 		};
 		0D685C0C2E6169A20073E9B5 /* Cloud */ = {
@@ -1400,6 +1428,7 @@
 			);
 			name = Ari;
 			packageProductDependencies = (
+				5A17E0000000000000000022 /* MillerSuite */,
 				0DAA5E020000000000000200 /* StableDiffusionKit */,
 				0DCKPT0000000000000000D1 /* CheckpointKit */,
 				0DCKPT0000000000000000D3 /* MLXDiffusionKit */,
@@ -1491,6 +1520,7 @@
 			);
 			name = AriScreenshots;
 			packageProductDependencies = (
+				5A17E0000000000000000023 /* MillerSuite */,
 				0DTESSERA0030000000000001 /* Tessera */,
 				0DFFA9C42FD006BE00286A0D /* GRPCCodeGen */,
 				0DFFA9C62FD006BE00286A0D /* GRPCCore */,
@@ -1632,6 +1662,7 @@
 			mainGroup = 0D0ED0A32BB2894F009D69C2;
 			packageReferences = (
 				0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */,
+				5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */,
 				0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */,
 				0D72AB422E5F0A450009AC72 /* XCRemoteSwiftPackageReference "grpc-swift-protobuf" */,
 				0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */,
@@ -1679,6 +1710,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000015 /* MillerSuiteRegistry.json in Resources */,
+				5A17E0000000000000000016 /* AppleRootCA-G3.cer in Resources */,
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
@@ -1713,6 +1746,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000017 /* MillerSuiteRegistry.json in Resources */,
+				5A17E0000000000000000018 /* AppleRootCA-G3.cer in Resources */,
 				0DFFAA542FD006BE00286A0D /* Ari.icon in Resources */,
 				0DFFAA562FD006BE00286A0D /* Preview Assets.xcassets in Resources */,
 				0DFFAA572FD006BE00286A0D /* PrivacyInfo.xcprivacy in Resources */,
@@ -1754,6 +1789,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000011 /* AriSuite.swift in Sources */,
+				5A17E0000000000000000012 /* AriPaywall.swift in Sources */,
 				CT00000000000000000023 /* LookControlIntent.swift in Sources */,
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */,
@@ -1970,6 +2007,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A17E0000000000000000013 /* AriSuite.swift in Sources */,
+				5A17E0000000000000000014 /* AriPaywall.swift in Sources */,
 				WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */,
 				WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */,
 				0DFFA9EA2FD006BE00286A0D /* KeychainManager.swift in Sources */,
@@ -3584,6 +3623,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/mlx-swift-lm;
 		};
+		5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = /Users/me/Worktrees/ark-millersuite/MillerSuite;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -4070,6 +4113,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
 			productName = Hub;
+		};
+		5A17E0000000000000000022 /* MillerSuite */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */;
+			productName = MillerSuite;
+		};
+		5A17E0000000000000000023 /* MillerSuite */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */;
+			productName = MillerSuite;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
