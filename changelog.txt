@@ -1,6 +1,10 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Status and favourite icons that were yellow are now purple.
+
 7.5.2
 --------------------
 * Licensing: trial registration now talks to the live Tessera worker host, and

@@ -230,7 +230,7 @@ struct MCPServerRow: View {
     private var statusColor: Color {
         switch manager.connectionState(for: server.id) {
         case .connected: return .green
-        case .connecting: return .yellow
+        case .connecting: return .purple
         case .error: return .red
         case .disconnected: return .gray
         }

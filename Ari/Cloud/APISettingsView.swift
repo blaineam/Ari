@@ -194,7 +194,7 @@ struct APISettingsViewiOS: View {
         case .valid: return .green
         case .outOfCredit: return .orange
         case .rejected: return .red
-        case .unreachable: return .yellow
+        case .unreachable: return .purple
         case nil: return valid ? .green : .red
         }
     }
@@ -420,10 +420,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -526,10 +526,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -624,10 +624,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -721,10 +721,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -1176,10 +1176,10 @@ struct APISettingsViewiOS: View {
                                     .foregroundColor(valid ? .green : .red)
                             } else {
                                 Image(systemName: "questionmark.circle.fill")
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                                 Text("API key entered - tap to validate")
                                     .font(.caption)
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                             }
                         }
                         .onTapGesture {
@@ -1255,10 +1255,10 @@ struct APISettingsViewiOS: View {
                                     .foregroundColor(valid ? .green : .red)
                             } else {
                                 Image(systemName: "questionmark.circle.fill")
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                                 Text("Credentials entered - tap to validate")
                                     .font(.caption)
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                             }
                         }
                         .onTapGesture {
@@ -1438,7 +1438,7 @@ struct APISettingsViewiOS: View {
 
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.yellow)
+                        .foregroundColor(.purple)
                     Text("API requests are sent to cloud providers")
                         .font(.caption)
                 }
@@ -1711,7 +1711,7 @@ struct APISettingsViewMacOS: View {
         case .valid: return .green
         case .outOfCredit: return .orange
         case .rejected: return .red
-        case .unreachable: return .yellow
+        case .unreachable: return .purple
         case nil: return valid ? .green : .red
         }
     }
@@ -2019,10 +2019,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2119,10 +2119,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2211,10 +2211,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2303,10 +2303,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2858,10 +2858,10 @@ struct APISettingsViewMacOS: View {
                                 .foregroundColor(valid ? .green : .red)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -2941,10 +2941,10 @@ struct APISettingsViewMacOS: View {
                                 .foregroundColor(valid ? .green : .red)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("Credentials entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -3062,7 +3062,7 @@ struct APISettingsViewMacOS: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.yellow)
+                    .foregroundColor(.purple)
                 Text("Privacy Notice")
                     .font(.headline)
             }
@@ -3225,7 +3225,7 @@ struct AppleIntelligenceStatusRow: View {
                         .font(.caption)
                 case .unavailable(let reason):
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.yellow)
+                        .foregroundColor(.purple)
                     Text(reason.userMessage)
                         .font(.caption)
                 case nil:

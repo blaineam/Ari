@@ -7346,7 +7346,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7403,7 +7403,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7486,7 +7486,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7543,7 +7543,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
