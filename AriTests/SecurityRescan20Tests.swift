@@ -214,7 +214,7 @@ final class SecurityRescan20Tests: XCTestCase {
         XCTAssertTrue(d.contains("on-device model"))
         let s = CodeSessionManager.localOnlyNoticeText(.summary, isPrivate: true)
         XCTAssertTrue(s.contains("without a model summary") && s.contains("private conversation"))
-        XCTAssertNil(CodeSessionManager.derivedCallProvider(lastUsed: .openAI, usesSelectedModel: true, selectedCloud: .openAI, isPrivate: true), "the refusal itself is unchanged")
+        XCTAssertNil(CodeSessionManager.derivedCallProvider(lastUsed: .openai, usesSelectedModel: true, selectedCloud: .openai, isPrivate: true), "the refusal itself is unchanged")
     }
 
     // MARK: Item 3: signing
