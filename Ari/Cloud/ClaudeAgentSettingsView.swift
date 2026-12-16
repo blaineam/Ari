@@ -81,7 +81,7 @@ struct ClaudeAgentSettingsSection: View {
         guard helperInstalled else { return .secondary }
         guard let probe = cli.probe else { return .orange }
         if !probe.loggedIn { return .orange }
-        return probe.usesSubscription ? .green : .yellow
+        return probe.usesSubscription ? .green : .purple
     }
 
     private var statusText: String {

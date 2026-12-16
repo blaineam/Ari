@@ -116,7 +116,9 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if let bot = bot {
+            if AriScreenshotMode.isActive, AriScreenshotMode.scene == "paywall" {
+                AriPaywallSheet()   // capture: the paywall on its own, like a full-screen sheet
+            } else if let bot = bot {
                 ChatView(bot)
             } else {
                 VStack(spacing: 20) {
@@ -352,6 +354,11 @@ struct ContentView: View {
                 }
                 #endif
             }
+        }
+        // Miller Suite: re-read the entitlement whenever the app comes forward (a purchase or
+        // subscription change made elsewhere shows up here).
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { Task { await AriSuite.shared.refresh() } }
         }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {

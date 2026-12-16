@@ -56,7 +56,7 @@ struct DevicePickerView: View {
             if registry.onlineDevices.isEmpty && !showThisDevice {
                 HStack {
                     Image(systemName: "exclamationmark.triangle")
-                        .foregroundColor(.yellow)
+                        .foregroundColor(.purple)
                     Text("No remote devices found")
                         .foregroundColor(.secondary)
                         .font(.caption)

@@ -1082,6 +1082,8 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
+    /// Miller Suite: re-renders the gated menu labels when the entitlement changes.
+    @ObservedObject private var ariSuite = AriSuite.shared
     /// macOS only: address bar text for the inline browser pane (legacy single-tab).
     @State private var inlineBrowserAddress: String = ""
     /// Whether the Code Session tools sidebar is visible (sections are tabbed inside).
@@ -1486,6 +1488,7 @@ struct ChatView: View {
                         StoryboardStore.shared.seedScreenshotFilm()
                         showingStoryboards = true
                     case "live-camera":      showingLiveCamera = true
+                    case "paywall":          AriSuite.shared.paywallRequestedFor = .mcpClient
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true
                         showingMediaGallery = true
@@ -2063,7 +2066,7 @@ struct ChatView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionViewForApproval)) { _ in
             // User tapped the "Approval needed" notification — open CodeSessionView
-            showingCodeSessionSheet = true
+            if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
         }
         #endif
         .modifier(ExternalConversationOpenModifier(onOpen: handleExternalConversationOpen))
@@ -2143,7 +2146,14 @@ struct ChatView: View {
                 // If pendingPrivateConversationAuth is nil, no authentication needed
             }
         }
-        .onChange(of: selectedCloudProvider) { _, _ in
+        .onChange(of: selectedCloudProvider) { _, newProvider in
+            // Free tier: choosing a cloud or server provider opens the paywall and keeps the on-device model.
+            if newProvider.requiresAriPaidTier, ariSuite.hasRefreshed, !ariSuite.hasFullAccess {
+                useSelectedModel = false
+                selectedCloudProvider = .local
+                _ = ariSuite.require(.networkedModels)
+                return
+            }
             // Update prompts when switching cloud providers
             if useSelectedModel {
                 updateSuggestedPrompts()
@@ -2393,7 +2403,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingSoundboard) {
             PrivacyBlurWrapper {
-                NavigationStack { SoundboardView() }
+                NavigationStack { SoundboardView().requiresAriPro(.soundboard, fillsSpace: true) }
             }
         }
         #else
@@ -2592,7 +2602,10 @@ struct ChatView: View {
         // file/git/browser tools only (no shell); see mobileCodeSessionBanner.
         .sheet(isPresented: $showingCodeSessionSheet) {
             CodeSessionView()
+                .requiresAriPro(.codeSession, fillsSpace: true)
         }
+        // Presents the Miller Suite paywall when a locked entry point above is used.
+        .ariSuitePaywallHost()
         #if os(macOS)
         .background(ShareSheetPresenter(item: $shareItemURL))
         // "Export Generated Images" sets this flag; iOS answers it with a sheet,
@@ -2946,7 +2959,7 @@ struct ChatView: View {
             // entry for it was a second way to the same place and made the menu
             // longer for nothing.
             Button(action: { presentFilms() }) {
-                Label("Film Studio", systemImage: "film.stack")
+                Label("Film Studio", systemImage: ariSuite.isPro ? "film.stack" : "lock.fill")
             }
 
             Button(action: { presentPhotoStudio() }) {
@@ -2954,7 +2967,7 @@ struct ChatView: View {
             }
 
             Button(action: { presentSoundboard() }) {
-                Label("Soundboard", systemImage: "music.note.list")
+                Label("Soundboard", systemImage: ariSuite.isPro ? "music.note.list" : "lock.fill")
             }
 
             Button(action: { showingDocumentation = true }) {
@@ -3454,11 +3467,11 @@ struct ChatView: View {
             // Code Session: full agentic loop on macOS (files + shell + git + browser)
             // and native-tools-only on iOS (files + in-process git + browser; no shell).
             Button(action: {
-                showingCodeSessionSheet = true
+                if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
             }) {
                 Label(
                     (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id) ? "Code Session (Active)" : "Code Session...",
-                    systemImage: "chevron.left.forwardslash.chevron.right"
+                    systemImage: ariSuite.isPro ? "chevron.left.forwardslash.chevron.right" : "lock.fill"
                 )
             }
 
@@ -4815,7 +4828,7 @@ struct ChatView: View {
                 tint: .secondary,
                 help: "Code Session settings"
             ) {
-                showingCodeSessionSheet = true
+                if AriSuite.shared.require(.codeSession) { showingCodeSessionSheet = true }
             }
             sidebarCircleButton(
                 icon: "xmark",
@@ -6490,6 +6503,8 @@ struct ChatView: View {
     /// so whether the composer shows the Prompt / Negative tabs.
     private var negativePromptAvailable: Bool {
         guard let conv = chatModel.current else { return false }
+        // Picture and video settings (negative prompt included) are paid; free uses the model's defaults.
+        guard ariSuite.hasFullAccess else { return false }
         let provider = useSelectedModel ? selectedCloudProvider : conv.selectedProvider
         return NegativePromptPolicy.isSupported(
             provider: provider,
@@ -7273,6 +7288,7 @@ struct ChatView: View {
                         Button(action: {
                             // Open Code Session sheet first so user sees the full how-to,
                             // then kick setup (panel has steps too).
+                            guard AriSuite.shared.require(.codeSession) else { return }
                             showingCodeSessionSheet = true
                             Task {
                                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -7310,9 +7326,9 @@ struct ChatView: View {
                         }
 
                         Button(action: {
-                            showingDevicePickerSheet = true
+                            if AriSuite.shared.require(.remoteDispatch) { showingDevicePickerSheet = true }
                         }) {
-                            Label("Send to Remote Ari", systemImage: "antenna.radiowaves.left.and.right")
+                            Label("Send to Remote Ari", systemImage: ariSuite.isPro ? "antenna.radiowaves.left.and.right" : "lock.fill")
                         }
                     }
                 }
@@ -7340,7 +7356,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7397,7 +7413,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7480,7 +7496,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -7537,7 +7553,7 @@ struct ChatView: View {
                 if !supportsVision {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -12072,6 +12088,7 @@ struct ChatView: View {
         // Repeating a template means running the whole permutation set again,
         // not sending the raw "{a,b}" text N times.
         if count > 1, PromptTemplateParser.isTemplatedPrompt(message.content) {
+            guard AriSuite.shared.require(.promptTemplates) else { return }
             let template = PromptTemplateParser.extractTemplate(message.content)
             if let permutations = try? PromptTemplateParser.generatePermutations(template),
                permutations.count > 1 {
@@ -13003,6 +13020,7 @@ struct ChatView: View {
         workspacePath: String? = nil,
         pictureModelID: String? = nil
     ) {
+        guard AriSuite.shared.require(.remoteDispatch) else { return }
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
         let isPrivateConversation = chatModel.current?.isPrivate ?? false
@@ -13279,6 +13297,22 @@ struct ChatView: View {
             return
         }
 
+        // Free tier: a saved cloud or server provider falls back to the on-device model, with an explanation.
+        // Wait for the first entitlement answer first, so an existing buyer is never switched by a slow launch.
+        if useSelectedModel, selectedCloudProvider.requiresAriPaidTier, !AriSuite.shared.hasFullAccess {
+            if !AriSuite.shared.hasRefreshed {
+                Task { @MainActor in
+                    await AriSuite.shared.refresh()
+                    queryLLM()
+                }
+                return
+            }
+            let blockedProvider = selectedCloudProvider
+            useSelectedModel = false
+            selectedCloudProvider = .local
+            AriSuite.shared.announceProviderFallback(from: blockedProvider)
+        }
+
         // CRITICAL: Determine which provider will ACTUALLY be used (from global UI settings, not conversation settings)
         // This matches what will happen in executeQuery when it syncs settings
         let providerToUse = useSelectedModel ? selectedCloudProvider : .local
@@ -13293,6 +13327,8 @@ struct ChatView: View {
 
         // Check if this is a templated prompt
         if PromptTemplateParser.isTemplatedPrompt(inputText) {
+            // Prompt templates are paid. The text stays in the box so nothing is lost.
+            guard AriSuite.shared.require(.promptTemplates) else { return }
             let template = PromptTemplateParser.extractTemplate(inputText)
 
             // Try to generate permutations upfront for simple templates
@@ -13783,6 +13819,18 @@ struct ChatView: View {
                     loading = false
                 }
                 return
+            }
+
+            // Free tier: a conversation saved with a cloud or server provider runs on the on-device model instead,
+            // with an explanation, until Ari Pro or Miller Suite is active. The saved provider keys are kept.
+            if !picturesOnly, conversationProvider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+                let blockedProvider = conversationProvider
+                conversationProvider = .local
+                await MainActor.run {
+                    currentConversation.selectedProvider = .local
+                    chatModel.update(currentConversation)
+                    AriSuite.shared.announceProviderFallback(from: blockedProvider)
+                }
             }
 
             print("🔵 🎯 Using CONVERSATION-SPECIFIC settings:")
@@ -14387,6 +14435,41 @@ struct ChatView: View {
                 // Update CONVERSATION settings
                 targetConversation.selectedProvider = fallback.provider
                 targetConversation.selectedModel = fallback.model
+            }
+        }
+
+        // Free tier: cloud and server picture providers need Ari Pro or Miller Suite. Use an on-device picture
+        // model when there is one; otherwise say so in the conversation instead of failing.
+        if imageProvider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+            let blockedProvider = imageProvider
+            let pictureConversation = targetConversation
+            let onDevice: LocalDiffusionModel? = await MainActor.run {
+                LocalDiffusion.shared.pictureModel(for: pictureConversation) ?? LocalDiffusion.shared.preferredInstalledModel
+            }
+            if let onDevice {
+                imageProvider = .local
+                imageModel = onDevice.displayName
+                apiKey = "local"
+                providerExplicitlySelected = true
+                onDevicePictureModelID = onDevice.id
+                await MainActor.run { AriSuite.shared.announceProviderFallback(from: blockedProvider) }
+            } else {
+                let explanation = String(localized: "\(blockedProvider.rawValue) pictures need Ari Pro or Miller Suite. Install an on-device picture model in Settings to make pictures for free.")
+                if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                    targetConversation.messages[targetConversation.messages.count - 1].content = explanation
+                } else {
+                    targetConversation.messages.append(Message(content: explanation, isCurrentUser: false))
+                }
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if targetResult.isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                    AriSuite.shared.paywallRequestedFor = .networkedModels
+                }
+                return
             }
         }
 
@@ -15508,6 +15591,7 @@ struct ChatView: View {
     }
 
     private func presentFilms() {
+        guard AriSuite.shared.require(.filmStudio) else { return }
         #if os(macOS)
         openWindow(id: FilmStudioWindow.windowID)
         #else
@@ -15516,6 +15600,7 @@ struct ChatView: View {
     }
 
     private func presentSoundboard() {
+        guard AriSuite.shared.require(.soundboard) else { return }
         #if os(macOS)
         openWindow(id: SoundboardWindow.windowID)
         #else

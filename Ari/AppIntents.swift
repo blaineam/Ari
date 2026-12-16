@@ -730,6 +730,13 @@ enum IntentModelRouter {
         imageDataArray: [Data] = [],
         maxTokens: Int? = nil
     ) async throws -> String {
+        // Free tier: cloud and server models need Ari Pro or Miller Suite. Shortcuts and Siri keep working on the
+        // on-device model instead of failing.
+        var model = model
+        if model.provider.requiresAriPaidTier, !(await AriSuite.shared.isEntitled()) {
+            let local = MLXModelRegistry.recommendedLocalModelName
+            model = ResolvedModel(provider: .local, modelID: local, displayName: local)
+        }
         // Fortress Mode: same provider gate as Bot.respond.
         guard FortressMode.shared.isProviderAllowed(model.provider) else {
             throw AriIntentError.message(FortressMode.shared.blockedMessage(for: model.provider))
@@ -2065,6 +2072,7 @@ struct OpenFolderInCodeSession: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.codeSession)
         guard let url = folder.fileURL else {
             throw AriIntentError.message("The folder has no location on disk that Ari can open.")
         }
@@ -2110,6 +2118,7 @@ struct RunCodeSession: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.codeSession)
         // Find a regular conversation with a code session workspace —
         // prefer the current one.
         let candidates = AppIntentPrivacyPolicy.resolvable(ChatModel.shared.conversations)
@@ -2224,6 +2233,7 @@ struct DispatchToMac: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        try await AriSuite.shared.requireForIntent(.remoteDispatch)
         // Resolve the target Mac (explicit pick, or the first online Mac).
         let targetID: String
         let targetName: String

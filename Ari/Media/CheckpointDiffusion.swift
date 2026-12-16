@@ -334,6 +334,13 @@ enum PictureSettingsResolution {
         return fields
     }
 
+    /// The model's own defaults, ignoring everything saved or set per conversation. What the free tier gets:
+    /// customising picture settings is part of Ari Pro.
+    static func defaultSettings(for model: LocalDiffusionModel) -> CheckpointGenerationSettings {
+        if let checkpoint = model.checkpoint { return CheckpointGenerationSettings.defaults(for: checkpoint) }
+        return coreMLDefaults(model)
+    }
+
     /// The effective settings for a model in a conversation.
     static func effective(for model: LocalDiffusionModel, conversation: PictureOverrides?) -> (settings: CheckpointGenerationSettings, sources: [PictureSettingField: PictureSettingSource]) {
         if let checkpoint = model.checkpoint {

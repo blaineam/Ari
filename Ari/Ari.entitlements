@@ -11,6 +11,7 @@
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array>
 		<string>iCloud.Ari</string>
+		<string>iCloud.com.blainemiller.suite</string>
 	</array>
 	<key>com.apple.developer.icloud-services</key>
 	<array>
@@ -39,6 +40,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(TeamIdentifierPrefix)com.blainemiller.Ari</string>
+		<string>$(AppIdentifierPrefix)com.blainemiller.suite.entitlement</string>
 	</array>
 </dict>
 </plist>

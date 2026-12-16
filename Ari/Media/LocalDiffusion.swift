@@ -800,6 +800,7 @@ final class LocalDiffusion: ObservableObject {
         if downloads[entry.id] != nil { return }
         let manager = FileManager.default
         if manager.fileExists(atPath: plan.destination.path) { return }
+        try await AriSuite.shared.authorizeModelInstall(named: entry.id)
         if let available = ModelImporter.availableCapacity(at: Self.directory),
            available < plan.expectedBytes + 500_000_000 {
             throw ModelImportError.notEnoughSpace(needed: plan.expectedBytes, available: available)
@@ -888,6 +889,7 @@ final class LocalDiffusion: ObservableObject {
         if let running = downloads[model.id] {
             return try await running.value
         }
+        try await AriSuite.shared.authorizeModelInstall(named: model.id)
 
         downloadProgress[model.id] = 0
         let destination = location(of: model)
@@ -998,8 +1000,12 @@ final class LocalDiffusion: ObservableObject {
         defer { ActiveBotTracker.shared.diffusionFinished() }
 
         // conversation › model › architecture defaults.
-        var effective = PictureSettingsResolution.effective(for: model, conversation: generationContext?.overrides).settings
-        if !negativePrompt.isEmpty { effective.negativePrompt = negativePrompt }
+        // Free tier: the model's own defaults. Steps, guidance, size, sampler, seed and negative prompt are Ari Pro.
+        let customisable = AriSuite.shared.hasFullAccess
+        var effective = customisable
+            ? PictureSettingsResolution.effective(for: model, conversation: generationContext?.overrides).settings
+            : PictureSettingsResolution.defaultSettings(for: model)
+        if customisable, !negativePrompt.isEmpty { effective.negativePrompt = negativePrompt }
         let totalSteps = effective.steps
         let size = model.checkpoint != nil ? effective.size : model.nativeSize
         let pictureSeed = seed ?? effective.seed ?? UInt32.random(in: 0...UInt32.max)

@@ -102,3 +102,6 @@ Ari/Local/gemma-4-e2b-it-4bit/
 .build-screenshots-mac/
 default.profraw
 .build-screenshots-watch/
+
+# Miller Suite private registry (never commit)
+Ari/Suite/MillerSuiteRegistry.json

@@ -91,6 +91,11 @@ class MCPManager: ObservableObject {
     // MARK: - Connection Management
 
     func connect(to serverID: UUID) async {
+        // Miller Suite: every MCP connection (settings UI, restore at launch, any programmatic start) passes here.
+        guard await AriSuite.shared.isEntitled() else {
+            print("[MCPManager] MCP servers need Miller Suite or the Ari unlock")
+            return
+        }
         guard let index = servers.firstIndex(where: { $0.id == serverID }) else { return }
         let config = servers[index]
 
@@ -172,6 +177,7 @@ class MCPManager: ObservableObject {
 
     /// Call an MCP tool by its qualified name (server:tool_name)
     func callTool(serverID: UUID, toolName: String, arguments: [String: Any]) async throws -> MCPToolResult {
+        guard AriSuite.shared.isPro else { throw MCPError.invalidResponse }
         guard let client = clients[serverID], client.state == .connected else {
             throw MCPError.invalidResponse
         }

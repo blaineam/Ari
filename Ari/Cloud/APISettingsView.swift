@@ -32,6 +32,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case media
     case privacy
     case devices
+    /// Miller Suite status and paywall (the paid Ari features).
+    case suite
 
     var id: String { rawValue }
 
@@ -43,6 +45,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .media:          return String(localized: "Voice & Media")
         case .privacy:        return String(localized: "Privacy & Security")
         case .devices:        return String(localized: "Devices & Dispatch")
+        case .suite:          return String(localized: "Miller Suite")
         }
     }
 
@@ -54,6 +57,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .media:          return String(localized: "Spoken replies, on-device pictures, enhancement models, generated-image mark")
         case .privacy:        return String(localized: "Fortress Mode, encryption passphrase, image indexing")
         case .devices:        return String(localized: "Direct Device Link and dispatch priority")
+        case .suite:          return String(localized: "One subscription for every app, plus a one-time unlock for Ari")
         }
     }
 
@@ -65,6 +69,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .media:          return "waveform"
         case .privacy:        return "lock.shield.fill"
         case .devices:        return "antenna.radiowaves.left.and.right"
+        case .suite:          return "square.stack.3d.up.fill"
         }
     }
 
@@ -76,6 +81,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .media:          return .orange
         case .privacy:        return .red
         case .devices:        return .teal
+        case .suite:          return .indigo
         }
     }
 }
@@ -105,11 +111,15 @@ struct SettingsCategoryRow: View {
 
 struct APISettingsView: View {
     var body: some View {
-        #if os(macOS)
-        APISettingsViewMacOS()
-        #else
-        APISettingsViewiOS()
-        #endif
+        Group {
+            #if os(macOS)
+            APISettingsViewMacOS()
+            #else
+            APISettingsViewiOS()
+            #endif
+        }
+        // Settings holds the local-model pages; this lets the model cap and locked providers present from here.
+        .ariSuitePaywallHost()
     }
 }
 
@@ -188,7 +198,7 @@ struct APISettingsViewiOS: View {
         case .valid: return .green
         case .outOfCredit: return .orange
         case .rejected: return .red
-        case .unreachable: return .yellow
+        case .unreachable: return .purple
         case nil: return valid ? .green : .red
         }
     }
@@ -209,6 +219,8 @@ struct APISettingsViewiOS: View {
     @State private var isValidatingBedrock = false
 
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
+    /// Miller Suite: re-renders the gated sections when the entitlement changes.
+    @ObservedObject private var ariSuite = AriSuite.shared
 
     var body: some View {
         NavigationView {
@@ -320,9 +332,13 @@ struct APISettingsViewiOS: View {
         case .selfHosted:
             ollamaSection
             customEndpointSection
-            drawThingsSection
-            comfyUISection
-            localAISection
+            if ariSuite.isPro {
+                drawThingsSection
+                comfyUISection
+                localAISection
+            } else {
+                AriLockedPanel(feature: .selfHostedMedia)
+            }
             #if os(macOS)
             serverWakeFormSection
             #endif
@@ -337,7 +353,13 @@ struct APISettingsViewiOS: View {
             imagesAndSearchSection
             privacyNoticeSection
         case .devices:
-            directDeviceLinkSection
+            if ariSuite.isPro {
+                directDeviceLinkSection
+            } else {
+                AriLockedPanel(feature: .remoteDispatch)
+            }
+        case .suite:
+            AriSuiteSettingsPage()
         }
     }
 
@@ -402,10 +424,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -508,10 +530,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -606,10 +628,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -703,10 +725,10 @@ struct APISettingsViewiOS: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -1158,10 +1180,10 @@ struct APISettingsViewiOS: View {
                                     .foregroundColor(valid ? .green : .red)
                             } else {
                                 Image(systemName: "questionmark.circle.fill")
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                                 Text("API key entered - tap to validate")
                                     .font(.caption)
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                             }
                         }
                         .onTapGesture {
@@ -1237,10 +1259,10 @@ struct APISettingsViewiOS: View {
                                     .foregroundColor(valid ? .green : .red)
                             } else {
                                 Image(systemName: "questionmark.circle.fill")
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                                 Text("Credentials entered - tap to validate")
                                     .font(.caption)
-                                    .foregroundColor(.yellow)
+                                    .foregroundColor(.purple)
                             }
                         }
                         .onTapGesture {
@@ -1420,7 +1442,7 @@ struct APISettingsViewiOS: View {
 
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.yellow)
+                        .foregroundColor(.purple)
                     Text("API requests are sent to cloud providers")
                         .font(.caption)
                 }
@@ -1693,7 +1715,7 @@ struct APISettingsViewMacOS: View {
         case .valid: return .green
         case .outOfCredit: return .orange
         case .rejected: return .red
-        case .unreachable: return .yellow
+        case .unreachable: return .purple
         case nil: return valid ? .green : .red
         }
     }
@@ -1714,6 +1736,8 @@ struct APISettingsViewMacOS: View {
     @State private var isValidatingBedrock = false
 
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
+    /// Miller Suite: re-renders the gated sections when the entitlement changes.
+    @ObservedObject private var ariSuite = AriSuite.shared
     @State private var selectedCategory: SettingsCategory = .cloudProviders
 
     var body: some View {
@@ -1846,9 +1870,13 @@ struct APISettingsViewMacOS: View {
         case .selfHosted:
             ollamaSection
             customEndpointSection
-            drawThingsSection
-            comfyUISection
-            localAISection
+            if ariSuite.isPro {
+                drawThingsSection
+                comfyUISection
+                localAISection
+            } else {
+                AriLockedPanel(feature: .selfHostedMedia)
+            }
             #if os(macOS)
             serverWakeSection
             #endif
@@ -1863,7 +1891,13 @@ struct APISettingsViewMacOS: View {
             imagesAndSearchSection
             privacyNotice
         case .devices:
-            directDeviceLinkSection
+            if ariSuite.isPro {
+                directDeviceLinkSection
+            } else {
+                AriLockedPanel(feature: .remoteDispatch)
+            }
+        case .suite:
+            AriSuiteSettingsPage()
         }
     }
 
@@ -1989,10 +2023,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2089,10 +2123,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2181,10 +2215,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2273,10 +2307,10 @@ struct APISettingsViewMacOS: View {
                             .foregroundColor(valid ? .green : .red)
                     } else {
                         Image(systemName: "questionmark.circle.fill")
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                         Text("API key entered - tap to validate")
                             .font(.caption)
-                            .foregroundColor(.yellow)
+                            .foregroundColor(.purple)
                     }
                 }
                 .onTapGesture {
@@ -2828,10 +2862,10 @@ struct APISettingsViewMacOS: View {
                                 .foregroundColor(valid ? .green : .red)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("API key entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -2911,10 +2945,10 @@ struct APISettingsViewMacOS: View {
                                 .foregroundColor(valid ? .green : .red)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                             Text("Credentials entered - tap to validate")
                                 .font(.caption)
-                                .foregroundColor(.yellow)
+                                .foregroundColor(.purple)
                         }
                     }
                     .onTapGesture {
@@ -3032,7 +3066,7 @@ struct APISettingsViewMacOS: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.yellow)
+                    .foregroundColor(.purple)
                 Text("Privacy Notice")
                     .font(.headline)
             }
@@ -3195,7 +3229,7 @@ struct AppleIntelligenceStatusRow: View {
                         .font(.caption)
                 case .unavailable(let reason):
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(.yellow)
+                        .foregroundColor(.purple)
                     Text(reason.userMessage)
                         .font(.caption)
                 case nil:

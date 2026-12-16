@@ -555,8 +555,21 @@ class Bot: LLM {
         cleanup()
     }
     
+    /// Free tier: a saved cloud or server provider cannot be used without Ari Pro or Miller Suite. Falls back to
+    /// the on-device model for this Bot (the saved selection and keys are not touched) and says so.
+    @MainActor
+    private func applyFreeTierProviderLimit() async {
+        guard useSelectedModel, selectedCloudProvider.requiresAriPaidTier else { return }
+        if await AriSuite.shared.isEntitled() { return }
+        let blocked = selectedCloudProvider
+        useSelectedModel = false
+        selectedCloudProvider = .local
+        AriSuite.shared.announceProviderFallback(from: blocked)
+    }
+
     @MainActor
     func respond(to input: String, isUsingSpeech: Bool = false, conversationID: UUID? = nil) async {
+        await applyFreeTierProviderLimit()
         // Determine which provider will be used
         let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
 
@@ -872,6 +885,7 @@ class Bot: LLM {
 
     @MainActor
     func respond(to input: String, with images: [UIImage], isUsingSpeech: Bool = false, conversationID: UUID? = nil) async {
+        await applyFreeTierProviderLimit()
         print("🤖 BOT: respond() called - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
         print("🤖 BOT: Input length: \(input.count), images: \(images.count), isUsingSpeech: \(isUsingSpeech)")
 
@@ -1199,6 +1213,7 @@ class Bot: LLM {
 
     @MainActor
     func respond(to input: String, with images: [NSImage], conversationID: UUID? = nil) async {
+        await applyFreeTierProviderLimit()
         // Older builds wrote the opening text of every prompt and reply to this plaintext file.
         try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/ari_respond_debug.log")
         // Determine which provider will be used

@@ -733,6 +733,8 @@ struct AriApp: App {
                 // the running build, and on the launch path that trap is a
                 // crash-on-open with no UI ever shown (build 602).
                 .task { await AriApp.startRemoteSignalServices() }
+                // Miller Suite entitlement: first read, plus the StoreKit update listener.
+                .task { AriSuite.shared.start() }
                 // ari://look — the camera, from wherever a link can be put:
                 // a Lock Screen control, the Action Button, Back Tap, a
                 // shortcut. Deliberately a URL rather than another intent so
@@ -829,6 +831,7 @@ struct AriApp: App {
         Window("Film Studio", id: FilmStudioWindow.windowID) {
             PrivacyBlurWrapper {
                 FilmStudioView()
+                    .requiresAriPro(.filmStudio, fillsSpace: true)
             }
         }
         .defaultSize(width: 1180, height: 760)
@@ -845,6 +848,7 @@ struct AriApp: App {
         Window("Soundboard", id: SoundboardWindow.windowID) {
             PrivacyBlurWrapper {
                 SoundboardView()
+                    .requiresAriPro(.soundboard, fillsSpace: true)
             }
         }
         .defaultSize(width: 620, height: 720)

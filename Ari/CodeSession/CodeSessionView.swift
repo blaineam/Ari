@@ -1902,7 +1902,7 @@ Instructions and context for the agent...
                         let hasMD = FileManager.default.fileExists(atPath: skillDir.appendingPathComponent("SKILL.md").path)
                         HStack(spacing: 6) {
                             Image(systemName: hasMD ? "star.fill" : "star")
-                                .foregroundColor(hasMD ? .yellow : .secondary)
+                                .foregroundColor(hasMD ? .purple : .secondary)
                                 .font(.caption)
                             Text(skillDir.lastPathComponent)
                                 .font(.system(.caption, design: .monospaced))

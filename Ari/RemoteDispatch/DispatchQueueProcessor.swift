@@ -634,6 +634,12 @@ class DispatchQueueProcessor: ObservableObject {
     // MARK: - Queue Operations
 
     func enqueue(_ prompt: QueuedPrompt) {
+        // Miller Suite backstop: every sender (chat, App Intents, code-session control) funnels through here.
+        // The entry points show the paywall; this only keeps a locked install from sending.
+        guard AriSuite.shared.isPro else {
+            DispatchDiagnosticLog.log("BLOCKED \(prompt.id): Remote Dispatch needs Miller Suite or the Ari unlock")
+            return
+        }
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
         // Round 20: every queue file is signed by its sender and checked before it runs. No key (iCloud Keychain not available or not synced yet)

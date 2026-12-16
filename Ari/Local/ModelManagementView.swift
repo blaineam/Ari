@@ -182,7 +182,13 @@ struct ModelManagementView: View {
     }
     #endif
 
+    /// Presents the Miller Suite paywall / notice when a new download is refused by the free-tier model cap.
     var body: some View {
+        managementBody.ariSuitePaywallHost()
+    }
+
+    @ViewBuilder
+    private var managementBody: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             // Custom title bar for macOS

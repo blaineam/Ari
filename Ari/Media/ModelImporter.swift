@@ -371,6 +371,8 @@ enum ModelImporter {
             if manager.fileExists(atPath: destination.path) {
                 throw ModelImportError.alreadyInstalled(destination.lastPathComponent)
             }
+            // Free tier: at most three on-device models installed at once. Refuses only a NEW import.
+            try await AriSuite.shared.authorizeModelInstall(named: destination.lastPathComponent)
             let parent = destination.deletingLastPathComponent()
             try manager.createDirectory(at: parent, withIntermediateDirectories: true)
 

@@ -17,5 +17,6 @@ import SwiftUI
 struct StoryboardListView: View {
     var body: some View {
         FilmStudioView()
+            .requiresAriPro(.filmStudio, fillsSpace: true)
     }
 }

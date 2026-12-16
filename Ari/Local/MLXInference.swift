@@ -937,6 +937,33 @@ public class MLXModelDownloader: ObservableObject {
         return results
     }
 
+    /// Names of the fully downloaded models on disk (no partials), de-duplicated by resolved directory the
+    /// same way `listDownloadedModelsDetailed` does, without measuring sizes. Used by the free-tier model cap.
+    public func completeModelNames() -> [String] {
+        var seenPaths = Set<String>()
+        var seenNames = Set<String>()
+        var names: [String] = []
+        func consider(name: String, dir: URL) {
+            guard Self.isCompleteModelDirectory(dir) else { return }
+            let path = dir.resolvingSymlinksInPath().standardizedFileURL.path
+            guard !seenPaths.contains(path), !seenNames.contains(name) else { return }
+            seenPaths.insert(path)
+            seenNames.insert(name)
+            names.append(name)
+        }
+        let fm = FileManager.default
+        if let contents = try? fm.contentsOfDirectory(at: Self.modelsDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for url in contents { consider(name: url.lastPathComponent, dir: url.resolvingSymlinksInPath()) }
+        }
+        if let orgs = try? fm.contentsOfDirectory(at: Self.hubCacheDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for org in orgs {
+                guard let models = try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+                for dir in models { consider(name: dir.lastPathComponent, dir: dir) }
+            }
+        }
+        return names
+    }
+
     /// Delete a downloaded model — handles symlink in mlx-models/, the registered
     /// Hub cache path, AND falls back to scanning Hub cache org dirs by name so
     /// partial downloads (which resolveModelDirectory rejects) can still be cleaned up.
@@ -1071,6 +1098,9 @@ public class MLXModelDownloader: ObservableObject {
         if let existing = await MainActor.run(body: { downloadTasks[modelName] }) {
             return try await existing.value
         }
+
+        // Free tier: at most three on-device models installed at once. Refuses only a NEW install.
+        try await AriSuite.shared.authorizeModelInstall(named: modelName)
 
         await MainActor.run {
             activeDownloads[modelName] = 0.0

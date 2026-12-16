@@ -1054,9 +1054,13 @@ class CodeSessionManager: ObservableObject {
         /// opened by any web page or app, so it may not point a session (whose
         /// agent reads and writes files) at places no project lives.
         case protectedLocation(String)
+        /// Code Session is part of Miller Suite (or the Ari unlock).
+        case requiresSuite
 
         var errorDescription: String? {
             switch self {
+            case .requiresSuite:
+                return String(localized: "Code Session is included with Miller Suite or the Ari unlock. Open Settings, then Miller Suite, to see the options.")
             case .protectedLocation(let path):
                 return "\(path) is a system or credentials folder and cannot be opened from a link. Choose it from Code Session's folder picker instead."
             case .notAFileURL:
@@ -1154,6 +1158,10 @@ class CodeSessionManager: ObservableObject {
     /// in Code Session" intent — the way Enter Space hands a folder over.
     @discardableResult
     func openFolder(_ url: URL, chatModel: ChatModel) -> Result<UUID, FolderHandoffError> {
+        guard AriSuite.shared.isPro else {
+            workspaceFeedback = WorkspaceFeedback(message: FolderHandoffError.requiresSuite.errorDescription ?? "", isError: true)
+            return .failure(.requiresSuite)
+        }
         let folder: URL
         switch Self.validateHandoffFolder(url) {
         case .success(let checked):
@@ -1217,6 +1225,10 @@ class CodeSessionManager: ObservableObject {
 
     /// Add a workspace URL to the current conversation
     func addWorkspace(_ url: URL, for conversationID: UUID, chatModel: ChatModel) {
+        guard AriSuite.shared.isPro else {
+            workspaceFeedback = WorkspaceFeedback(message: FolderHandoffError.requiresSuite.errorDescription ?? "", isError: true)
+            return
+        }
         // Don't add duplicates
         guard !workspaceURLs.contains(where: { $0.path == url.path }) else {
             print("📂 Workspace already added: \(url.path)")

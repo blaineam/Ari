@@ -140,6 +140,8 @@ struct MCPSettingsView: View {
                 manager.updateServer(updated)
             }
         }
+        // Miller Suite: the MCP client is a paid feature; locked installs see the lock panel instead.
+        .requiresAriPro(.mcpClient, fillsSpace: true)
     }
 
     #if os(macOS)
@@ -228,7 +230,7 @@ struct MCPServerRow: View {
     private var statusColor: Color {
         switch manager.connectionState(for: server.id) {
         case .connected: return .green
-        case .connecting: return .yellow
+        case .connecting: return .purple
         case .error: return .red
         case .disconnected: return .gray
         }

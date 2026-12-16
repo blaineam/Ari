@@ -1,6 +1,19 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Ari is now free to start. The free tier chats with on-device models and keeps up
+  to three of them installed at once (text, vision and picture models together; Apple
+  Intelligence does not count). Models you already have stay installed and working,
+  and anyone who bought Ari before it became free keeps everything. Ari Pro, Miller
+  Suite and Ultimate add more than three models, cloud and server models, prompt
+  templates, picture and video settings, Remote Dispatch, MCP servers, Film Studio,
+  Soundboard, Code Session and Generative infill. If a saved cloud or server model
+  can't be used, Ari switches to your on-device model and tells you why.
+* Ari Pro is available as a monthly or yearly plan next to the one-time unlock.
+* Status and favourite icons that were yellow are now purple.
+
 7.5.2
 --------------------
 * Licensing: trial registration now talks to the live Tessera worker host, and
