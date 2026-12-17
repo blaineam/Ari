@@ -24,16 +24,16 @@ import MillerSuite
 
 // MARK: - Configuration
 
-/// PLACEHOLDER. The real value is the first build number that is NOT paid up-front, i.e. the first freemium
+/// The value is the first build number that is NOT paid up-front, i.e. the first freemium
 /// build. Everyone whose original purchase is a lower build keeps every feature forever. Must be set to the
 /// real number at release (the shipping build today is 780); a wrong value either gives the paid features
 /// away or locks out people who paid.
-let AriFreemiumFirstBuild = 800
+let AriFreemiumFirstBuild = 781
 
 /// macOS reports the marketing version of the original purchase, not a build. nil means Mac buyers are NOT
 /// grandfathered (the package fails closed). MUST be set to the first freemium marketing version (for example
 /// "7.6.0") before the freemium build ships, or Mac buyers lose their features.
-let AriFreemiumFirstMacVersion: String? = nil
+let AriFreemiumFirstMacVersion: String? = "7.6.0"
 
 enum AriSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
