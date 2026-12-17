@@ -392,7 +392,8 @@ final class MLXModelDownloaderTests: XCTestCase {
         let names = MLXModelRegistry.availableModels.map(\.name)
         XCTAssertEqual(Set(names).count, names.count, "no duplicate model names")
         for model in MLXModelRegistry.availableModels {
-            XCTAssertTrue(model.repoID.hasSuffix("/" + model.name), model.name)
+            // A multi-token-prediction build lives in the same repo name with an "-mtp" suffix.
+            XCTAssertTrue(model.repoID.hasSuffix("/" + model.name) || model.repoID.hasSuffix("/" + model.name + "-mtp"), model.name)
         }
         XCTAssertTrue(names.contains(MLXModelRegistry.recommendedLocalModelName))
         XCTAssertEqual(MLXModelRegistry.recommendedLocalModelRepo, "mlx-community/" + MLXModelRegistry.recommendedLocalModelName)
