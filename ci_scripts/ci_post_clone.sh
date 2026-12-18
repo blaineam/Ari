@@ -51,6 +51,24 @@ if [ -n "$CI_BUILD_NUMBER" ]; then
         || echo "⚠️ agvtool new-version failed (continuing with committed version)"
 fi
 
+# ── Miller Suite registry ────────────────────────────────────────────────────
+# Ari/Suite/MillerSuiteRegistry.json is git-ignored (private), but the project
+# copies it into the app, so the archive fails without the file. Xcode Cloud
+# takes it from the secret environment variable MILLER_SUITE_REGISTRY_B64
+# (base64 of the file). Without the secret an empty registry is written: the
+# build then succeeds, but the Suite covers nothing in it (Ari's own purchases
+# still work), so such a build must not be submitted to the store.
+SUITE_REGISTRY="$REPO/Ari/Suite/MillerSuiteRegistry.json"
+if [ -n "${MILLER_SUITE_REGISTRY_B64:-}" ]; then
+    printf '%s' "$MILLER_SUITE_REGISTRY_B64" | base64 -D > "$SUITE_REGISTRY"
+    plutil -convert json -o /dev/null "$SUITE_REGISTRY" \
+        || { echo "❌ MILLER_SUITE_REGISTRY_B64 does not decode to JSON"; exit 1; }
+    echo "==> Miller Suite registry provided from the environment"
+elif [ ! -f "$SUITE_REGISTRY" ]; then
+    echo '{}' > "$SUITE_REGISTRY"
+    echo "⚠️  MILLER_SUITE_REGISTRY_B64 is not set: EMPTY Miller Suite registry. Do NOT submit this build."
+fi
+
 # ── Gemma 4 E2B MLX model ────────────────────────────────────────────────────
 MODEL_DIR="$REPO/Ari/Local/gemma-4-e2b-it-4bit"
 mkdir -p "$MODEL_DIR"

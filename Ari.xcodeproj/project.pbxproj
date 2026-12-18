@@ -1662,7 +1662,7 @@
 			mainGroup = 0D0ED0A32BB2894F009D69C2;
 			packageReferences = (
 				0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */,
-				5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */,
+				5A17E0000000000000000021 /* XCLocalSwiftPackageReference "Packages/MillerSuite" */,
 				0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */,
 				0D72AB422E5F0A450009AC72 /* XCRemoteSwiftPackageReference "grpc-swift-protobuf" */,
 				0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */,
@@ -3623,9 +3623,9 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/mlx-swift-lm;
 		};
-		5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */ = {
+		5A17E0000000000000000021 /* XCLocalSwiftPackageReference "Packages/MillerSuite" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = /Users/me/Worktrees/ark-millersuite/MillerSuite;
+			relativePath = Packages/MillerSuite;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -4116,12 +4116,12 @@
 		};
 		5A17E0000000000000000022 /* MillerSuite */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */;
+			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "Packages/MillerSuite" */;
 			productName = MillerSuite;
 		};
 		5A17E0000000000000000023 /* MillerSuite */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "/Users/me/Worktrees/ark-millersuite/MillerSuite" */;
+			package = 5A17E0000000000000000021 /* XCLocalSwiftPackageReference "Packages/MillerSuite" */;
 			productName = MillerSuite;
 		};
 /* End XCSwiftPackageProductDependency section */
