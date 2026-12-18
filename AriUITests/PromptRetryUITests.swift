@@ -90,11 +90,13 @@ final class PromptRetryUITests: XCTestCase {
 
         // It runs as a queue of its own, with its own progress.
         let banner = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Retrying:")).firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 20), "The retry queue should show its progress")
-        attach(app, "3-running")
-
-        let finished = NSPredicate(format: "exists == false")
-        wait(for: [expectation(for: finished, evaluatedWith: banner)], timeout: 180)
+        // A prompt with no generator fails in well under a poll interval, so the banner may be gone before it can be seen
+        // (the cancelled-only test below says the same): it is waited out when it shows, and the result below is what decides.
+        if banner.waitForExistence(timeout: 8) {
+            attach(app, "3-running")
+            let finished = NSPredicate(format: "exists == false")
+            wait(for: [expectation(for: finished, evaluatedWith: banner)], timeout: 180)
+        }
         attach(app, "4-finished")
 
         // The retried prompts failed again and replaced the originals, so the

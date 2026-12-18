@@ -181,7 +181,8 @@ final class AriSuite: ObservableObject {
                                      acceptedEnvironments: environments)
 
         let keychain = KeychainEntitlementStore(accessGroup: Self.keychainAccessGroup(), service: AriSuiteConfig.keychainService)
-        #if DIRECT_DISTRIBUTION
+        #if DIRECT_DISTRIBUTION || targetEnvironment(simulator)
+        // The simulator build is not provisioned for the iCloud container (the QA guest's UI-test host traps in CKContainer(identifier:) at launch).
         let stores: [SuiteEntitlementStore] = [keychain]
         #else
         // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
