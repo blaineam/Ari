@@ -272,11 +272,13 @@ final class CloudKitSignalBackendTests: XCTestCase {
         service.onImageProgressSignal = { _ in seen.append("imageProgress") }
         service.onHeartbeatSignal = { _ in seen.append("heartbeat") }
         service.onConversationSyncSignal = { seen.append("conversationSync:\($0 ?? "-")") }
+        // An approval older than approvalSignalMaxAge is never acted on, so the signals are stamped just now.
+        let t0 = Date().timeIntervalSince1970 - 100
         backend.zoneIDsResult = .success([zoneID])
         backend.recordsResult = .success([
-            signal("approval", at: 1), signal("imageProgress", at: 2), signal("heartbeat", at: 3),
-            signal("conversationSync", context: "c9", at: 4),
-            signal("setup-test", at: 5), signal("something-new", at: 6),
+            signal("approval", at: t0 + 1), signal("imageProgress", at: t0 + 2), signal("heartbeat", at: t0 + 3),
+            signal("conversationSync", context: "c9", at: t0 + 4),
+            signal("setup-test", at: t0 + 5), signal("something-new", at: t0 + 6),
         ])
 
         await service.handleNotification(userInfo: ourPush)

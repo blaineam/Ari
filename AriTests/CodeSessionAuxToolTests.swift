@@ -86,8 +86,8 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
         <nav>MENU</nav><h1>Title</h1><p>Hello <strong>bold</strong> and <em>it</em> <code>x()</code> &amp; <a href="https://z.test/">link</a></p>
         <ul><li>one</li><li>two</li></ul><pre>let a = 1</pre></body></html>
         """)
-        let out = try await run("web_fetch", ["url": "example.test/page"])
-        XCTAssertEqual(StubURLProtocol.recorded.last?.request.url?.absoluteString, "https://example.test/page")
+        let out = try await run("web_fetch", ["url": "example.com/page"])
+        XCTAssertEqual(StubURLProtocol.recorded.last?.request.url?.absoluteString, "https://example.com/page")
         XCTAssertTrue(out.contains("# Title"), out)
         XCTAssertTrue(out.contains("**bold**") && out.contains("*it*") && out.contains("`x()`"), out)
         XCTAssertTrue(out.contains("[link](https://z.test/)"), out)
@@ -99,7 +99,7 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
 
     func testWebFetchTextFormatStripsTagsAndDecodesNumericEntities() async throws {
         html("<div>Caf&#233; <b>menu</b></div><script>x()</script><p>a&nbsp;b &#39;q&#39;</p>")
-        let out = try await run("web_fetch", ["url": "https://t.test/", "format": "text"])
+        let out = try await run("web_fetch", ["url": "https://example.com/", "format": "text"])
         XCTAssertTrue(out.contains("Café menu"), out)
         XCTAssertTrue(out.contains("a b 'q'"), out)
         XCTAssertFalse(out.contains("x()"))
@@ -107,12 +107,12 @@ final class CodeSessionAuxToolTests: CodeSessionManagerTestCase {
 
     func testWebFetchTruncatesLongPagesAndRejectsErrors() async throws {
         html("<p>" + String(repeating: "word ", count: 5000) + "</p>")
-        let out = try await run("web_fetch", ["url": "https://t.test/"])
+        let out = try await run("web_fetch", ["url": "https://example.com/"])
         XCTAssertTrue(out.contains("[Content truncated at 12000 characters"), String(out.suffix(120)))
         XCTAssertLessThan(out.count, 12_300)
 
         html("gone", status: 404)
-        do { _ = try await run("web_fetch", ["url": "https://t.test/"]); XCTFail() }
+        do { _ = try await run("web_fetch", ["url": "https://example.com/"]); XCTFail() }
         catch { XCTAssertTrue(error.localizedDescription.contains("HTTP 404"), "\(error)") }
     }
 

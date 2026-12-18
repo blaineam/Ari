@@ -343,11 +343,21 @@ final class LocalInferenceServer: ObservableObject {
             // to make this process buffer megabytes (or hold the connection while it does).
             if !Self.headersAreAuthorised(headerText, expectedToken: LocalAPITokenStore.read()) {
                 progress.finish()
-                self.send(status: 401,
-                          json: ["error": ["message": "missing or invalid bearer token",
-                                           "type": "authentication_error"]],
-                          on: conn,
-                          extraHeaders: ["WWW-Authenticate": "Bearer"])
+                // Same answers (and the same rejected-request count) as `route`: a cross-origin or wrong-Host request is a 403, a missing or wrong token a 401.
+                let forbidden = Self.header("Origin", in: headerText) != nil || !Self.isPermittedHost(Self.header("Host", in: headerText))
+                Task { @MainActor in
+                    self.rejectedRequestCount += 1
+                    if forbidden {
+                        let why = Self.header("Origin", in: headerText) != nil ? "cross-origin requests are not permitted" : "unexpected Host header"
+                        self.send(status: 403, json: ["error": ["message": why]], on: conn)
+                    } else {
+                        self.send(status: 401,
+                                  json: ["error": ["message": "missing or invalid bearer token",
+                                                   "type": "authentication_error"]],
+                                  on: conn,
+                                  extraHeaders: ["WWW-Authenticate": "Bearer"])
+                    }
+                }
                 return
             }
 

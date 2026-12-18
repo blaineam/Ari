@@ -270,7 +270,7 @@ final class MediaDocumentToolsTests: XCTestCase {
         let notImage = dir.appendingPathComponent("text.png")
         try "hello".write(to: notImage, atomically: true, encoding: .utf8)
         XCTAssertThrowsError(try ImageToolkit.resize(at: notImage, width: 1, height: 1, output: both)) { error in
-            XCTAssertEqual(error.localizedDescription, "Could not decode image")
+            XCTAssertEqual(error.localizedDescription, "Image reports no dimensions")
         }
         XCTAssertThrowsError(try ImageToolkit.convert(at: notImage, output: both))
         XCTAssertThrowsError(try ImageToolkit.adjust(at: notImage, brightness: 0, contrast: 0, output: both))

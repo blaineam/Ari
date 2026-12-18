@@ -70,7 +70,7 @@ final class SubAgentRunnerTests: CodeSessionManagerTestCase {
         let implement = SubAgentToolPolicy.allowed(for: .implement)
         XCTAssertTrue(research.isSubset(of: implement))
         for tool in research where tool != "batch" {
-            XCTAssertTrue(ToolCall(tool: tool, parameters: [:]).isReadOnly, "\(tool) in the research policy must be read-only")
+            XCTAssertTrue(ToolCall(tool: tool, parameters: tool == "web_fetch" ? ["url": "https://example.com/"] : [:]).isReadOnly, "\(tool) in the research policy must be read-only")
         }
         for forbidden in ["run_command", "git_push", "git_pull", "git_checkout", "task", "worktree_merge"] {
             XCTAssertFalse(implement.contains(forbidden), forbidden)

@@ -378,7 +378,8 @@ final class GitServiceTests: XCTestCase {
     func testWorktreeMergeOfDivergedBranchCreatesMergeCommit() throws {
         try commitFile("a.txt", "a\n", "base")
         let wt = try git.addWorktree(at: repo, name: "wt", branch: "feature/agent", baseRef: "main")
-        XCTAssertEqual(wt.branch, "feature/agent")
+        // An implement sub-agent's branch is always a private ari/agent/* one, whatever name was asked for.
+        XCTAssertEqual(wt.branch, "ari/agent/feature/agent")
         XCTAssertEqual(wt.baseRef, "main")
         try commitFile("agent.txt", "agent\n", "agent work", in: wt.path)
         try commitFile("main.txt", "main\n", "main work")
@@ -386,14 +387,13 @@ final class GitServiceTests: XCTestCase {
         XCTAssertThrowsError(try git.mergeAgentBranch(at: wt.path, branchOrName: "main")) { error in
             XCTAssertTrue(error.localizedDescription.hasPrefix("Refuse to merge while cwd is a linked worktree"))
         }
-        let merged = try git.mergeAgentBranch(at: repo, branchOrName: "feature/agent", message: "Integrate agent")
-        XCTAssertTrue(merged.hasPrefix("Merged 'feature/agent' into HEAD → "), merged)
+        let merged = try git.mergeAgentBranch(at: repo, branchOrName: "ari/agent/feature/agent", message: "Integrate agent")
+        XCTAssertTrue(merged.hasPrefix("Merged 'ari/agent/feature/agent' into HEAD → "), merged)
         XCTAssertEqual(try GitFixtures.read("agent.txt", in: repo), "agent\n")
         XCTAssertTrue(try git.log(at: repo, limit: 1).hasSuffix(" Integrate agent"))
         XCTAssertThrowsError(try git.mergeAgentBranch(at: repo, branchOrName: "ari/agent/missing"))
 
-        let removed = try git.removeWorktree(at: repo, name: "wt")
-        XCTAssertFalse(removed.contains("Deleted local branch"), "only ari/agent/* branches are cleaned up")
+        _ = try git.removeWorktree(at: repo, name: "wt")
     }
 
     func testWorktreeCreationFailures() throws {
