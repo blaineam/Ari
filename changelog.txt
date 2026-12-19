@@ -13,6 +13,12 @@ Unreleased
   can't be used, Ari switches to your on-device model and tells you why.
 * Ari Pro is available as a monthly or yearly plan next to the one-time unlock.
 * Status and favourite icons that were yellow are now purple.
+* Mac: downloaded on-device models no longer fill your Documents folder. Ari now
+  keeps them in ~/Library/Application Support/Ari/Models and leaves that folder out
+  of Time Machine backups. Models you already have are moved there the first time
+  you open the new version (a rename on the same disk, nothing is copied or
+  re-downloaded) and keep working; the old huggingface and mlx-models folders in
+  Documents are removed once they are empty.
 
 7.5.2
 --------------------

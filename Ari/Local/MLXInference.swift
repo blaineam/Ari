@@ -680,19 +680,11 @@ public class MLXModelDownloader: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Get the local models directory (symlink target for downloads)
-    public static var modelsDirectory: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let modelsDir = docs.appendingPathComponent("mlx-models")
-        try? FileManager.default.createDirectory(at: modelsDir, withIntermediateDirectories: true)
-        return modelsDir
-    }
+    /// Get the local models directory (symlink farm). See `ModelStorage` for the platform location.
+    public static var modelsDirectory: URL { ModelStorage.modelsDirectory }
 
     /// Get the Hub library cache directory where models are actually downloaded
-    public static var hubCacheDirectory: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return docs.appendingPathComponent("huggingface").appendingPathComponent("models")
-    }
+    public static var hubCacheDirectory: URL { ModelStorage.hubCacheDirectory }
 
     /// File sizes by name from the Hub's repo listing. Empty when it cannot be read.
     static func remoteFileSizes(repoID: String, token: String?) async -> [String: Int64] {
@@ -1124,7 +1116,7 @@ public class MLXModelDownloader: ObservableObject {
                 // fractionCompleted if metadata lookup fails (so we never break
                 // the download path over a flaky HEAD).
                 // Passing the user's stored HF token (if any) lets gated repos download.
-                let hub = HubApi(hfToken: Self.huggingFaceToken)
+                let hub = HubApi(downloadBase: ModelStorage.hubDownloadBase, hfToken: Self.huggingFaceToken)
                 let repo = Hub.Repo(id: repoID)
                 let matching: [String] = [
                     "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"

@@ -404,6 +404,9 @@ struct AriApp: App {
         // it without dragging the cloud stack along; this is the app filling it.
         PhotoInfillInstaller.install()
 
+        // On a Mac, moves model data an earlier version left in ~/Documents into Application Support.
+        ModelStorage.prepare()
+
         #if DEBUG
         // Build marker: proves which binary is actually running on the device,
         // and arms the main-thread stall reporter so UI freezes name themselves.
