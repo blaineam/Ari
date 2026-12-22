@@ -29,25 +29,22 @@ import Tessera
 
 // MARK: - Configuration
 
-/// The value is the first build number that is NOT paid up-front, i.e. the first freemium
-/// build. Everyone whose original purchase is a lower build keeps every feature forever. Must be set to the
-/// real number at release (the shipping build today is 780); a wrong value either gives the paid features
-/// away or locks out people who paid.
-let AriFreemiumFirstBuild = 781
+/// The first release that is free to download. Everyone whose original purchase is an earlier build or version paid
+/// for Ari and keeps every feature forever, including people who paid for 7.6.0: its download still had a price.
+/// Both numbers MUST name the release that goes out together with the free price. Order on release day: price to
+/// free first, then release this version, so nobody can pay for a version that counts as free.
+let AriFreemiumFirstBuild = 786
 
-/// macOS reports the marketing version of the original purchase, not a build. nil means Mac buyers are NOT
-/// grandfathered (the package fails closed). MUST be set to the first freemium marketing version (for example
-/// "7.6.0") before the freemium build ships, or Mac buyers lose their features.
-let AriFreemiumFirstMacVersion: String? = "7.6.0"
+/// The same release as a marketing version, which is what a purchase made on a Mac records.
+let AriFreemiumFirstMacVersion: String? = "7.6.1"
 
-/// When Ari stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
-/// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
-/// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
-let AriFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, provisional
+/// Purchases before this moment also count, whatever version they record. TestFlight cannot see a purchase, so
+/// there the age of the app's own data is compared with it (see `SuiteGrandfather.testerHadAppBefore`).
+let AriFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, before the first paywall reached the App Store
 
-/// Ari still costs money to download, so every App Store buyer paid and keeps everything. Set to false only in
-/// the release that ships with the free price, together with the real `AriFreeSince`.
-let AriStillPaid = true
+/// Set to true if this version has to go out while the download still has a price: then every App Store buyer
+/// is unlocked, whatever their version.
+let AriStillPaid = false
 
 enum AriSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).

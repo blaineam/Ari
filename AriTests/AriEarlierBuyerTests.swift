@@ -20,19 +20,19 @@ final class AriEarlierBuyerTests: XCTestCase {
 
     func testEveryPaidReleaseKeepsEverything() {
         // Phone purchases report the build, Mac purchases the version; either can be read on either device.
-        for v in ["12", "16", "126", "400", "609", "780", "1.0.1", "2.6.2", "5.12.0", "7.1.5", "7.5.2"] {
+        for v in ["12", "16", "126", "400", "609", "780", "1.0.1", "2.6.2", "5.12.0", "7.1.5", "7.5.2", "781", "7.6.0", "785"] {
             XCTAssertTrue(paid(v), v)
         }
     }
 
     func testFreeDownloadsAreNotEarlierBuyers() {
-        for v in ["781", "785", "7.6.0", "7.7.0", "8.0.0"] {
+        for v in ["786", "790", "7.6.1", "7.7.0", "8.0.0"] {
             XCTAssertFalse(paid(v, bought: AriFreeSince.addingTimeInterval(86_400)), v)
         }
     }
 
     func testAPurchaseBeforeTheFreePriceCountsWhateverTheVersion() {
-        XCTAssertTrue(paid("785", bought: AriFreeSince.addingTimeInterval(-1)))
+        XCTAssertTrue(paid("786", bought: AriFreeSince.addingTimeInterval(-1)))
     }
 
     func testNobodyWhoPaysMeetsThePaywallWhileTheDownloadHasAPrice() {
