@@ -62,7 +62,7 @@ enum ConversationStoreRepair {
         return UUID(uuidString: String(stem[..<space]))
     }
 
-    private static func isPlaceholder(_ conversation: Conversation) -> Bool {
+    static func isPlaceholder(_ conversation: Conversation) -> Bool {
         conversation.messages.count == 1
             && conversation.messages.first?.content == defaultMessage.content
             && conversation.history.isEmpty
@@ -224,6 +224,7 @@ enum ConversationStoreRepair {
             let file = directory.appendingPathComponent(
                 "\(entry.id.uuidString).\(entry.isPrivate ? "encrypted" : "json")")
             return existsHereOrInCloud(file)
+                || ConversationCloudListing.shared.names?.contains(file.lastPathComponent) == true
         }
         if !kept.isEmpty {
             repairLog.notice("Index write kept \(kept.count, privacy: .public) entries this device does not hold")
@@ -255,10 +256,17 @@ enum ConversationStoreRepair {
     /// Not while the real one is still in the cloud: whatever this device
     /// wrote would be written in ignorance of it, and iCloud would then carry
     /// that over the real index to every device.
-    static func mayWriteIndex(at url: URL) -> Bool {
-        let allowed = !isOnlyInCloud(url)
+    ///
+    /// Nor while there is no index here and iCloud has not said whether there
+    /// is one: a phone whose folder had not been delivered yet looked like a
+    /// fresh install, and wrote an empty index into the shared folder.
+    static func mayWriteIndex(at url: URL, isEmpty: Bool = false) -> Bool {
+        let inICloud = iCloudManager.shared.isInICloud(url)
+        let isNew = !FileManager.default.fileExists(atPath: url.path)
+        let allowed = mayCreate(url, inICloud: inICloud, listing: ConversationCloudListing.shared.names)
+            && !(inICloud && isNew && isEmpty)
         if !allowed {
-            repairLog.notice("Index write skipped: index.json is still downloading")
+            repairLog.notice("Index write skipped: index.json is still in iCloud, or iCloud has not said")
         }
         return allowed
     }

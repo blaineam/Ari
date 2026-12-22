@@ -2111,6 +2111,8 @@ struct ChatView: View {
                 // Pins and archives made on another device while this one was
                 // away or open in the background.
                 chatModel.adoptOrganizationFromIndex()
+                // And conversations iCloud delivered meanwhile.
+                chatModel.lookForArrivedConversations()
                 // Handle re-authentication for private conversations ONLY if one was active
                 if let privateConvID = pendingPrivateConversationAuth {
                     print("🔓 Need to re-authenticate for private conversation \(privateConvID)")
