@@ -11,6 +11,9 @@ Unreleased
   templates, picture and video settings, Remote Dispatch, MCP servers, Film Studio,
   Soundboard, Code Session and Generative infill. If a saved cloud or server model
   can't be used, Ari switches to your on-device model and tells you why.
+* Fixed: people who bought Ari could still meet the paywall. A purchase made on iPhone
+  now counts on the Mac and the reverse, TestFlight no longer forgets that you had Ari
+  before it became free, and the direct-download Mac build unlocks with its license.
 * Ari Pro is available as a monthly or yearly plan next to the one-time unlock.
 * Status and favourite icons that were yellow are now purple.
 * Mac: downloaded on-device models no longer fill your Documents folder. Ari now

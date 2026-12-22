@@ -6,7 +6,8 @@
 //  Ari's extra features?", and one helper to gate an entry point on it.
 //
 //  Entitled means ANY of:
-//    - bought Ari before it went freemium (grandfathered, forever),
+//    - bought Ari before it went freemium (grandfathered, forever, on any platform),
+//    - runs the Developer ID build with a valid license,
 //    - owns Ari's own one-time unlock,
 //    - holds a Miller Suite / Ultimate subscription that covers Ari.
 //
@@ -21,6 +22,10 @@ import StoreKit
 import Security
 import CryptoKit
 import MillerSuite
+#if DIRECT_DISTRIBUTION
+import Combine
+import Tessera
+#endif
 
 // MARK: - Configuration
 
@@ -34,6 +39,11 @@ let AriFreemiumFirstBuild = 781
 /// grandfathered (the package fails closed). MUST be set to the first freemium marketing version (for example
 /// "7.6.0") before the freemium build ships, or Mac buyers lose their features.
 let AriFreemiumFirstMacVersion: String? = "7.6.0"
+
+/// When Ari stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
+/// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
+/// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
+let AriFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC
 
 enum AriSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
@@ -106,10 +116,19 @@ struct AriOwnEntitlement: SuiteAppEntitlement {
     var appID: String { AriSuiteConfig.bundleID }
     var ownProductIDs: [String] { [AriSuiteConfig.lifetimeProductID] + AriSuiteConfig.ownSubscriptionIDs }
 
+    /// Whether this person bought Ari before it went freemium. `.unknown` when the record cannot be read.
+    static func earlierPurchase() async -> SuiteGrandfather.Answer {
+        await SuiteGrandfather.answer(cutoff: .init(firstFreeBuild: AriFreemiumFirstBuild,
+                                                    firstFreeMacVersion: AriFreemiumFirstMacVersion,
+                                                    freeSince: AriFreeSince))
+    }
+
     func hasOwnEntitlement() async -> Bool {
-        let grandfathered = await SuiteGrandfather.check(
-            cutoff: .init(firstFreeBuild: AriFreemiumFirstBuild, firstFreeMacVersion: AriFreemiumFirstMacVersion))
-        if grandfathered { return true }
+        #if DIRECT_DISTRIBUTION
+        // The Developer ID build has no App Store purchase to read and nothing to buy: its license is the purchase.
+        if await MainActor.run(body: { AriLicense.shared.state.isUnlocked }) { return true }
+        #endif
+        if await Self.earlierPurchase() == .yes { return true }
         for await result in Transaction.currentEntitlements {
             guard case .verified(let tx) = result,
                   tx.productID == AriSuiteConfig.lifetimeProductID || AriSuiteConfig.ownSubscriptionIDs.contains(tx.productID),
@@ -146,6 +165,9 @@ final class AriSuite: ObservableObject {
     private let access: SuiteAccess
     private var refreshTask: Task<Void, Never>?
     private var updatesTask: Task<Void, Never>?
+    #if DIRECT_DISTRIBUTION
+    private var licenseWatch: AnyCancellable?
+    #endif
     private(set) var hasRefreshed = false
 
     private init() {
@@ -205,6 +227,15 @@ final class AriSuite: ObservableObject {
                 }
             }
         }
+        #if DIRECT_DISTRIBUTION
+        // The license is checked in the background at launch, and can be entered later.
+        if licenseWatch == nil {
+            licenseWatch = AriLicense.shared.$state.sink { [weak self] state in
+                guard state.isUnlocked else { return }
+                Task { @MainActor in self?.setPro(true) }
+            }
+        }
+        #endif
         Task { await refresh() }
     }
 
@@ -223,9 +254,9 @@ final class AriSuite: ObservableObject {
         #endif
         _ = await access.refresh()
         var pro = await access.isUnlocked(for: AriOwnEntitlement())
-        if !pro && isPro, (try? await AppTransaction.shared) == nil {
-            // Could not read the purchase record (offline, App Store unreachable): keep what we knew rather
-            // than locking out someone who paid.
+        if !pro && isPro, await AriOwnEntitlement.earlierPurchase() == .unknown {
+            // Could not read or verify the purchase record (offline, App Store unreachable): keep what we knew
+            // rather than locking out someone who paid.
             pro = true
         }
         setPro(pro)
