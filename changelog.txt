@@ -1,7 +1,18 @@
 Ari Changelog
 =============
 
-Unreleased
+7.6.1
+--------------------
+* Conversations from your other devices show up on iPhone and iPad again. Ari read
+  the shared iCloud folder once, at launch, and went by its index file. When iCloud
+  had not delivered that one file yet, the list came up empty and stayed empty.
+  Ari now goes by the conversations themselves, asks iCloud what the folder holds,
+  and adds each conversation as it arrives, without a relaunch.
+* A device that cannot see your conversations yet no longer mistakes the folder for
+  a new one. It leaves the shared index, and any older copy of a conversation,
+  alone until iCloud has said what is there.
+
+7.6.0
 --------------------
 * Ari is now free to start. The free tier chats with on-device models and keeps up
   to three of them installed at once (text, vision and picture models together; Apple

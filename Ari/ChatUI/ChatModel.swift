@@ -542,6 +542,12 @@ class ChatModel: ObservableObject {
             .appendingPathComponent("conversations", isDirectory: true)
         if ConversationStoreRepair.hasPerFileStore(directory) {
             usingPerFileStorage = true
+        } else if ConversationStoreRepair.mayHoldUnseenStore(
+            inICloud: iCloudManager.shared.isInICloud(directory),
+            listing: ConversationCloudListing.shared.names) {
+            // It may be in iCloud and not here yet. Never the old single file
+            // then; not remembered, since iCloud may still say there is none.
+            return true
         }
         return usingPerFileStorage
     }
@@ -583,6 +589,17 @@ class ChatModel: ObservableObject {
 
     nonisolated(unsafe) private var iCloudResolvedObserver: NSObjectProtocol?
 
+    /// Tells this device about conversation files as iCloud learns of them.
+    private var cloudWatcher: ConversationCloudWatcher?
+    /// Loads running now; arrivals wait for them rather than race them.
+    private var loadsInFlight = 0
+    /// The last load found the shared folder empty before iCloud had said
+    /// what is in it, so it has to be done again.
+    private(set) var loadAwaitsICloud = false
+    /// Conversation files that would not open, with their dates, under the
+    /// key that failed. Touched on `fileIOQueue` only.
+    nonisolated(unsafe) private var unreadableArrivals: (key: String, files: [String: Date]) = ("", [:])
+
     private init() {
         // Start with an empty new conversation immediately so the UI is responsive
         let placeholder = Conversation()
@@ -608,6 +625,7 @@ class ChatModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                self?.startWatchingICloud()
                 self?.reloadFromiCloudIfNeeded()
             }
         }
@@ -809,8 +827,16 @@ class ChatModel: ObservableObject {
             }
             return
         }
+        loadsInFlight += 1
+        defer {
+            loadsInFlight -= 1
+            // iCloud may have answered while this ran.
+            if ConversationCloudListing.shared.names != nil {
+                Task { @MainActor in self.iCloudListingChanged() }
+            }
+        }
         // Do all file I/O on background queue
-        let result: (regular: [Conversation], private_: [Conversation], isPerFile: Bool) = await withCheckedContinuation { continuation in
+        let result: (regular: [Conversation], private_: [Conversation], isPerFile: Bool, isWaitingForICloud: Bool) = await withCheckedContinuation { continuation in
             fileIOQueue.async { [self] in
                 // Check for per-file storage (index.json exists)
                 let cloudURL = iCloudManager.shared.getDocumentsDirectory()
@@ -823,11 +849,26 @@ class ChatModel: ObservableObject {
                 // them write an index over the real one.
                 let convosDirectory = indexURL.deletingLastPathComponent()
                 ConversationStoreRepair.requestDownloads(in: convosDirectory)
-                let indexArrived = ConversationStoreRepair.waitForDownload(indexURL)
+                // Short on purpose. Whatever misses this window is picked up
+                // by adoptArrivedConversations(), so the list can show what is
+                // here instead of staying blank for the slowest file.
+                let indexArrived = ConversationStoreRepair.waitForDownload(indexURL, timeout: 5)
                 if indexArrived || ConversationStoreRepair.hasPerFileStore(convosDirectory) {
                     // Per-file storage — load index + all files on background thread
                     let loaded = self.loadAllFromPerFileStorageSync(cloudURL: cloudURL)
-                    continuation.resume(returning: (loaded.regular, loaded.private_, true))
+                    continuation.resume(returning: (loaded.regular, loaded.private_, true, false))
+                    return
+                }
+
+                // Nothing here, but iCloud has files for this folder, or has
+                // not said yet. Neither path below may run: one would write
+                // the old single file's conversations over the real ones, the
+                // other would call this a fresh install. Look again once
+                // iCloud answers.
+                if ConversationStoreRepair.mayHoldUnseenStore(
+                    inICloud: iCloudManager.shared.isInICloud(convosDirectory),
+                    listing: ConversationCloudListing.shared.names) {
+                    continuation.resume(returning: ([], [], true, true))
                     return
                 }
 
@@ -891,7 +932,7 @@ class ChatModel: ObservableObject {
                     let regular = allConversations.filter { !$0.isPrivate }.sorted { $0.lastAccessed > $1.lastAccessed }
                     let priv = allConversations.filter { $0.isPrivate }.sorted { $0.lastAccessed > $1.lastAccessed }
                     print("✅ [PerFile] Migration complete — \(allConversations.count) conversations")
-                    continuation.resume(returning: (regular, priv, true))
+                    continuation.resume(returning: (regular, priv, true, false))
                     return
                 }
 
@@ -902,12 +943,13 @@ class ChatModel: ObservableObject {
                 }
                 let entries: [ConversationIndexEntry] = []
                 self.saveIndexSync(entries, held: [], deleted: [])
-                continuation.resume(returning: ([], [], true))
+                continuation.resume(returning: ([], [], true, false))
             }
         }
 
         // Apply results on main thread
         usingPerFileStorage = result.isPerFile
+        loadAwaitsICloud = result.isWaitingForICloud
 
         // Enter the reconcile block when disk produced anything OR when we hold
         // in-memory conversations that still need to survive the reload (regular
@@ -1002,8 +1044,121 @@ class ChatModel: ObservableObject {
             print("✅ Fresh install — starting with new conversation")
         }
 
+        // Anything the index did not list, or that landed while it was read.
+        if iCloudManager.shared.isInICloud(iCloudManager.shared.getDocumentsDirectory()
+            .appendingPathComponent("conversations", isDirectory: true)) {
+            await adoptArrivedConversations()
+        }
+
         // Spotlight launch maintenance + resolve parked deep links
         didFinishLoadingConversations()
+    }
+
+    // MARK: - Conversations that arrive after the load
+
+    /// Reads conversation files that are on this device and not in the list,
+    /// and adds them. Adds only: a conversation already in the list is left as
+    /// it is, `current` does not move, and nothing is written to the folder.
+    /// Returns how many were added and how many are still in iCloud.
+    @discardableResult
+    func adoptArrivedConversations() async -> (added: Int, stillInCloud: Int) {
+        if AriScreenshotMode.isActive || iCloudManager.shared.isStillResolving { return (0, 0) }
+        let held = Set(conversations.map(\.id)).union(privateConversations.map(\.id))
+        let deleted = deletedConversationIDs.union(deletedPrivateConversationIDs)
+        let arrivals: ConversationStoreRepair.Arrivals = await withCheckedContinuation { continuation in
+            fileIOQueue.async { [self] in
+                let directory = iCloudManager.shared.getDocumentsDirectory()
+                    .appendingPathComponent("conversations", isDirectory: true)
+                ConversationStoreRepair.requestDownloads(in: directory)
+                // Files no key here opens are tried again only when the file
+                // or the key changes; each try costs a pass per past key.
+                let key = PassphraseManager.shared.passphraseFingerprint()
+                if key != unreadableArrivals.key { unreadableArrivals = (key, [:]) }
+                func modified(_ name: String) -> Date {
+                    let attributes = try? FileManager.default.attributesOfItem(
+                        atPath: directory.appendingPathComponent(name).path)
+                    return attributes?[.modificationDate] as? Date ?? .distantPast
+                }
+                let skipping = Set(unreadableArrivals.files.filter { modified($0.key) == $0.value }.map(\.key))
+                let arrivals = ConversationStoreRepair.arrivedConversations(
+                    in: directory, held: held, deleted: deleted, skipping: skipping,
+                    listing: iCloudManager.shared.isInICloud(directory) ? ConversationCloudListing.shared.names : nil,
+                    decrypt: { try EncryptionManager.shared.decrypt($0) })
+                unreadableArrivals.files = Dictionary(
+                    uniqueKeysWithValues: arrivals.unreadable.map { ($0, modified($0)) })
+                continuation.resume(returning: arrivals)
+            }
+        }
+        let added = addArrivedConversations(arrivals.found)
+        if added > 0 { loadAwaitsICloud = false }
+        if added > 0 || arrivals.stillInCloud > 0 {
+            DispatchDiagnosticLog.log("conversations: \(added) arrived from iCloud, \(arrivals.stillInCloud) still there, \(arrivals.unreadable.count) unreadable here")
+        }
+        return (added, arrivals.stillInCloud)
+    }
+
+    /// Puts each new conversation where its last use places it, leaving the
+    /// order of the ones already listed alone.
+    private func addArrivedConversations(_ found: [Conversation]) -> Int {
+        let held = Set(conversations.map(\.id)).union(privateConversations.map(\.id))
+        let new = found.filter { !held.contains($0.id) && !isTombstoned($0.id) }
+        guard !new.isEmpty else { return 0 }
+        func inserting(_ arrivals: [Conversation], into list: [Conversation]) -> [Conversation] {
+            var list = list
+            for conversation in arrivals.sorted(by: { $0.lastAccessed > $1.lastAccessed }) {
+                let place = list.firstIndex { $0.lastAccessed < conversation.lastAccessed } ?? list.endIndex
+                list.insert(conversation, at: place)
+            }
+            return list
+        }
+        let regular = new.filter { !$0.isPrivate }
+        let privates = new.filter(\.isPrivate)
+        if !regular.isEmpty { conversations = inserting(regular, into: conversations) }
+        if !privates.isEmpty { privateConversations = inserting(privates, into: privateConversations) }
+        for conversation in new { ConversationSpotlightIndexer.shared.scheduleIndex(conversation) }
+        return new.count
+    }
+
+    /// Looks for arrivals now and, while iCloud still owes files, a few more
+    /// times. The watcher normally gets there first; this is the floor under
+    /// it, for a return to the app and for an iCloud that says nothing.
+    func lookForArrivedConversations(retryAfter delays: [TimeInterval] = [5, 20, 60]) {
+        guard loadsInFlight == 0 else { return }   // the load looks when it ends
+        Task { @MainActor in
+            let result = await adoptArrivedConversations()
+            guard result.stillInCloud > 0 || loadAwaitsICloud, let next = delays.first else { return }
+            try? await Task.sleep(nanoseconds: UInt64(next * 1_000_000_000))
+            lookForArrivedConversations(retryAfter: Array(delays.dropFirst()))
+        }
+    }
+
+    /// iCloud answered, or its answer changed.
+    func iCloudListingChanged() {
+        guard loadsInFlight == 0 else { return }
+        if loadAwaitsICloud, !ConversationStoreRepair.mayHoldUnseenStore(
+            inICloud: true, listing: ConversationCloudListing.shared.names) {
+            // The launch read stopped short in case iCloud had conversations.
+            // It has none, so the old single file or a fresh start is right.
+            loadAwaitsICloud = false
+            Task { @MainActor in await loadConversationsAsync() }
+            return
+        }
+        let held = Set(conversations.map(\.id)).union(privateConversations.map(\.id))
+        let hasNews = (ConversationCloudListing.shared.names ?? []).contains { name in
+            guard let id = ConversationStoreRepair.primaryID(name, ext: "json")
+                    ?? ConversationStoreRepair.primaryID(name, ext: "encrypted") else { return false }
+            return !held.contains(id) && !isTombstoned(id)
+        }
+        if hasNews { lookForArrivedConversations(retryAfter: []) }
+    }
+
+    private func startWatchingICloud() {
+        guard cloudWatcher == nil, !AriScreenshotMode.isActive,
+              iCloudManager.shared.getICloudContainerURL() != nil else { return }
+        let watcher = ConversationCloudWatcher()
+        watcher.onChange = { [weak self] in self?.iCloudListingChanged() }
+        cloudWatcher = watcher
+        watcher.start()
     }
 
     /// Load all conversations from per-file storage (background-safe, does NOT touch @Published)
@@ -1058,7 +1213,7 @@ class ChatModel: ObservableObject {
         ConversationStoreRepair.requestDownloads(in: convosDir)
         ConversationStoreRepair.waitForDownloads(
             index.map { conversationFileURLSync(id: $0.id, isPrivate: $0.isPrivate) },
-            timeout: 30)
+            timeout: 8)
 
         for entry in index {
             let fileURL = conversationFileURLSync(id: entry.id, isPrivate: entry.isPrivate)
@@ -1253,6 +1408,11 @@ class ChatModel: ObservableObject {
                 written.append(convo)
                 continue
             }
+            // Nor one that is in iCloud and not here yet: this backup is
+            // older, and writing it would put it over every device's copy.
+            guard ConversationStoreRepair.mayCreate(
+                url, inICloud: iCloudManager.shared.isInICloud(url),
+                listing: ConversationCloudListing.shared.names) else { continue }
             guard let json = try? encoder.encode(convo),
                   let encrypted = try? EncryptionManager.shared.encrypt(json) else {
                 convoIndexLog.warning("Private recovery: failed to encrypt convo \(convo.id.uuidString, privacy: .public)")
@@ -1758,6 +1918,7 @@ class ChatModel: ObservableObject {
     /// Save a single conversation to its own file
     private func saveConversationFile(_ conversation: Conversation) {
         let url = conversationFileURL(id: conversation.id, isPrivate: conversation.isPrivate)
+        ensureConversationsDirectory()
 
         do {
             let encoder = JSONEncoder()
@@ -1867,7 +2028,7 @@ class ChatModel: ObservableObject {
             directory: url.deletingLastPathComponent(),
             held: Set(self.conversations.map(\.id)).union(privateConversations.map(\.id)),
             deleted: deletedConversationIDs.union(deletedPrivateConversationIDs))
-        guard ConversationStoreRepair.mayWriteIndex(at: url) else { return }
+        guard ConversationStoreRepair.mayWriteIndex(at: url, isEmpty: entries.isEmpty) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(entries) {
@@ -2135,6 +2296,9 @@ class ChatModel: ObservableObject {
     /// Save a conversation to disk (background-safe)
     nonisolated private func saveConversationFileSync(_ conversation: Conversation) {
         let url = conversationFileURLSync(id: conversation.id, isPrivate: conversation.isPrivate)
+        // A load that is waiting for iCloud leaves the folder uncreated.
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -2163,7 +2327,7 @@ class ChatModel: ObservableObject {
             existing: ConversationStoreRepair.readIndex(at: url),
             directory: url.deletingLastPathComponent(),
             held: held, deleted: deleted)
-        guard ConversationStoreRepair.mayWriteIndex(at: url) else { return }
+        guard ConversationStoreRepair.mayWriteIndex(at: url, isEmpty: entries.isEmpty) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(entries) {

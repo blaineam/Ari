@@ -88,7 +88,7 @@ class iCloudManager {
     /// Documents folder, so anything written then lands where no other device
     /// will ever see it. Writers that matter wait this out.
     var isStillResolving: Bool {
-        isICloudAvailable && !iCloudURLResolved
+        documentsDirectoryOverride == nil && isICloudAvailable && !iCloudURLResolved
     }
 
     // Notification posted when iCloud URL is resolved (for initial load)
@@ -122,6 +122,22 @@ class iCloudManager {
     /// directory, so the conversation store can be exercised against a temp
     /// folder standing in for the iCloud container. Always nil in the app.
     var documentsDirectoryOverride: URL?
+    /// Test seam: treat `documentsDirectoryOverride` as the iCloud container,
+    /// so the rules for a folder other devices share apply to it.
+    var overrideStandsInForICloud = false
+
+    /// Whether `url` lies in the folder other devices share. False for the
+    /// local Documents folder, including while iCloud is still resolving.
+    func isInICloud(_ url: URL) -> Bool {
+        let root: URL?
+        if let documentsDirectoryOverride {
+            root = overrideStandsInForICloud ? documentsDirectoryOverride : nil
+        } else {
+            root = getICloudContainerURL()
+        }
+        guard let root else { return false }
+        return url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/")
+    }
 
     /// Gets the appropriate documents directory (iCloud if available, local otherwise)
     func getDocumentsDirectory() -> URL {
