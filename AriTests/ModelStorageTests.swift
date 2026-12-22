@@ -104,7 +104,7 @@ final class ModelStorageTests: XCTestCase {
         // Clashing model stays in the old place, untouched; nothing is deleted.
         XCTAssertEqual(report.leftInPlace.count, 2, "clashing snapshot and its symlink stay")
         XCTAssertTrue(fm.fileExists(atPath: docs.appendingPathComponent("huggingface/models/mlx-community/Old-Model/model.safetensors").path))
-        XCTAssertEqual(try String(contentsOf: clash.appendingPathComponent("keep.txt")), "newer")
+        XCTAssertEqual(try String(contentsOf: clash.appendingPathComponent("keep.txt"), encoding: .utf8), "newer")
         XCTAssertTrue(fm.fileExists(atPath: fresh.appendingPathComponent("keep.txt").path))
     }
 
