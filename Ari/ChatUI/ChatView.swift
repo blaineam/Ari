@@ -885,6 +885,13 @@ struct ChatView: View {
     @State private var lastUserQuery: String = ""
     @State private var responseTargetConversationID: UUID? = nil  // Track which conversation the response belongs to (DEPRECATED - use conversationBots)
     @State private var conversationBots: [UUID: Bot] = [:]  // Separate Bot instance for each parallel execution
+
+    /// Something is running in any conversation, so the plans must not be offered now.
+    private var isReplyingOrTalking: Bool {
+        if bot.working || voiceManager.conversationMode { return true }
+        return conversationBots.values.contains { $0.working }
+    }
+
     @State private var conversationBotCancellables: [UUID: AnyCancellable] = [:]  // Combine subscriptions for streaming updates
     // NOTE: conversationsUsingLocalModel moved to ChatModel.shared for access from ContentView
     @State private var showingModelDownload = false
@@ -2606,6 +2613,7 @@ struct ChatView: View {
         }
         // Presents the Miller Suite paywall when a locked entry point above is used.
         .ariSuitePaywallHost()
+        .modifier(PlansOfferHost(conversation: chatModel.current?.id, isBusy: isReplyingOrTalking))
         #if os(macOS)
         .background(ShareSheetPresenter(item: $shareItemURL))
         // "Export Generated Images" sets this flag; iOS answers it with a sheet,
