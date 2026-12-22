@@ -43,7 +43,11 @@ let AriFreemiumFirstMacVersion: String? = "7.6.0"
 /// When Ari stopped costing money to download: the start of the free price in App Store Connect. Anyone whose
 /// original purchase is earlier paid and keeps everything. TestFlight cannot see that purchase, so there the age
 /// of the app's own data stands in for it (see `SuiteGrandfather.testerHadAppBefore`).
-let AriFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC
+let AriFreeSince = Date(timeIntervalSince1970: 1_797_552_000) // 2026-12-18 00:00 UTC, provisional
+
+/// Ari still costs money to download, so every App Store buyer paid and keeps everything. Set to false only in
+/// the release that ships with the free price, together with the real `AriFreeSince`.
+let AriStillPaid = true
 
 enum AriSuiteConfig {
     /// The app's real bundle id (matches the private registry entry).
@@ -120,7 +124,7 @@ struct AriOwnEntitlement: SuiteAppEntitlement {
     static func earlierPurchase() async -> SuiteGrandfather.Answer {
         await SuiteGrandfather.answer(cutoff: .init(firstFreeBuild: AriFreemiumFirstBuild,
                                                     firstFreeMacVersion: AriFreemiumFirstMacVersion,
-                                                    freeSince: AriFreeSince))
+                                                    freeSince: AriFreeSince, stillPaid: AriStillPaid))
     }
 
     func hasOwnEntitlement() async -> Bool {
