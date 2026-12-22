@@ -119,6 +119,7 @@ struct AriPaywallSheet: View {
 
     var body: some View {
         SuitePaywallView(model: model, content: AriPaywall.content, theme: AriPaywall.theme)
+            .onAppear { PlansOffer.center.plansOpened() }
             .task {
                 model.onPurchased = {
                     await AriSuite.shared.refresh()

@@ -375,8 +375,10 @@
 		0DHF00040000000000000001 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DHF00030000000000000001 /* HuggingFace */; };
 		0DKEYSTNE002000000000003 /* Keystone in Frameworks */ = {isa = PBXBuildFile; productRef = 0DKEYSTNE002000000000002 /* Keystone */; };
 		5A17E0000000000000000011 /* AriSuite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000001 /* AriSuite.swift */; };
+		A69905C35A09597BABB7B7CD /* PlansOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 863A0D4BACB8326308B793D1 /* PlansOffer.swift */; };
 		5A17E0000000000000000012 /* AriPaywall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000002 /* AriPaywall.swift */; };
 		5A17E0000000000000000013 /* AriSuite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000001 /* AriSuite.swift */; };
+		47C70ED1068156336C5CF42F /* PlansOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 863A0D4BACB8326308B793D1 /* PlansOffer.swift */; };
 		5A17E0000000000000000014 /* AriPaywall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000002 /* AriPaywall.swift */; };
 		5A17E0000000000000000015 /* MillerSuiteRegistry.json in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000003 /* MillerSuiteRegistry.json */; };
 		5A17E0000000000000000016 /* AppleRootCA-G3.cer in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000004 /* AppleRootCA-G3.cer */; };
@@ -687,6 +689,7 @@
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
 		5A17E0000000000000000001 /* AriSuite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriSuite.swift; sourceTree = "<group>"; };
+		863A0D4BACB8326308B793D1 /* PlansOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlansOffer.swift; sourceTree = "<group>"; };
 		5A17E0000000000000000002 /* AriPaywall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriPaywall.swift; sourceTree = "<group>"; };
 		5A17E0000000000000000003 /* MillerSuiteRegistry.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MillerSuiteRegistry.json; sourceTree = "<group>"; };
 		5A17E0000000000000000004 /* AppleRootCA-G3.cer */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AppleRootCA-G3.cer"; sourceTree = "<group>"; };
@@ -1179,6 +1182,7 @@
 			isa = PBXGroup;
 			children = (
 				5A17E0000000000000000001 /* AriSuite.swift */,
+				863A0D4BACB8326308B793D1 /* PlansOffer.swift */,
 				5A17E0000000000000000002 /* AriPaywall.swift */,
 				5A17E0000000000000000003 /* MillerSuiteRegistry.json */,
 				5A17E0000000000000000004 /* AppleRootCA-G3.cer */,
@@ -1798,6 +1802,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A17E0000000000000000011 /* AriSuite.swift in Sources */,
+				A69905C35A09597BABB7B7CD /* PlansOffer.swift in Sources */,
 				5A17E0000000000000000012 /* AriPaywall.swift in Sources */,
 				CT00000000000000000023 /* LookControlIntent.swift in Sources */,
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
@@ -2018,6 +2023,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A17E0000000000000000013 /* AriSuite.swift in Sources */,
+				47C70ED1068156336C5CF42F /* PlansOffer.swift in Sources */,
 				5A17E0000000000000000014 /* AriPaywall.swift in Sources */,
 				WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */,
 				WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */,

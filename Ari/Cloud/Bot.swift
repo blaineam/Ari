@@ -868,11 +868,8 @@ class Bot: LLM {
             }
         }
 
-        // Track successful bot response for app store rating
-        AppStoreRatingManager.shared.incrementSignificantActionCount()
-
-        // Request app store rating if appropriate (after successful interaction)
-        AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        // Counts toward the review request and the plans offer
+        PlansOffer.replyFinished()
 
         working = false
     }
@@ -1194,11 +1191,8 @@ class Bot: LLM {
         }
 
         
-        // Track successful bot response for app store rating
-        AppStoreRatingManager.shared.incrementSignificantActionCount()
-
-        // Request app store rating if appropriate (after successful interaction)
-        AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        // Counts toward the review request and the plans offer
+        PlansOffer.replyFinished()
 
         working = false
         print("🤖 BOT: respond() completed - bot.response: \(response.count) chars, selectedModelClient.output: \(selectedModelClient.output.count) chars")
@@ -1509,11 +1503,8 @@ class Bot: LLM {
         }
 
 
-        // Track successful bot response for app store rating
-        AppStoreRatingManager.shared.incrementSignificantActionCount()
-
-        // Request app store rating if appropriate (after successful interaction)
-        AppStoreRatingManager.shared.requestReviewIfAppropriate()
+        // Counts toward the review request and the plans offer
+        PlansOffer.replyFinished()
 
         working = false
         print("🤖 BOT: respond() completed - bot.response: \(response.count) chars, selectedModelClient.output: \(selectedModelClient.output.count) chars")

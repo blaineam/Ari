@@ -14,6 +14,11 @@ Ari Changelog
 
 7.6.0
 --------------------
+* The plans show themselves, rarely. Someone who has had fifteen replies over three
+  different days and has bought nothing sees Ari's plans once, when they move to
+  another conversation and nothing is running. Three times in all, weeks apart, never
+  next to a review request, never to anyone who paid. Settings, then Miller Suite,
+  still opens them any time.
 * Ari is now free to start. The free tier chats with on-device models and keeps up
   to three of them installed at once (text, vision and picture models together; Apple
   Intelligence does not count). Models you already have stay installed and working,
