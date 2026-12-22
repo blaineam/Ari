@@ -17,7 +17,9 @@ enum PlansOffer {
     /// A reply is quick to get, so it takes more of them than the usual five.
     static let rules = SuiteOfferRules(wins: 15, repeats: [.init(days: 30, wins: 30), .init(days: 90, wins: 30)])
 
-    static let center: SuiteOfferCenter = {
+    static let center = makeCenter()
+
+    private static func makeCenter() -> SuiteOfferCenter {
         let center = SuiteOfferCenter(
             policy: SuiteOfferPolicy(appID: AriSuiteConfig.bundleID, rules: rules),
             productIDs: [AriSuiteConfig.lifetimeProductID] + AriSuiteConfig.ownSubscriptionIDs,
@@ -29,7 +31,7 @@ enum PlansOffer {
             })
         center.isEnabled = !AriScreenshotMode.skipsLaunchServices
         return center
-    }()
+    }
 
     /// Ari finished a reply: it counts for the plans offer and for the review request, which keep out of each
     /// other's way.
