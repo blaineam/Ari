@@ -2,7 +2,7 @@
 //  AriPaywall.swift
 //  Ari
 //
-//  Ari's face of the Miller Suite: the themed paywall, the lock chip and lock
+//  Ari's face of the Miller Suite: the graphic paywall, the lock chip and lock
 //  panel shown at gated entry points, the Settings page, and the view modifiers
 //  that gate a surface. Prices never appear here; StoreKit supplies them.
 //
@@ -10,26 +10,9 @@
 import SwiftUI
 import MillerSuite
 
-// MARK: - Theme and content
+// MARK: - Content for the Settings section
 
 enum AriPaywall {
-    /// Derived from Ari's look: the red-orange AccentColor (#FF6300, hue 23 degrees), warm near-black
-    /// surfaces and glass. Every colour sits outside hue 32-68 (no yellow, gold or amber).
-    static let theme = SuiteTheme(
-        background: ["#150A08", "#2B1310"],
-        surface: "#32191A",
-        surfaceStroke: "#552B2A",
-        accent: ["#FF6300", "#FF3B30"],
-        textPrimary: "#FFF4F1",
-        textSecondary: "#D9B8B0",
-        onAccent: "#1A0A06",
-        cornerRadius: 20,
-        surfaceStyle: .glass,
-        motion: .full,
-        haptics: true,
-        titleDesign: .rounded,
-        bodyDesign: .standard)
-
     @MainActor
     static var content: SuitePaywallContent {
         SuitePaywallContent(
@@ -102,33 +85,31 @@ struct AriPaywallHero: View {
 
 // MARK: - Paywall sheet
 
-/// The themed paywall as a sheet. Purchases refresh the entitlement and close it.
+/// The graphic paywall as a sheet. Buying stays in `SuitePaywallModel`; a purchase refreshes the entitlement and closes it.
 @MainActor
 struct AriPaywallSheet: View {
-    @State private var model = SuitePaywallModel(bundleID: AriSuiteConfig.bundleID, family: .utility,
-                                                 lifetimeProductID: AriSuiteConfig.lifetimeProductID,
-                                                 ownSubscriptionIDs: AriSuiteConfig.ownSubscriptionIDs, ownName: "Ari")
-    @Environment(\.dismiss) private var dismiss
+    @State private var store: PaywallStore
 
     init() {
         #if CAPTURE_STOREKIT
         // Capture rig only (never set in a shipping build): serves product prices from a local StoreKit test file.
         SuiteCaptureStoreKit.start(path: ProcessInfo.processInfo.environment["SUITE_STOREKIT"] ?? "")
         #endif
+        let model = SuitePaywallModel(bundleID: AriSuiteConfig.bundleID, family: .utility,
+                                      lifetimeProductID: AriSuiteConfig.lifetimeProductID,
+                                      ownSubscriptionIDs: AriSuiteConfig.ownSubscriptionIDs, ownName: "Ari")
+        model.onPurchased = { await AriSuite.shared.refresh() }
+        _store = State(initialValue: PaywallStore(model: model, lifetimeID: AriSuiteConfig.lifetimeProductID) {
+            await AriSuite.shared.paywallOwnership()
+        })
     }
 
     var body: some View {
-        SuitePaywallView(model: model, content: AriPaywall.content, theme: AriPaywall.theme)
+        SuiteShowcaseView(store: store,
+                          content: .ariHelper(thanks: store.ownership.earlierBuyer
+                              ? String(localized: "You bought Ari before it went free, so it is all yours. Thank you.") : nil),
+                          style: .ariHelper)
             .onAppear { PlansOffer.center.plansOpened() }
-            .task {
-                model.onPurchased = {
-                    await AriSuite.shared.refresh()
-                    if AriSuite.shared.isPro { dismiss() }
-                }
-            }
-            #if os(macOS)
-            .frame(minWidth: 560, idealWidth: 640, minHeight: 640, idealHeight: 760)
-            #endif
     }
 }
 

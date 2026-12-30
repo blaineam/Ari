@@ -4,5 +4,8 @@
 <dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- The Suite's shared identifier. A Mac reads its iCloud entitlement itself. -->
+	<key>MillerSuiteIdentifier</key>
+	<string>com.blainemiller.suite</string>
 </dict>
 </plist>

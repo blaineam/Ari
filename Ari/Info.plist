@@ -68,5 +68,11 @@
 	</array>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Ari reads and edits files in a Code Session workspace you choose, including folders on external or Enter Space volumes.</string>
+	<!-- The Suite's shared identifier; MillerSuite derives the keychain groups and iCloud container from it. -->
+	<key>MillerSuiteIdentifier</key>
+	<string>com.blainemiller.suite</string>
+	<!-- Goes with the iCloud entitlement; never one without the other (CKContainer traps). -->
+	<key>MillerSuiteCloudKit</key>
+	<true/>
 </dict>
 </plist>

@@ -55,6 +55,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(TeamIdentifierPrefix)com.blainemiller.Ari</string>
+		<string>$(AppIdentifierPrefix)com.blainemiller.suite</string>
 		<string>$(AppIdentifierPrefix)com.blainemiller.suite.entitlement</string>
 	</array>
 </dict>

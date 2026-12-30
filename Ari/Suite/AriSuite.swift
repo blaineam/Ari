@@ -22,6 +22,7 @@ import StoreKit
 import Security
 import CryptoKit
 import MillerSuite
+import os
 #if DIRECT_DISTRIBUTION
 import Combine
 import Tessera
@@ -53,10 +54,6 @@ enum AriSuiteConfig {
     static let lifetimeProductID = "com.blaineam.Ari.lifetime"
     /// Ari's own standalone plans, in the same subscription group as the Suite plans.
     static let ownSubscriptionIDs = ["com.blaineam.Ari.pro.monthly", "com.blaineam.Ari.pro.yearly"]
-    /// Shared keychain group (without the team prefix, which is read at runtime).
-    static let keychainGroup = "com.blainemiller.suite.entitlement"
-    static let keychainService = "suite"
-    static let cloudContainer = "iCloud.com.blainemiller.suite"
     static let manageSubscriptionsURL = URL(string: "https://apps.apple.com/account/subscriptions")!
     static let privacyURL = URL(string: "https://wemiller.com/privacy/")!
 }
@@ -195,25 +192,34 @@ final class AriSuite: ObservableObject {
             catalog = SuiteCatalog()   // private registry absent: the Suite covers nothing, own unlock still works
         }
 
-        // One rule for every app (MillerSuite): sandbox purchases count only in a build installed with a sandbox receipt
-        // (TestFlight, App Review), so a Suite bought in another app's TestFlight build unlocks this one too.
-        let environments = SuiteEnvironment.forThisBuild
-        let verifier = SuiteVerifier(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([AriSuiteConfig.bundleID]),
-                                     acceptedEnvironments: environments)
+        // MillerSuite picks the environments and the shared stores, the same way in every app: TestFlight and App
+        // Review purchases count there, an App Store install takes real ones only.
+        let verifier = SuiteVerifier.forThisBuild(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([AriSuiteConfig.bundleID]))
 
-        let keychain = KeychainEntitlementStore(accessGroup: Self.keychainAccessGroup(), service: AriSuiteConfig.keychainService)
-        #if DIRECT_DISTRIBUTION || targetEnvironment(simulator)
-        // The simulator build is not provisioned for the iCloud container (the QA guest's UI-test host traps in CKContainer(identifier:) at launch).
-        let stores: [SuiteEntitlementStore] = [keychain]
+        // Tests and screenshot runs stay off iCloud.
+        let stores = SuiteSharing.stores(cloud: !([keychain]
         #else
         // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
-        let stores: [SuiteEntitlementStore] = AriScreenshotMode.skipsLaunchServices
-            ? [keychain]
-            : [keychain, CloudKitEntitlementStore(containerID: AriSuiteConfig.cloudContainer)]
+        let stores: [SuiteEntitlementStore] = AriScreenshotMode.skipsLaunchServices))
+        #if DEBUG
+        for problem in SuiteSharing.configurationProblems() {
+            Logger(subsystem: AriSuiteConfig.bundleID, category: "suite").warning("\(problem, privacy: .public)")
+        }
         #endif
 
         access = SuiteAccess(verifier: verifier, stores: stores,
                              own: StoreKitSuiteSource(bundleID: AriSuiteConfig.bundleID), catalog: catalog)
+    }
+
+    // MARK: Paywall
+
+    /// What the paywall must not sell: the app's own unlock to anyone who already has it, and the bundles to members.
+    func paywallOwnership() async -> PaywallOwnership {
+        await refresh()
+        let membership = await access.current
+        let covered = await access.covers(bundleID: AriSuiteConfig.bundleID)
+        return await PaywallOwnership.read(earlierBuyer: await AriOwnEntitlement.earlierPurchase() == .yes,
+                                           membership: membership, covered: covered)
     }
 
     // MARK: Refresh
@@ -353,31 +359,6 @@ final class AriSuite: ObservableObject {
         }
     }
 
-    // MARK: Keychain group
-
-    /// The shared keychain group needs the team prefix. It is read from the app's own default group by writing one
-    /// probe item, so no build setting has to be threaded through.
-    private static func keychainAccessGroup() -> String? {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "AriSuitePrefixProbe",
-            kSecAttrAccount as String: "probe",
-        ]
-        var query = base
-        query[kSecReturnAttributes as String] = true
-        var out: CFTypeRef?
-        var status = SecItemCopyMatching(query as CFDictionary, &out)
-        if status == errSecItemNotFound {
-            var add = base
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            add[kSecReturnAttributes as String] = true
-            status = SecItemAdd(add as CFDictionary, &out)
-        }
-        guard status == errSecSuccess, let attrs = out as? [String: Any],
-              let group = attrs[kSecAttrAccessGroup as String] as? String,
-              let team = group.split(separator: ".").first, !team.isEmpty else { return nil }
-        return "\(team).\(AriSuiteConfig.keychainGroup)"
-    }
 }
 
 

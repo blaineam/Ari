@@ -35,5 +35,7 @@
 			<string>Any</string>
 		</dict>
 	</dict>
+	<key>MillerSuiteIdentifier</key>
+	<string>com.blainemiller.suite</string>
 </dict>
 </plist>

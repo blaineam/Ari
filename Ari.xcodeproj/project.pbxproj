@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A17E0000000000000000041 /* PaywallArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000040 /* PaywallArt.swift */; };
+		5A17E0000000000000000042 /* PaywallArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000040 /* PaywallArt.swift */; };
+		5A17E0000000000000000044 /* PaywallContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000043 /* PaywallContent.swift */; };
+		5A17E0000000000000000045 /* PaywallContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000043 /* PaywallContent.swift */; };
+		5A17E0000000000000000047 /* PaywallStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000046 /* PaywallStore.swift */; };
+		5A17E0000000000000000048 /* PaywallStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000046 /* PaywallStore.swift */; };
+		5A17E000000000000000004A /* Bundle icons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000049 /* Bundle icons.xcassets */; };
+		5A17E000000000000000004B /* Bundle icons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E0000000000000000049 /* Bundle icons.xcassets */; };
+		5A17E000000000000000004D /* Ari Helper paywall.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E000000000000000004C /* Ari Helper paywall.xcassets */; };
+		5A17E000000000000000004E /* Ari Helper paywall.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5A17E000000000000000004C /* Ari Helper paywall.xcassets */; };
 		7EBA0FBE75CFEEDA24F2A8A0 /* PinnedDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AB8B857417419F869BF9BB /* PinnedDNS.swift */; };
 		EF6BF545D278F95B95F0E3DF /* PinnedDNS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AB8B857417419F869BF9BB /* PinnedDNS.swift */; };
 		FF360E6FDCC89FE7447BD4D5 /* DeviceSigningKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */; };
@@ -633,6 +643,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		5A17E0000000000000000040 /* PaywallArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallArt.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000043 /* PaywallContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallContent.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000046 /* PaywallStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallStore.swift; sourceTree = "<group>"; };
+		5A17E0000000000000000049 /* Bundle icons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Bundle icons.xcassets"; sourceTree = "<group>"; };
+		5A17E000000000000000004C /* Ari Helper paywall.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Ari Helper paywall.xcassets"; sourceTree = "<group>"; };
 		80AB8B857417419F869BF9BB /* PinnedDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedDNS.swift; sourceTree = "<group>"; };
 		F1219CB76F4DF205033D3FA2 /* DeviceSigningKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigningKeychain.swift; sourceTree = "<group>"; };
 		10F532249D3E055BFE40D1B7 /* DeviceSigning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSigning.swift; sourceTree = "<group>"; };
@@ -1181,6 +1196,11 @@
 		5A17E0000000000000000005 /* Suite */ = {
 			isa = PBXGroup;
 			children = (
+				5A17E0000000000000000040 /* PaywallArt.swift */,
+				5A17E0000000000000000043 /* PaywallContent.swift */,
+				5A17E0000000000000000046 /* PaywallStore.swift */,
+				5A17E0000000000000000049 /* Bundle icons.xcassets */,
+				5A17E000000000000000004C /* Ari Helper paywall.xcassets */,
 				5A17E0000000000000000001 /* AriSuite.swift */,
 				863A0D4BACB8326308B793D1 /* PlansOffer.swift */,
 				5A17E0000000000000000002 /* AriPaywall.swift */,
@@ -1723,6 +1743,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A17E0000000000000000015 /* MillerSuiteRegistry.json in Resources */,
+				5A17E000000000000000004D /* Ari Helper paywall.xcassets in Resources */,
+				5A17E000000000000000004A /* Bundle icons.xcassets in Resources */,
 				5A17E0000000000000000016 /* AppleRootCA-G3.cer in Resources */,
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
@@ -1759,6 +1781,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A17E0000000000000000017 /* MillerSuiteRegistry.json in Resources */,
+				5A17E000000000000000004E /* Ari Helper paywall.xcassets in Resources */,
+				5A17E000000000000000004B /* Bundle icons.xcassets in Resources */,
 				5A17E0000000000000000018 /* AppleRootCA-G3.cer in Resources */,
 				0DFFAA542FD006BE00286A0D /* Ari.icon in Resources */,
 				0DFFAA562FD006BE00286A0D /* Preview Assets.xcassets in Resources */,
@@ -1804,6 +1828,9 @@
 				5A17E0000000000000000011 /* AriSuite.swift in Sources */,
 				A69905C35A09597BABB7B7CD /* PlansOffer.swift in Sources */,
 				5A17E0000000000000000012 /* AriPaywall.swift in Sources */,
+				5A17E0000000000000000047 /* PaywallStore.swift in Sources */,
+				5A17E0000000000000000044 /* PaywallContent.swift in Sources */,
+				5A17E0000000000000000041 /* PaywallArt.swift in Sources */,
 				CT00000000000000000023 /* LookControlIntent.swift in Sources */,
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */,
@@ -2025,6 +2052,9 @@
 				5A17E0000000000000000013 /* AriSuite.swift in Sources */,
 				47C70ED1068156336C5CF42F /* PlansOffer.swift in Sources */,
 				5A17E0000000000000000014 /* AriPaywall.swift in Sources */,
+				5A17E0000000000000000048 /* PaywallStore.swift in Sources */,
+				5A17E0000000000000000045 /* PaywallContent.swift in Sources */,
+				5A17E0000000000000000042 /* PaywallArt.swift in Sources */,
 				WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */,
 				WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */,
 				0DFFA9EA2FD006BE00286A0D /* KeychainManager.swift in Sources */,

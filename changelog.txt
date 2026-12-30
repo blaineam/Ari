@@ -1,6 +1,16 @@
 Ari Changelog
 =============
 
+7.6.2
+--------------------
+* A new plans screen: each paid feature shown as a picture, with the price, renewal
+  terms, Restore and the legal links always in view. It offers Ari Pro monthly,
+  yearly or once, then Miller Suite and Ultimate, and never sells something you
+  already have.
+* The plans are now offered once after the first good reply. Later offers are unchanged.
+* A purchase of Miller Suite or Ultimate in another Miller app is now picked up
+  reliably, on every platform.
+
 7.6.1
 --------------------
 * Conversations from your other devices show up on iPhone and iPad again. Ari read
