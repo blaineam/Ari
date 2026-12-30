@@ -2455,7 +2455,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2504,7 +2504,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2541,7 +2541,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2590,7 +2590,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2687,7 +2687,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2736,7 +2736,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -2920,7 +2920,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2969,7 +2969,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3007,7 +3007,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -3056,7 +3056,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3094,7 +3094,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -3143,7 +3143,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				"OTHER_LDFLAGS[sdk=macosx*]" = (
 					"$(inherited)",
 					"-framework",
@@ -3174,7 +3174,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -3186,7 +3186,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3202,7 +3202,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -3214,7 +3214,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3230,7 +3230,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriControls/Info.plist;
@@ -3242,7 +3242,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -3260,7 +3260,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3273,7 +3273,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3297,7 +3297,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3310,7 +3310,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3334,7 +3334,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
@@ -3347,7 +3347,7 @@
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-framework",
@@ -3371,7 +3371,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3382,7 +3382,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3400,7 +3400,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3411,7 +3411,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3429,7 +3429,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3440,7 +3440,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -3457,7 +3457,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3467,7 +3467,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3484,7 +3484,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3494,7 +3494,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -3511,7 +3511,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 786;
+				CURRENT_PROJECT_VERSION = 787;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
@@ -3521,7 +3521,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.6.1;
+				MARKETING_VERSION = 7.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
