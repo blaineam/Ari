@@ -196,11 +196,9 @@ final class AriSuite: ObservableObject {
         // Review purchases count there, an App Store install takes real ones only.
         let verifier = SuiteVerifier.forThisBuild(trust: trust, allowedBundleIDs: catalog.sellingBundleIDs.union([AriSuiteConfig.bundleID]))
 
-        // Tests and screenshot runs stay off iCloud.
-        let stores = SuiteSharing.stores(cloud: !([keychain]
-        #else
-        // CKContainer traps when the container is not provisioned for the running build: never in tests or screenshots.
-        let stores: [SuiteEntitlementStore] = AriScreenshotMode.skipsLaunchServices))
+        // Tests and screenshot runs stay off iCloud. (MillerSuite leaves it out on the simulator and in a Mac build
+        // without the entitlement, where CKContainer would trap.)
+        let stores = SuiteSharing.stores(cloud: !AriScreenshotMode.skipsLaunchServices)
         #if DEBUG
         for problem in SuiteSharing.configurationProblems() {
             Logger(subsystem: AriSuiteConfig.bundleID, category: "suite").warning("\(problem, privacy: .public)")
