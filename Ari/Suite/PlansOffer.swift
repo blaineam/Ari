@@ -3,8 +3,8 @@
 //  Ari
 //
 //  Shows Ari's plans on its own, rarely, to someone who keeps using Ari and has bought nothing. The rule is the
-//  shared one (MillerSuite, SuiteOffer.swift), with replies as the measure: fifteen replies over three different
-//  days, three offers in all, weeks apart, and a quiet week around a review request. The only moment it may appear
+//  shared one (MillerSuite, SuiteOffer.swift), with replies as the measure: the first reply earns the first
+//  offer, three in all, weeks apart, and a quiet week around a review request. The only moment it may appear
 //  is when the person moves to another conversation, never during a reply, a voice chat or while they type.
 //
 
@@ -14,8 +14,8 @@ import SwiftUI
 
 @MainActor
 enum PlansOffer {
-    /// A reply is quick to get, so it takes more of them than the usual five.
-    static let rules = SuiteOfferRules(wins: 15, repeats: [.init(days: 30, wins: 30), .init(days: 90, wins: 30)])
+    /// The first good reply earns the first offer, as in every app. A reply is quick to get, so the later ones take more of them.
+    static let rules = SuiteOfferRules(daysOfUse: 1, wins: 1, repeats: [.init(days: 30, wins: 30), .init(days: 90, wins: 30)])
 
     static let center = makeCenter()
 
