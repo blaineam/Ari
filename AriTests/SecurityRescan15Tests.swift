@@ -171,6 +171,19 @@ final class SecurityRescan15Tests: XCTestCase {
         XCTAssertNil(KeychainManager.shared.getString(forKey: KeychainManager.mcpAuthTokenPrefix + id.uuidString), "an explicit clear after a good read still deletes")
     }
 
+    /// A server saved before tokens lived in the Keychain keeps its token, and the settings file stops holding it.
+    @MainActor
+    func testAnOlderServerKeepsItsToken() throws {
+        let id = UUID(), key = "mcp-r15-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: key); KeychainManager.shared.delete(forKey: KeychainManager.mcpAuthTokenPrefix + id.uuidString) }
+        let old = MCPServerConfig(id: id, name: "n", endpoint: URL(string: "https://example.com/mcp")!, authToken: "tok-456")
+        UserDefaults.standard.set(try JSONEncoder().encode([old]), forKey: key)
+        XCTAssertEqual(MCPManager(storageKey: key).servers.first?.authToken, "tok-456")
+        let saved = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        XCTAssertNil(try JSONDecoder().decode([MCPServerConfig].self, from: saved).first?.authToken)
+        XCTAssertEqual(MCPManager(storageKey: key).servers.first?.authToken, "tok-456")
+    }
+
     // MARK: LAN, streams, output
 
     func testLANDialsAreBoundedAndNamedLikeDevices() {

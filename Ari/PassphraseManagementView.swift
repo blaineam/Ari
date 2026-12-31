@@ -22,78 +22,107 @@ struct PassphraseManagementView: View {
     @State private var migrationProgress: String = ""
     @State private var showRestoreAlert = false
     @State private var passphraseToRestore: PassphraseManager.PassphraseEntry?
+    @State private var isUnlocked = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    // Current Passphrase Section
-                    currentPassphraseSection
+            if isUnlocked { management } else { lockedView }
+        }
+        .task { await unlock() }
+    }
 
-                    Divider()
-
-                    // Manual Passphrase Entry
-                    manualPassphraseSection
-
-                    Divider()
-
-                    // Passphrase History
-                    passphraseHistorySection
-                }
-                .padding()
+    private var lockedView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "lock.fill")
+                .font(.largeTitle)
+                .foregroundColor(.secondary)
+            Button("Unlock") { Task { await unlock() } }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("PassphraseUnlock")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Encryption Passphrase")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Done") { dismiss() }
             }
-            .navigationTitle("Encryption Passphrase")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") {
-                        dismiss()
+        }
+    }
+
+    private func unlock() async {
+        guard !isUnlocked else { return }
+        isUnlocked = await BiometricAuthManager.shared.authenticateIfPossible()
+    }
+
+    private var management: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                // Current Passphrase Section
+                currentPassphraseSection
+
+                Divider()
+
+                // Manual Passphrase Entry
+                manualPassphraseSection
+
+                Divider()
+
+                // Passphrase History
+                passphraseHistorySection
+            }
+            .padding()
+        }
+        .navigationTitle("Encryption Passphrase")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Done") {
+                    dismiss()
+                }
+            }
+        }
+        .alert("Passphrase Copied", isPresented: $showCopiedAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("The passphrase has been copied to your clipboard. Store it in a secure location.")
+        }
+        .alert("Change Passphrase?", isPresented: $showChangePassphraseAlert) {
+            Button("Cancel", role: .cancel) { }
+            Button("Change", role: .destructive) {
+                changePassphrase()
+            }
+        } message: {
+            Text("Changing the passphrase will re-encrypt all private conversations. This may take a moment. Continue?")
+        }
+        .alert("Restore Passphrase?", isPresented: $showRestoreAlert) {
+            Button("Cancel", role: .cancel) { }
+            Button("Restore", role: .destructive) {
+                if let entry = passphraseToRestore {
+                    restorePassphrase(entry)
+                }
+            }
+        } message: {
+            Text("This will restore a previous passphrase and re-encrypt all conversations. Continue?")
+        }
+        .overlay {
+            if isMigrating {
+                ZStack {
+                    Color.black.opacity(0.4)
+                        .ignoresSafeArea()
+
+                    VStack(spacing: 16) {
+                        ProgressView()
+                            .scaleEffect(1.5)
+                        Text(migrationProgress)
+                            .foregroundColor(.white)
+                            .padding()
+                            .background(Color.black.opacity(0.7))
+                            .cornerRadius(8)
                     }
                 }
             }
-            .alert("Passphrase Copied", isPresented: $showCopiedAlert) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text("The passphrase has been copied to your clipboard. Store it in a secure location.")
-            }
-            .alert("Change Passphrase?", isPresented: $showChangePassphraseAlert) {
-                Button("Cancel", role: .cancel) { }
-                Button("Change", role: .destructive) {
-                    changePassphrase()
-                }
-            } message: {
-                Text("Changing the passphrase will re-encrypt all private conversations. This may take a moment. Continue?")
-            }
-            .alert("Restore Passphrase?", isPresented: $showRestoreAlert) {
-                Button("Cancel", role: .cancel) { }
-                Button("Restore", role: .destructive) {
-                    if let entry = passphraseToRestore {
-                        restorePassphrase(entry)
-                    }
-                }
-            } message: {
-                Text("This will restore a previous passphrase and re-encrypt all conversations. Continue?")
-            }
-            .overlay {
-                if isMigrating {
-                    ZStack {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-
-                        VStack(spacing: 16) {
-                            ProgressView()
-                                .scaleEffect(1.5)
-                            Text(migrationProgress)
-                                .foregroundColor(.white)
-                                .padding()
-                                .background(Color.black.opacity(0.7))
-                                .cornerRadius(8)
-                        }
-                    }
-                }
-            }
-            .task {
-                loadPassphraseData()
-            }
+        }
+        .task {
+            loadPassphraseData()
         }
     }
 
@@ -271,6 +300,8 @@ struct PassphraseManagementView: View {
         #elseif os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(currentPassphrase, forType: .string)
+        // Asks clipboard managers not to keep or show it.
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         // Auto-clear clipboard after 60 seconds (macOS has no native expiration API)
         let changeCount = NSPasteboard.general.changeCount
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
