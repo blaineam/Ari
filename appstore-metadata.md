@@ -50,12 +50,10 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-• New: Qwen4 35B-A3B runs on your Mac, with no internet and nothing leaving the computer. Download “Qwen4-35B-A3B-oQ4e” in Model Management. It uses about 22 GB of memory, so it suits a Mac with 32 GB or more.
-• Ari can add any Qwen4 MLX model from Hugging Face with Custom Model.
+• More security hardening: Code Session asks before git commands or terminals in a folder until you turn on "Trust git in this folder", and the agent can ask you to clean node_modules, .build or Pods with a card that shows exactly what goes. Requests between your devices are now signed, web pages are fetched from the address that was checked, and downloaded on-device models are verified against a published checksum. Update every device you dispatch between.
 
 ## whats_new_macos
-• New: Qwen4 35B-A3B runs on your Mac, with no internet and nothing leaving the computer. Download “Qwen4-35B-A3B-oQ4e” in Model Management. It uses about 22 GB of memory, so it suits a Mac with 32 GB or more.
-• Ari can add any Qwen4 MLX model from Hugging Face with Custom Model.
+• More security hardening: Code Session asks before git commands or terminals in a folder until you turn on "Trust git in this folder", and the agent can ask you to clean node_modules, .build or Pods with a card that shows exactly what goes. Requests between your devices are now signed, web pages are fetched from the address that was checked, and downloaded on-device models are verified against a published checksum. Update every device you dispatch between.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

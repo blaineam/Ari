@@ -1480,6 +1480,9 @@ struct ChatView: View {
                     case "film-studio":
                         StoryboardStore.shared.seedScreenshotFilm()
                         showingStoryboards = true
+                    case "soundboard":
+                        SoundboardModel.shared.seedScreenshotSongs()
+                        showingSoundboard = true
                     case "live-camera":      showingLiveCamera = true
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true

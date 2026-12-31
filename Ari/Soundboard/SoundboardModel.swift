@@ -628,6 +628,31 @@ final class SoundboardModel: ObservableObject {
         if let first = visibleTracks.first(where: { isPlayable($0) }) { await play(first) }
     }
 
+    /// App Store screenshots and the website: a few finished songs and a playlist, in memory only,
+    /// so no account is needed and nothing real is shown or saved.
+    func seedScreenshotSongs() {
+        guard AriScreenshotMode.isActive else { return }
+        let titles = [
+            String(localized: "Golden Hour Drive"), String(localized: "Rainy Sunday Piano"),
+            String(localized: "Sunrise Over the Ridge"), String(localized: "Last Train Home"),
+            String(localized: "Porch Light Waltz"), String(localized: "Salt and Static"),
+        ]
+        // Distinct enough that each song gets its own cover colours.
+        let demoIDs = ["a3f81c7e", "5d02be94", "e79c4a16", "1b6d83f0", "c48e25a9", "7f0b9d32"]
+        let lengths: [Double] = [196, 158, 214, 181, 167, 203]
+        let now = Date()
+        tracks = titles.enumerated().map { index, title in
+            SoundboardTrack(id: demoIDs[index], title: title, duration: lengths[index],
+                            status: "complete", created: now.addingTimeInterval(Double(-index) * 3600))
+        }
+        let drive = SoundboardPlaylist(name: String(localized: "Road Trip"),
+                                       trackIDs: [demoIDs[0], demoIDs[2], demoIDs[3]])
+        let quiet = SoundboardPlaylist(name: String(localized: "Quiet Evenings"),
+                                       trackIDs: [demoIDs[1], demoIDs[4]])
+        playlists = [drive, quiet]
+        selectedPlaylistID = nil
+    }
+
     @discardableResult
     func createPlaylist(named name: String, adding track: SoundboardTrack? = nil) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)

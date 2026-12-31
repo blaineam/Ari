@@ -35,7 +35,7 @@ export CAP_STATUSBAR_ALLOW="Bereit,Listo,Pronto,Prêt,Ready,就绪,準備完了,
 # after chat; the rest
 # keep the 5.8.1 listing's order. image/vision require demo assets in
 # Assets.xcassets.
-SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision)
+SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision soundboard)
 
 # device name | output key
 # Partial retakes (all optional, default = everything):
@@ -71,9 +71,12 @@ trap restore_volume EXIT
 DD="/tmp/ari-shots-dd-iphone"
 echo "• Building AriScreenshots (no-MLX) for iphonesimulator…"
 mkdir -p "$DD"
-xcodebuild -project "$PROJECT" -scheme "$SCHEME" -sdk iphonesimulator \
-  -destination "generic/platform=iOS Simulator" -configuration Debug \
-  -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO build >"$DD/build.log" 2>&1 || {
+BUILD_UDID="${IPHONE_UDID:-$(cap_resolve_udid "${IPHONE_SIM:-iPhone 17 Pro Max}")}"
+# A concrete simulator destination: the generic one leaves SwiftTerm's build-info plugin
+# without its generator tool ("Build input file cannot be found ... SwiftTermBuildInfoGenerator").
+xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
+  -destination "id=$BUILD_UDID" -configuration Debug \
+  -derivedDataPath "$DD" -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build >"$DD/build.log" 2>&1 || {
     echo "  build failed; tail of log:"; tail -40 "$DD/build.log"; exit 1; }
 APP=$(find "$DD/Build/Products" -name "AriScreenshots.app" -maxdepth 3 | head -1)
 [[ -z "$APP" ]] && { echo "AriScreenshots.app not found after build"; exit 1; }
@@ -93,7 +96,7 @@ for entry in "${DEVICES[@]}"; do
   OUT="screenshots/$DEVICE_KEY"
   echo ""
   echo "• $DEVICE_NAME → $OUT"
-  UDID=$(cap_resolve_udid "$DEVICE_NAME")
+  if [ "$DEVICE_KEY" = "iphone-6.9" ] && [ -n "${IPHONE_UDID:-}" ]; then UDID="$IPHONE_UDID"; else UDID=$(cap_resolve_udid "$DEVICE_NAME"); fi
   cap_boot "$UDID"
   # Pin Light appearance so the set is coherent across devices (the shared
   # simulators can carry different Light/Dark settings; the listing is Light).

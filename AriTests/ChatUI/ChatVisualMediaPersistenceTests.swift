@@ -164,17 +164,19 @@ final class ChatVisualMediaPersistenceTests: XCTestCase {
 
     func testVisionReadsTextOutOfARealPicture() async throws {
         let analysis = await VisionMediaAnalyzer().analyze(imageData: pictureWithText("HELLO OWL"))
-        #if targetEnvironment(simulator)
-        // The Simulator cannot create Vision's ML (espresso) context, so the
-        // request fails and the analyzer must answer "no analysis" rather than
-        // crash or invent one. Reading text is device-only.
-        XCTAssertNil(analysis, "Vision cannot run in the Simulator; the analyzer degrades to nil")
-        #else
-        let found = try XCTUnwrap(analysis)
+        // On a device (and in a Simulator hosted on a Mac with a working Vision stack, like the QA guest) Vision reads
+        // the text. Where the Simulator cannot create Vision's ML (espresso) context the request fails and the analyzer
+        // must answer "no analysis" rather than crash or invent one.
+        guard let found = analysis else {
+            #if targetEnvironment(simulator)
+            return
+            #else
+            XCTFail("Vision should read the picture on a device"); return
+            #endif
+        }
         XCTAssertTrue(found.recognizedText.uppercased().contains("HELLO"), found.recognizedText)
         XCTAssertLessThanOrEqual(found.recognizedText.count, VisionMediaAnalyzer.maxRecognizedTextLength)
         XCTAssertLessThanOrEqual(found.labels.count, VisionMediaAnalyzer.maxLabels)
-        #endif
     }
 
     func testVisionRefusesDataThatIsNotAPicture() async {

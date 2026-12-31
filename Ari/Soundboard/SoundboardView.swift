@@ -49,7 +49,7 @@ struct SoundboardView: View {
                     header
                     sourcePicker
                     composer.id("composer")
-                    library
+                    library.id("library")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
@@ -59,6 +59,14 @@ struct SoundboardView: View {
             }
             .onChange(of: board.editSignal) { _, _ in
                 withAnimation { proxy.scrollTo("composer", anchor: .top) }
+            }
+            .task {
+                // Screenshot scene only: the capture shows the library, not the composer above it.
+                guard AriScreenshotMode.isActive, AriScreenshotMode.scene == "soundboard" else { return }
+                for delay in [900, 1800] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    proxy.scrollTo("library", anchor: .top)
+                }
             }
             }
         }
