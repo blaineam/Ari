@@ -325,23 +325,25 @@ class MCPManager: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
         let decoder = JSONDecoder()
         if var loaded = try? decoder.decode([MCPServerConfig].self, from: data) {
-            var hadPlaintextHeaders = false
+            var hadPlaintextSecrets = false
             // Restore auth tokens and headers from Keychain
             for i in loaded.indices {
                 let keychainKey = KeychainManager.mcpAuthTokenPrefix + loaded[i].id.uuidString
                 switch keychainReader(keychainKey) {
                 case .found(let d): loaded[i].authToken = String(data: d, encoding: .utf8)
-                case .notFound: loaded[i].authToken = nil
+                case .notFound:
+                    // A config saved before tokens moved to the Keychain: keep it, and rewrite the plist below.
+                    if loaded[i].authToken?.isEmpty == false { hadPlaintextSecrets = true } else { loaded[i].authToken = nil }
                 case .failed: loaded[i].authToken = nil; keychainReadFailed.insert(loaded[i].id)
                 }
                 if case .failed = keychainReader(KeychainManager.mcpHeadersPrefix + loaded[i].id.uuidString) { keychainReadFailed.insert(loaded[i].id) }
-                if loaded[i].customHeaders?.isEmpty == false { hadPlaintextHeaders = true }
+                if loaded[i].customHeaders?.isEmpty == false { hadPlaintextSecrets = true }
                 loaded[i].customHeaders = Self.restoredHeaders(loaded[i].customHeaders, serverID: loaded[i].id)
             }
             servers = loaded
-            // Configs saved by an older build carry their headers in the plist: rewrite
+            // Configs saved by an older build carry their headers or tokens in the plist: rewrite
             // it now so the plaintext copy is gone after the first launch.
-            if hadPlaintextHeaders { saveServers() }
+            if hadPlaintextSecrets { saveServers() }
         }
     }
 }

@@ -64,6 +64,14 @@ class BiometricAuthManager {
         }
     }
 
+    /// Same as `authenticate`, and true on a device with no passcode, where nothing could answer it.
+    func authenticateIfPossible() async -> Bool {
+        var error: NSError?
+        if !LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error),
+           error?.code == LAError.passcodeNotSet.rawValue { return true }
+        return await authenticate()
+    }
+
     /// Checks if biometric authentication is available on this device
     func isBiometricAvailable() -> Bool {
         let context = LAContext()

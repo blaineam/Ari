@@ -252,11 +252,10 @@ enum EndpointValidator {
     }
 }
 
-// MARK: - TLS Certificate Pinning
+// MARK: - TLS checks for known providers
 
-/// URLSession delegate that enforces certificate chain validation for known API provider domains.
-/// Rejects connections where the server certificate chain cannot be validated against the system trust store,
-/// providing defense against MITM attacks even if a rogue CA is installed.
+/// Checks the certificate chain of known API providers against the system trust store, and refuses a bare certificate
+/// with no issuer. It pins no key: a certificate authority that the device trusts is trusted here too.
 class CertificatePinningDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     /// Headers that carry a credential. Foundation drops `Authorization` on a
     /// cross-origin redirect but forwards every other header, so `x-api-key`

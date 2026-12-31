@@ -2095,8 +2095,7 @@ class DispatchQueueProcessor: ObservableObject {
             }
         case .stop:
             session.stopAgenticLoop()
-        // The queue is unauthenticated (SECURITY-AUDIT findings 3 and 4: the sender id is a string in a file any
-        // writer of the iCloud folder can forge), so a control that WIDENS what runs without asking is refused here and
+        // Even from a signed device, a control that WIDENS what runs without asking is refused here and
         // must be done on this Mac. Turning auto-approval off, narrowing the whitelist and growing the dangerous list
         // stay available: they can only make the Mac ask more.
         case .setAutoApproveReads:
