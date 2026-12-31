@@ -5,29 +5,25 @@
      source-hashes: name=94eeb3c14d0f subtitle=4160071c5c22 description=bc258168e147 keywords=4748a98362b1 promotional_text=0b77bdc81b4f whats_new=1c7280a6bda5 whats_new_macos=1c7280a6bda5 -->
 
 ## name
-Ari Helper
+Ari Helper: Chat de IA Privado
 
 ## subtitle
-IA privada e offline
+Assistente offline no aparelho
 
 ## description
-Apresentamos o Ari — seu assistente de IA fácil de usar!
+O Ari é um assistente de IA que pode rodar inteiramente no seu aparelho. Faça uma pergunta, melhore uma mensagem ou crie uma imagem, mesmo sem conexão. Ele não coleta dados pessoais.
 
-Conheça o Ari, seu assistente pessoal de IA no dispositivo! Ele executa os modelos no próprio aparelho e funciona totalmente offline — sem internet.
+GRÁTIS
+Converse com modelos no seu aparelho e mantenha até três instalados.
 
-Sua privacidade é prioridade: o Ari não coleta dados pessoais.
+COM UM PLANO
+Conecte modelos na nuvem e seus próprios servidores, faça filmes no Film Studio, use o Soundboard e o Code Session e mantenha quantos modelos quiser. Assine ou pague uma única vez. Se você comprou o Ari antes de ele ser grátis, continua com tudo.
 
 Use o Ari em qualquer lugar com a Siri e os App Intents — diga "Ask Ari", faça sua pergunta e ouça a resposta.
 
 Catálogo completo nos Atalhos: pergunte ao Ari com qualquer modelo (Apple Intelligence, local ou na nuvem), inicie conversas, gere e edite imagens, analise PDFs, ouça respostas, altere ajustes, enfileire tarefas de Code Session no Mac e envie prompts a outros dispositivos — tudo encadeável.
 
 O Ari também está no pulso: o app do Apple Watch controla o Ari no iPhone. Dite pela complicação "Ask Ari" ou pela Smart Stack, ouça as respostas e mande as longas para o iPhone. As perguntas ficam na fila quando o iPhone está longe; conversas privadas não vão ao relógio.
-
-As conversas aparecem no Spotlight — até pelo conteúdo das imagens, lidas no dispositivo: busque "aquela captura de tela com o recibo". Mídia privada nunca é indexada. Com o Aviso de Conteúdo Sensível ativo, imagens sinalizadas ficam desfocadas atrás de "Mostrar Mesmo Assim" (adultos verificados podem desativar).
-
-E tem mais: leitura em voz alta (voz do sistema, Ava ou ElevenLabs com sua chave de API); toque e segure para copiar ou repetir em outros modelos; destaque de sintaxe com cópia em um toque; conversas anteriores sincronizadas via iCloud.
-
-O Soundboard cria música com a sua conta do Suno ou do ElevenLabs.
 
 Com o Apple Intelligence (iOS 26 / macOS 26 ou posterior), o Ari usa por padrão o modelo de fundação do dispositivo — privado, sem chave de API nem rede. Anexe imagens: no iOS 27 e no macOS 27 o modelo as vê diretamente; no OS 26, o Ari as descreve localmente com o Vision (textos, tabelas, códigos de barras, objetos). Prefere visão completa? Escolha outro modelo no menu.
 
@@ -43,19 +39,21 @@ No Mac, abra uma Code Session numa pasta de projeto com o Grok e ganhe ferrament
 
 Observação: para máxima privacidade na sincronização do iCloud, ative a Proteção Avançada de Dados. Sem ela, as conversas ficam restritas à sua conta iCloud, mas não são criptografadas de ponta a ponta.
 
-Opcionalmente com tecnologia Gemma 4 (HuggingFace) para conversas offline e compreensão de imagens.
+As assinaturas são renovadas automaticamente, salvo cancelamento pelo menos 24 horas antes do fim do período. Gerencie-as nos ajustes da sua conta.
+Termos de Uso: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacidade: https://wemiller.com/privacy/
 
 ## keywords
-GPT 5,chat,IA,inteligência artificial,gerar texto,assistente,ia offline,ia local,llm,api
+inteligência,artificial,local,llm,chatbot,escrever,resumir,voz,imagem,gerador,siri,atalhos,ollama
 
 ## promotional_text
-Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com estúdio de cinema, editor de fotos e uma câmera que responde.
+Converse com uma IA que roda no seu próprio aparelho, mesmo offline. Grátis, com planos opcionais para modelos na nuvem, Film Studio e mais.
 
 ## whats_new
-• Mais reforço de segurança: o Code Session pergunta antes de executar comandos git e terminais em uma pasta até você ativar "Confiar no git nesta pasta", e o agente pode pedir para limpar node_modules, .build ou Pods com um cartão que mostra exatamente o que será removido. As solicitações entre seus dispositivos agora são assinadas, as páginas da web são buscadas no endereço verificado e os modelos no dispositivo baixados são verificados com uma soma de verificação publicada. Atualize todos os dispositivos entre os quais você envia tarefas.
+Nova tela de planos. Melhorias de segurança e confiabilidade.
 
 ## whats_new_macos
-• Mais reforço de segurança: o Code Session pergunta antes de executar comandos git e terminais em uma pasta até você ativar "Confiar no git nesta pasta", e o agente pode pedir para limpar node_modules, .build ou Pods com um cartão que mostra exatamente o que será removido. As solicitações entre seus dispositivos agora são assinadas, as páginas da web são buscadas no endereço verificado e os modelos no dispositivo baixados são verificados com uma soma de verificação publicada. Atualize todos os dispositivos entre os quais você envia tarefas.
+Nova tela de planos. Melhorias de segurança e confiabilidade.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

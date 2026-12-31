@@ -236,6 +236,8 @@ class VoiceManager: NSObject, ObservableObject {
     /// prompts. Nil in the app.
     var captureStartOverride: (() -> Void)?
 
+    nonisolated static func mayListen(onDevice: Bool, fortress: Bool) -> Bool { onDevice || !fortress }
+
     func startListening() {
         if let captureStartOverride {
             guard !isListening else { return }
@@ -284,6 +286,14 @@ class VoiceManager: NSObject, ObservableObject {
             audioEngine.inputNode.removeTap(onBus: 0)
         }
         
+        // Left alone, the system may send the recording to Apple. Ask for the device wherever it can do it.
+        // Fortress Mode sends nothing out, so there voice input needs a device and language that can.
+        let onDevice = speechRecognizer?.supportsOnDeviceRecognition == true
+        guard Self.mayListen(onDevice: onDevice, fortress: FortressMode.shared.isEnabled) else {
+            print("Voice input needs on-device speech recognition while Fortress Mode is on")
+            return
+        }
+
         transcribedText = ""
         isListening = true
         isRecording = true
@@ -292,6 +302,7 @@ class VoiceManager: NSObject, ObservableObject {
         guard let recognitionRequest = recognitionRequest else { return }
         
         recognitionRequest.shouldReportPartialResults = true
+        recognitionRequest.requiresOnDeviceRecognition = onDevice
         
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)

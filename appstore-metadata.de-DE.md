@@ -5,29 +5,25 @@
      source-hashes: name=94eeb3c14d0f subtitle=4160071c5c22 description=bc258168e147 keywords=4748a98362b1 promotional_text=0b77bdc81b4f whats_new=1c7280a6bda5 whats_new_macos=1c7280a6bda5 -->
 
 ## name
-Ari Helper
+Ari Helper: Privater KI-Chat
 
 ## subtitle
-KI-Assistent – privat, offline
+Assistent, läuft auch offline
 
 ## description
-Wir stellen vor: Ari – dein KI-Assistent, so einfach wie nie!
+Ari ist ein KI-Assistent, der komplett auf deinem Gerät laufen kann. Stell eine Frage, feil an einer Nachricht oder erstell ein Bild, auch ohne Verbindung. Ari erfasst keine persönlichen Daten.
 
-Dein persönlicher KI-Assistent direkt auf deinem Gerät! Ari führt seine Modelle lokal aus und arbeitet komplett offline.
+KOSTENLOS
+Chatte mit Modellen auf deinem Gerät und behalte bis zu drei davon installiert.
 
-Privatsphäre zuerst: Ari erfasst keinerlei persönliche Daten.
+MIT ABO ODER EINMALKAUF
+Verbinde Cloud-Modelle und deine eigenen Server, dreh Filme im Film Studio, nutze Soundboard und Code Session und behalte so viele Modelle, wie du willst. Schließ ein Abo ab oder zahl einmal. Wenn du Ari gekauft hast, bevor es kostenlos wurde, behältst du alles.
 
 Starte Ari überall mit Siri und App Intents: Sag „Ask Ari“, stell deine Frage und hör die Antwort.
 
 Für Profis: ein kompletter Kurzbefehle-Katalog – Ari mit jedem Modell fragen (Apple Intelligence, lokal oder Cloud), Chats starten, Bilder erzeugen und bearbeiten, PDFs analysieren, Antworten vorlesen, Einstellungen ändern, Code Sessions auf dem Mac einreihen, Prompts an andere Geräte schicken – alles kombinierbar.
 
 Am Handgelenk: Die Apple Watch App steuert Ari auf dem iPhone per Remote. Diktiere über die Komplikation „Ask Ari“ oder den Smart Stack, verfolge Antworten live, lass sie vorlesen und reiche lange ans iPhone weiter. Fragen warten, wenn das iPhone fern ist; private Chats bleiben von der Uhr fern.
-
-Unterhaltungen erscheinen in Spotlight – auch anhand ihrer Bildinhalte. Ari erkennt Text und Objekte in Chatbildern lokal – such nach „dem Screenshot mit der Quittung“. Private Medien werden nie indexiert. Mit Warnung vor sensiblen Inhalten bleiben markierte Bilder unscharf, bis du auf „Trotzdem anzeigen“ tippst (Erwachsene können das abschalten).
-
-Außerdem: Text-to-Speech (Gerätestimme, Ava oder ElevenLabs mit eigenem API-Schlüssel); Langdruck zum Kopieren oder Wiederholen mit anderem Modell; Syntaxhervorhebung mit Code-Kopie per Tipp; frühere Chats via iCloud.
-
-Soundboard macht Musik mit deinem eigenen Suno- oder ElevenLabs-Konto.
 
 Mit Apple Intelligence (ab iOS/macOS 26) nutzt Ari standardmäßig das lokale Foundation-Modell – privat, ohne API-Schlüssel, ohne Netz. Bilder anhängen: Auf iOS 27 und macOS 27 sieht das Modell sie direkt; auf OS 26 beschreibt Ari sie lokal mit dem Vision-Framework (Text, Tabellen, Barcodes, Motive). Oder wähl ein echtes Vision-Modell im Menü.
 
@@ -43,19 +39,21 @@ Auf dem Mac öffnest du eine Code Session für einen Projektordner mit Grok und 
 
 Hinweis: Für maximalen Schutz bei iCloud-Sync aktiviere den erweiterten Datenschutz. Ohne ihn bleiben Unterhaltungen auf deinen iCloud-Account beschränkt, aber nicht Ende-zu-Ende-verschlüsselt.
 
-Optional mit Gemma 4 (HuggingFace) für Offline-Chat und Bildverständnis.
+Abos verlängern sich automatisch, wenn sie nicht mindestens 24 Stunden vor Ablauf gekündigt werden. Verwalten kannst du sie in deinen Accounteinstellungen.
+Nutzungsbedingungen: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Datenschutz: https://wemiller.com/privacy/
 
 ## keywords
-KI Chat,Chatbot,GPT,LLM,Textgenerator,Assistent,lokale KI,offline KI,privat,API
+lokal,llm,chatbot,schreiben,zusammenfassen,stimme,bilder,generator,siri,kurzbefehle,ollama,modelle
 
 ## promotional_text
-Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Jetzt mit Filmstudio, Fotoeditor und einer Kamera, die antwortet.
+Chatte mit einer KI, die auf deinem eigenen Gerät läuft, auch offline. Kostenlos, mit optionalen Angeboten für Cloud-Modelle, Film Studio und mehr.
 
 ## whats_new
-• Weitere Sicherheitsverbesserungen: Code Session fragt bei Git-Befehlen und Terminals in einem Ordner nach, bis du „Git in diesem Ordner vertrauen“ aktivierst. Der Agent kann dich bitten, node_modules, .build oder Pods zu löschen – mit einer Karte, die genau zeigt, was entfernt wird. Anfragen zwischen deinen Geräten sind jetzt signiert, Webseiten werden von der geprüften Adresse geladen, und heruntergeladene On-Device-Modelle werden anhand einer veröffentlichten Prüfsumme verifiziert. Aktualisiere alle Geräte, zwischen denen du Aufgaben sendest.
+Neuer Tarif-Bildschirm. Verbesserungen bei Sicherheit und Zuverlässigkeit.
 
 ## whats_new_macos
-• Weitere Sicherheitsverbesserungen: Code Session fragt bei Git-Befehlen und Terminals in einem Ordner nach, bis du „Git in diesem Ordner vertrauen“ aktivierst. Der Agent kann dich bitten, node_modules, .build oder Pods zu löschen – mit einer Karte, die genau zeigt, was entfernt wird. Anfragen zwischen deinen Geräten sind jetzt signiert, Webseiten werden von der geprüften Adresse geladen, und heruntergeladene On-Device-Modelle werden anhand einer veröffentlichten Prüfsumme verifiziert. Aktualisiere alle Geräte, zwischen denen du Aufgaben sendest.
+Neuer Tarif-Bildschirm. Verbesserungen bei Sicherheit und Zuverlässigkeit.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

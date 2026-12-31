@@ -3,29 +3,25 @@
 <!-- Pulled from App Store Connect. Edit, then: rocket meta Ari -->
 
 ## name
-Ari Helper
+Ari Helper: Private AI Chat
 
 ## subtitle
-Private & Offline AI Assistant
+Offline assistant on device
 
 ## description
-Introducing Ari - Your Easy-to-Use AI Assistant!
+Ari is an AI assistant that can run entirely on your device. Ask a question, polish a message or make a picture, even with no connection. It collects no personal data.
 
-Meet Ari, your personal AI assistant, right on your device! Ari runs its models on the device itself, so it works entirely offline — no internet connection required.
+FREE
+Chat with models on your device, and keep up to three installed.
 
-Your privacy is our priority – Ari doesn't collect any of your personal data.
+WITH A PLAN
+Connect cloud models and your own servers, make films in Film Studio, use Soundboard and Code Session, and keep as many models as you like. Subscribe, or pay once. If you bought Ari before it was free, you keep everything.
 
 Start Ari anywhere with Siri and App Intents — just say "Ask Ari," speak your question, and hear the answer back.
 
 Power users get a full Shortcuts catalog: Ask Ari with any model (Apple Intelligence, local, or cloud), start chats, generate and edit images, analyze PDFs, speak replies, change settings, queue Code Session tasks on Mac, and dispatch prompts to other devices — all chainable in Shortcuts.
 
 Ari is on your wrist too: the Apple Watch app remote-controls Ari on iPhone. Dictate from the "Ask Ari" complication or Smart Stack, watch answers stream in, hear them spoken, and hand long replies to iPhone. Questions queue when the phone is away; private chats stay off the watch.
-
-Conversations show up in Spotlight — including by what's in their images. Ari reads text and objects in chat pictures on-device so you can search for "that screenshot with the receipt". Private media is never indexed. With Sensitive Content Warning on, flagged images blur behind "Show Anyway" (verified adults can opt out).
-
-More to love: Text-to-Speech (device voice, Ava, or ElevenLabs with your API key); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
-
-Soundboard makes music with your own Suno or ElevenLabs account.
 
 On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: on iOS 27 and macOS 27 the model sees them directly; on OS 26 Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
@@ -41,19 +37,21 @@ On Mac, open a Code Session on a project folder with Grok for agentic tools — 
 
 Note: For strongest privacy with iCloud sync, enable Advanced Data Protection. Without it, conversations stay limited to your iCloud account but are not fully end-to-end encrypted.
 
-Optionally powered by Gemma 4 (HuggingFace) for offline chat and image understanding.
+Subscriptions renew automatically unless cancelled at least 24 hours before the period ends. Manage them in your account settings.
+Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy Policy: https://wemiller.com/privacy/
 
 ## keywords
-GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, api, private llm
+local,llm,chatbot,writing,summarize,voice,image,generator,siri,shortcuts,ollama,models,ask,photo
 
 ## promotional_text
-Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
+Chat with AI that runs on your own device, even offline. Free, with optional plans for cloud models, Film Studio and more.
 
 ## whats_new
-• More security hardening: Code Session asks before git commands or terminals in a folder until you turn on "Trust git in this folder", and the agent can ask you to clean node_modules, .build or Pods with a card that shows exactly what goes. Requests between your devices are now signed, web pages are fetched from the address that was checked, and downloaded on-device models are verified against a published checksum. Update every device you dispatch between.
+A new plans screen. Security and reliability improvements.
 
 ## whats_new_macos
-• More security hardening: Code Session asks before git commands or terminals in a folder until you turn on "Trust git in this folder", and the agent can ask you to clean node_modules, .build or Pods with a card that shows exactly what goes. Requests between your devices are now signed, web pages are fetched from the address that was checked, and downloaded on-device models are verified against a published checksum. Update every device you dispatch between.
+A new plans screen. Security and reliability improvements.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
@@ -80,7 +78,8 @@ new_territories: yes
 24.99
 
 ## review_notes_ios
-7.5.0 adds one optional feature: the Qwen4 35B-A3B on-device model for Macs (text only). It is a download in Model Management that the person chooses; nothing downloads automatically and the rest of the app is unchanged, so there is no demo account. The model runs entirely on the device with Apple's MLX framework. Ari ships its own tokenizer and model code for it, so no downloaded code is executed. It needs roughly 22 GB of memory and is offered on Macs only. Its answers are filtered by the same in-app safety settings as the other local models. Everything in 7.4.0 is unchanged.
+This version changes the app from paid to free. People who bought it before keep everything. Optional subscriptions and a one-time purchase are sold on the plans screen, which has Restore Purchases, the Terms of Use and the Privacy Policy. No account is needed.
 
 ## review_notes_macos
-7.5.0 adds one optional feature: the Qwen4 35B-A3B on-device model for Macs (text only). It is a download in Model Management that the person chooses; nothing downloads automatically and the rest of the app is unchanged, so there is no demo account. The model runs entirely on the device with Apple's MLX framework. Ari ships its own tokenizer and model code for it, so no downloaded code is executed. It needs roughly 22 GB of memory and is offered on Macs only. Its answers are filtered by the same in-app safety settings as the other local models. Everything in 7.4.0 is unchanged.
+This version changes the app from paid to free. People who bought it before keep everything. Optional subscriptions and a one-time purchase are sold on the plans screen, which has Restore Purchases, the Terms of Use and the Privacy Policy. No account is needed.
+

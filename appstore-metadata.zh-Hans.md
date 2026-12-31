@@ -5,17 +5,19 @@
      source-hashes: name=94eeb3c14d0f subtitle=4160071c5c22 description=bc258168e147 keywords=4748a98362b1 promotional_text=0b77bdc81b4f whats_new=1c7280a6bda5 whats_new_macos=1c7280a6bda5 -->
 
 ## name
-Ari 助手
+Ari Helper：私密 AI 聊天
 
 ## subtitle
-私密离线 AI 助手
+在设备上运行的离线助手
 
 ## description
-介绍 Ari——简单易用的 AI 助手！
+Ari 是一款可以完全在你的设备上运行的 AI 助手。提个问题、润色一条信息，或者画一张图，没有网络也行。它不收集任何个人数据。
 
-认识 Ari，一款完全运行在你设备上的私人 AI 助手！模型就在你的设备上运行，完全离线，无需联网。
+免费
+与设备上的模型聊天，最多可同时安装三个。
 
-隐私至上——Ari 不会收集你的任何个人数据。
+付费方案
+连接云端模型和你自己的服务器，在 Film Studio 中制作影片，使用 Soundboard 和 Code Session，模型想留多少就留多少。可以订阅，也可以一次付清。如果你在 Ari 免费之前就已购买，你原有的一切都会保留。
 
 通过 Siri 和 App Intents 随时随地启动 Ari——只需说一句"Ask Ari"，提出问题，即刻听到回答。
 
@@ -47,17 +49,21 @@ Ari 7 新功能：Ari 不仅能生成图片与影片，还能修复你手中的�
 
 立即下载 Ari，让 AI 助手常伴指尖！
 
+订阅会自动续订，除非在当前周期结束前至少24小时取消。可在账户设置中管理。
+使用条款: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+隐私政策: https://wemiller.com/privacy/
+
 ## keywords
-AI,GPT,大模型,聊天机器人,人工智能,本地大模型,离线AI,端侧AI,私密AI,文本生成,写作助手,api
+本地,llm,大模型,机器人,人工智能,写作,总结,摘要,语音,图片,生成器,siri,快捷指令,ollama,提问,照片,问答,对话,智能,润色,画图,绘画,文案,隐私,断网,代码,视频,改写
 
 ## promotional_text
-对话、生成与修复——本地运行、自建部署，或借助云端。现已加入电影工作室、照片编辑器，以及会回答问题的相机。
+和在你自己的设备上运行的 AI 聊天，离线也可以。免费使用，另有可选方案，提供云端模型、Film Studio 等更多功能。
 
 ## whats_new
-• 进一步的安全加固：在你开启“信任此文件夹中的 git”之前，Code Session 会在文件夹内运行 git 命令和终端前先询问；智能体可以请求清理 node_modules、.build 或 Pods，并以卡片准确显示将删除的内容。设备之间的请求现已签名，网页从已检查的地址获取，下载的设备端模型会用公布的校验和验证。请更新所有互相派发任务的设备。
+全新套餐页面。 改进了安全性和可靠性。
 
 ## whats_new_macos
-• 进一步的安全加固：在你开启“信任此文件夹中的 git”之前，Code Session 会在文件夹内运行 git 命令和终端前先询问；智能体可以请求清理 node_modules、.build 或 Pods，并以卡片准确显示将删除的内容。设备之间的请求现已签名，网页从已检查的地址获取，下载的设备端模型会用公布的校验和验证。请更新所有互相派发任务的设备。
+全新套餐页面。 改进了安全性和可靠性。
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

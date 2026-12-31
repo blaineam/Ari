@@ -91,6 +91,10 @@ enum PhotoInfillResolver {
     static func unavailableReason(for engine: PhotoInfillEngine, defaults: UserDefaults = .standard) -> String? {
         let resolved = resolve(engine, defaults: defaults)
         guard resolved != .drawThings else { return nil }
+        // Before the key: with Fortress Mode on, having one changes nothing.
+        if let provider = provider(for: resolved), !FortressMode.shared.isProviderAllowed(provider) {
+            return FortressMode.shared.blockedMessage(for: provider)
+        }
         if let key = credential(for: resolved), !key.isEmpty { return nil }
         switch resolved {
         case .grok:

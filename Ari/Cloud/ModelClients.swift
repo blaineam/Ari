@@ -467,6 +467,13 @@ class CloudModelClient: ObservableObject {
 
 // MARK: - OpenAI Client Extension
 extension CloudModelClient {
+    /// Fortress Mode is enforced here, where the request is made.
+    static func checkFortress(_ provider: ModelProvider) throws {
+        guard FortressMode.shared.isProviderAllowed(provider) else {
+            throw ModelError.apiError(FortressMode.shared.blockedMessage(for: provider))
+        }
+    }
+
     func makeOpenAIRequest(
         prompt: String,
         model: String,
@@ -476,6 +483,7 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
+        try Self.checkFortress(.openai)
         // Pro reasoning models require the Responses API endpoint
         if Self.openAIModelUsesResponsesAPI(model) {
             return try await makeOpenAIResponsesAPIRequest(
@@ -582,6 +590,7 @@ extension CloudModelClient {
         systemPrompt: String = "",
         tools: [[String: Any]] = []
     ) async throws -> String {
+        try Self.checkFortress(.openai)
         // Pro reasoning models require the Responses API endpoint (streaming version)
         if Self.openAIModelUsesResponsesAPI(model) {
             return try await makeOpenAIResponsesAPIRequestStreaming(
@@ -1096,6 +1105,7 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
+        try Self.checkFortress(.anthropic)
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
         }
@@ -1182,6 +1192,7 @@ extension CloudModelClient {
         systemPrompt: String = "",
         maxTokens: Int? = nil
     ) async throws -> String {
+        try Self.checkFortress(.anthropic)
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
         }
@@ -1376,6 +1387,7 @@ extension CloudModelClient {
         systemPrompt: String = "",
         tools: [[String: Any]] = []
     ) async throws -> String {
+        try Self.checkFortress(.grok)
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -1465,6 +1477,7 @@ extension CloudModelClient {
         systemPrompt: String = "",
         tools: [[String: Any]] = []
     ) async throws -> String {
+        try Self.checkFortress(.grok)
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -1692,6 +1705,7 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
+        try Self.checkFortress(.gemini)
         // Gemini API endpoint — API key sent via header (not query params) to avoid log exposure
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
             throw ModelError.invalidURL
@@ -1801,6 +1815,7 @@ extension CloudModelClient {
         systemPrompt: String = "",
         maxTokens: Int? = nil
     ) async throws -> String {
+        try Self.checkFortress(.gemini)
         // Gemini streaming API — API key sent via header (not query params) to avoid log exposure
         let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent"
         print("🔵 Gemini model: \(model)")
@@ -3070,6 +3085,12 @@ extension CloudModelClient {
             )
         }
 
+        // Everything below leaves for a third party.
+        do { try Self.checkFortress(provider) } catch {
+            lastImageGenerationError = FortressMode.shared.blockedMessage(for: provider)
+            return nil
+        }
+
         // Determine URL and model based on provider
         let urlString: String
         let model: String
@@ -3647,6 +3668,7 @@ extension CloudModelClient {
         resolution: String? = nil,
         inputImageData: Data? = nil
     ) async throws -> String {
+        try Self.checkFortress(.grok)
         guard let url = URL(string: "https://api.x.ai/v1/videos/generations") else {
             throw ModelError.invalidURL
         }
@@ -3990,6 +4012,7 @@ extension CloudModelClient {
         inputImageData: Data? = nil,
         onProgress: ((String) -> Void)? = nil
     ) async throws -> Data {
+        try Self.checkFortress(.gemini)
         if model.hasPrefix("gemini-omni") {
             print("🎬 Starting Gemini Omni video generation with model: \(model)")
             return try await generateGeminiOmniVideo(

@@ -229,7 +229,7 @@ enum ConversationStoreRepair {
         if !kept.isEmpty {
             repairLog.notice("Index write kept \(kept.count, privacy: .public) entries this device does not hold")
         }
-        return entries + kept
+        return (entries + kept).map(\.redacted)
     }
 
     // MARK: - Files iCloud has not downloaded yet

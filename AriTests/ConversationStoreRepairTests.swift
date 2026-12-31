@@ -63,6 +63,33 @@ final class ConversationStoreRepairTests: XCTestCase {
         return try decoder.decode(Conversation.self, from: isPrivate ? decrypt(data) : data)
     }
 
+    // MARK: - Nothing private in the index
+
+    func testAPrivateConversationsTitleAndDraftNeverReachTheIndex() throws {
+        var secret = conversation(["a", "b"], isPrivate: true)
+        secret.title = "Words from the first message"
+        secret.draftPrompt = "Words not sent yet"
+        var open = conversation(["c", "d"], isPrivate: false)
+        open.title = "Groceries"
+        open.draftPrompt = "milk"
+        let encoder = JSONEncoder()
+        let written = String(decoding: try encoder.encode([secret, open].map(ChatModel.ConversationIndexEntry.init(from:))), as: UTF8.self)
+        XCTAssertFalse(written.contains("Words"), written)
+        XCTAssertTrue(written.contains("Groceries") && written.contains("milk"))
+
+        // An entry another device wrote with an older version, for a conversation this one doesn't hold.
+        try write(secret)
+        var theirs = ChatModel.ConversationIndexEntry(from: secret)
+        theirs.title = secret.title
+        theirs.draftPrompt = secret.draftPrompt
+        XCTAssertTrue(theirs.showsPrivateText)
+        let index = ConversationStoreRepair.preservingIndex([], existing: [theirs], directory: directory, held: [], deleted: [])
+        XCTAssertEqual(index.map(\.id), [secret.id])
+        XCTAssertFalse(index.contains(where: \.showsPrivateText))
+        // The words themselves are where they belong.
+        XCTAssertEqual(try read(secret.id, isPrivate: true).title, secret.title)
+    }
+
     // MARK: - Private conversations the index lost
 
     func testPrivateConversationsMissingFromTheIndexAreFound() throws {

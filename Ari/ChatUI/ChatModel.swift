@@ -1179,6 +1179,16 @@ class ChatModel: ObservableObject {
             return decoded
         }()
 
+        // Bring the index to its current form at the first load.
+        if index.contains(where: \.showsPrivateText) {
+            index = index.map(\.redacted)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            if ConversationStoreRepair.mayWriteIndex(at: indexURL), let out = try? encoder.encode(index) {
+                try? out.write(to: indexURL, options: .atomic)
+            }
+        }
+
         // SELF-HEAL (regular store only): if the conversations directory holds
         // MORE per-file regular conversations than index.json lists — or the
         // index is missing/empty while regular files exist — rebuild the index
@@ -2001,9 +2011,26 @@ class ChatModel: ObservableObject {
                 isPinned: isPinned ?? false, isArchived: isArchived ?? false, modified: modified)
         }
 
+        /// What a private conversation is called here. This file is plain JSON in the person's iCloud, so
+        /// nothing they wrote may be in it; the real title and draft are in the encrypted file, which is
+        /// where every load reads them.
+        static let privateTitle = "Private conversation"
+
+        /// True for an entry that still has to be brought to the current form.
+        var showsPrivateText: Bool { isPrivate && (title != Self.privateTitle || draftPrompt != nil) }
+
+        /// This entry with nothing private in it. Every index that is read or written goes through here.
+        var redacted: ConversationIndexEntry {
+            guard showsPrivateText else { return self }
+            var entry = self
+            entry.title = Self.privateTitle
+            entry.draftPrompt = nil
+            return entry
+        }
+
         init(from conversation: Conversation) {
             self.id = conversation.id
-            self.title = conversation.title
+            self.title = conversation.isPrivate ? Self.privateTitle : conversation.title
             self.lastAccessed = conversation.lastAccessed
             self.lastModified = conversation.lastModified
             self.isPrivate = conversation.isPrivate
@@ -2011,7 +2038,7 @@ class ChatModel: ObservableObject {
             self.hasUnreadMessages = conversation.hasUnreadMessages
             self.selectedProvider = conversation.selectedProvider
             self.selectedModel = conversation.selectedModel
-            self.draftPrompt = conversation.draftPrompt
+            self.draftPrompt = conversation.isPrivate ? nil : conversation.draftPrompt
             self.codeSessionIsActive = conversation.codeSessionIsActive
             self.isPinned = conversation.isPinned
             self.isArchived = conversation.isArchived

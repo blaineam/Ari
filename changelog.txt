@@ -3,6 +3,9 @@ Ari Changelog
 
 7.6.2
 --------------------
+* A gem button at the top of the main screen opens the plans; once you own one it becomes a quiet outline. The plans screen no longer waits forever when the App Store is slow.
+* Security and reliability improvements.
+* The passphrase settings screen is fixed.
 * A new plans screen: each paid feature shown as a picture, with the price, renewal
   terms, Restore and the legal links always in view. It offers Ari Pro monthly,
   yearly or once, then Miller Suite and Ultimate, and never sells something you

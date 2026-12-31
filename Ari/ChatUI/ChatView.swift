@@ -11,6 +11,7 @@ import SwiftUI
 import WebKit
 import MediaStream
 import MillerKit
+import MillerSuite
 import UniformTypeIdentifiers
 #if os(iOS)
 import Speech
@@ -2198,7 +2199,7 @@ struct ChatView: View {
                 // handed us — the snapshot can already be behind the store.
                 updatedConv.draftPrompt = inputText
                 chatModel.update(updatedConv)
-                print("💾 Saved draft for conversation: \(old.id), draft: \(inputText.prefix(50))")
+                print("💾 Saved draft for conversation: \(old.id)")
             }
 
             // The negative prompt belongs to the conversation it was typed in,
@@ -2241,7 +2242,7 @@ struct ChatView: View {
                     // Restore draft prompt if it exists
                     inputText = current.draftPrompt ?? ""
                     if !inputText.isEmpty {
-                        print("📝 Restored draft: \(inputText.prefix(50))")
+                        print("📝 Restored draft")
                     }
 
                     // …and the conversation's negative prompt, with the
@@ -2828,6 +2829,9 @@ struct ChatView: View {
                     Spacer()
                     
                     HStack(spacing: 10) {
+                        SuitePlansButton(owned: ariSuite.hasFullAccess, still: voiceManager.isRecording || isTTSSpeaking) {
+                            ariSuite.paywallRequestedFor = .networkedModels
+                        }
                         Menu {
                             Button(action: {
                                 withAnimation {
@@ -8667,7 +8671,7 @@ struct ChatView: View {
         // Restore draft prompt if it exists (important for when view is recreated after model reload)
         if let current = chatModel.current, let draft = current.draftPrompt, !draft.isEmpty {
             inputText = draft
-            print("📝 [onAppear] Restored draft: \(draft.prefix(50))")
+            print("📝 [onAppear] Restored draft")
         }
     }
 

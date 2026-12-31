@@ -1,0 +1,108 @@
+# The one full run of Ari 7.6.2, on GitHub's Macs, in parallel jobs: every unit and screen test with the coverage floors,
+# every purchase and restore, an update over the last release's data, and both Mac builds. No secrets. Prices in
+# Checks.storekit are made up for the test.
+name: full run
+on:
+  push: { branches: [test-7.6.2] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: full-run-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TRUST: -skipPackagePluginValidation -skipMacroValidation
+  ADHOC: CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+jobs:
+  unit:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - name: unit
+        run: GATE_IN_GUEST=1 ./scripts/guest-suite.sh unit
+  screens:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - name: ui
+        run: GATE_IN_GUEST=1 ./scripts/guest-suite.sh ui
+  mac-direct:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - name: direct-build
+        run: GATE_IN_GUEST=1 ./scripts/guest-suite.sh direct-build
+  mac-store:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - name: mac-build
+        run: GATE_IN_GUEST=1 ./scripts/guest-suite.sh mac-build
+  purchases:
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - name: Simulators
+        run: |
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9A-Za-z-]+' | tail -1)
+          echo "IPHONE=$(xcrun simctl create 'Checks iPhone' 'iPhone 17 Pro' $runtime)" >> "$GITHUB_ENV"
+          echo "IPAD=$(xcrun simctl create 'Checks iPad' 'iPad Pro 13-inch (M5)' $runtime)" >> "$GITHUB_ENV"
+          grep -q '^IPHONE=.' "$GITHUB_ENV"
+          grep -q '^IPAD=.' "$GITHUB_ENV"
+      - name: Every purchase and restore
+        run: |
+          cp Tools/focused-checks/AriPurchaseChecks.swift AriTests/
+          for suite in AriStoreKitPrimeTests AriPurchaseChecks; do
+            TEST_RUNNER_SUITE_STOREKIT="$PWD/Tools/focused-checks/Checks.storekit" \
+              xcodebuild test -project Ari.xcodeproj -scheme Ari -destination "platform=iOS Simulator,id=$IPHONE" \
+              -only-testing:AriTests/$suite $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+          done
+      - name: Paywall and plans button (iPad)
+        run: |
+          xcodebuild test -project Ari.xcodeproj -scheme Ari -destination "platform=iOS Simulator,id=$IPAD" \
+            -only-testing:AriUITests/AriPaywallUITests $TRUST -parallel-testing-enabled NO -derivedDataPath "$RUNNER_TEMP/dd" $ADHOC
+  update:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: release-7.6.1, path: last-release }
+      - name: Empty Miller Suite list, for tests only
+        run: '[ -f Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > Ari/Suite/MillerSuiteRegistry.json'
+      - run: '[ -f last-release/Ari/Suite/MillerSuiteRegistry.json ] || echo "{}" > last-release/Ari/Suite/MillerSuiteRegistry.json'
+      - name: Simulators
+        run: |
+          runtime=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9A-Za-z-]+' | tail -1)
+          echo "IPHONE=$(xcrun simctl create 'Checks iPhone' 'iPhone 17 Pro' $runtime)" >> "$GITHUB_ENV"
+          echo "IPAD=$(xcrun simctl create 'Checks iPad' 'iPad Pro 13-inch (M5)' $runtime)" >> "$GITHUB_ENV"
+          grep -q '^IPHONE=.' "$GITHUB_ENV"
+          grep -q '^IPAD=.' "$GITHUB_ENV"
+      - name: Opens over the last release's data
+        run: |
+          build() { xcodebuild build -project Ari.xcodeproj -scheme Ari -destination "platform=iOS Simulator,id=$IPHONE" $TRUST $ADHOC -derivedDataPath "$1"; }
+          (cd last-release && build "$RUNNER_TEMP/dd-old")
+          build "$RUNNER_TEMP/dd"
+          id=com.blaineam.Ari
+          xcrun simctl bootstatus "$IPHONE" -b
+          xcrun simctl install "$IPHONE" "$RUNNER_TEMP/dd-old/Build/Products/Debug-iphonesimulator/Ari.app"
+          xcrun simctl launch "$IPHONE" $id; sleep 30; xcrun simctl terminate "$IPHONE" $id
+          echo marker > "$(xcrun simctl get_app_container "$IPHONE" $id data)/Documents/check-marker.txt"
+          xcrun simctl install "$IPHONE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Ari.app"
+          pid=$(xcrun simctl launch "$IPHONE" $id | awk '{print $2}'); sleep 45
+          kill -0 "$pid"
+          grep -q marker "$(xcrun simctl get_app_container "$IPHONE" $id data)/Documents/check-marker.txt"

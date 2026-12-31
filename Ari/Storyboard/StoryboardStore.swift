@@ -730,6 +730,11 @@ final class StoryboardStore: ObservableObject {
         _ segment: StoryboardSegment, engine: FilmEngine, startFrame: Data?,
         narrating: Bool, storyboardModel: String?
     ) async throws -> URL {
+        // Said before anything is prepared; the client refuses as well.
+        let provider: ModelProvider = engine == .veo ? .gemini : .grok
+        guard FortressMode.shared.isProviderAllowed(provider) else {
+            throw StoryboardError.exportFailed("Fortress Mode is on, and \(engine.label) sends your prompt and pictures to a cloud service")
+        }
         let defaults = UserDefaults.standard
         let client = CloudModelClient()
         // The film's own choice first; the app's selection only when it has
