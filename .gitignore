@@ -105,3 +105,8 @@ default.profraw
 
 # Miller Suite private registry (never commit)
 Ari/Suite/MillerSuiteRegistry.json
+
+# Local tool settings and build logs
+.claude/settings.local.json
+build.log
+xcuserdata/
