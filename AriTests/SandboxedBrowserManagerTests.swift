@@ -57,7 +57,7 @@ final class BrowserPolicyTests: XCTestCase {
     }
 
     func testDangerousSchemesAreNeverAllowed() {
-        for s in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,hi", "blob:https://x/abc", "ftp://example.com", "ws://example.com", "wss://example.com"] {
+        for s in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,hi", "blob:https://x/abc", "ftp://example.com", "ws://example.com", "wss://example.com"] {  // nosemgrep: detect-insecure-websocket (checks that it is refused)
             XCTAssertFalse(allowed(s, open: true), s)
         }
     }
@@ -173,7 +173,7 @@ final class BrowserPolicyTests: XCTestCase {
         XCTAssertTrue(why("http://example.com", open: true).hasPrefix("Open Web is HTTPS-only"))
         XCTAssertEqual(why("https://192.168.1.1/", open: true), "Private/LAN host '192.168.1.1' is blocked (prevents browsing the local network)")
         XCTAssertTrue(why("https://example.com", open: false).hasPrefix("Open Web is off"))
-        XCTAssertEqual(why("ws://example.com", open: true), "URL not allowed by browser policy")
+        XCTAssertEqual(why("ws://example.com", open: true), "URL not allowed by browser policy")  // nosemgrep: detect-insecure-websocket (checks that it is refused)
         XCTAssertEqual(why("https://exa mple.com", open: true), "Invalid URL")
     }
 }

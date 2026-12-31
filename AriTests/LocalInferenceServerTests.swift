@@ -66,9 +66,9 @@ final class LocalInferencePeerGateTests: XCTestCase {
 
     func testRedactSecretsScrubsCredentialShapes() {
         let token = "ari-" + String(repeating: "ab", count: 32)
-        let text = "upstream said: key sk-ABCDEFGHIJKLMNOPQRSTUV, xai-ABCDEFGHIJKLMNOPQRSTUV, AKIAABCDEFGHIJKLMNOP, Authorization: Bearer abcdefghijklmnopqrstuvwxyz, own \(token)"
+        let text = "upstream said: key sk-ABCDEFGHIJKLMNOPQRSTUV, xai-ABCDEFGHIJKLMNOPQRSTUV, AKIAABCDEFGHIJKLMNOP, Authorization: Bearer abcdefghijklmnopqrstuvwxyz, own \(token)"  // nosemgrep: detected-aws-access-key-id-value (made up)
         let out = LocalInferenceServer.redactSecrets(text)
-        for secret in ["sk-ABCDEFGHIJKLMNOPQRSTUV", "xai-ABCDEFGHIJKLMNOPQRSTUV", "AKIAABCDEFGHIJKLMNOP",
+        for secret in ["sk-ABCDEFGHIJKLMNOPQRSTUV", "xai-ABCDEFGHIJKLMNOPQRSTUV", "AKIAABCDEFGHIJKLMNOP",  // nosemgrep: detected-aws-access-key-id-value (made up)
                        "abcdefghijklmnopqrstuvwxyz", token] {
             XCTAssertFalse(out.contains(secret), "leaked \(secret)")
         }

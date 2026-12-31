@@ -213,7 +213,7 @@ enum ComfyUIURL {
         return EndpointValidator.validateLocalServiceURL(s)
     }
 
-    /// `/ws?clientId=…` on the same host, ws:// or wss:// to match.
+    /// `/ws?clientId=…` on the same host, plain or TLS to match the root.
     static func webSocket(root: URL, clientID: String) -> URL? {
         guard var components = URLComponents(url: root.appendingPathComponent("ws"), resolvingAgainstBaseURL: false) else { return nil }
         components.scheme = root.scheme?.lowercased() == "https" ? "wss" : "ws"
