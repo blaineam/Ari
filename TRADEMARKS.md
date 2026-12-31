@@ -7,7 +7,7 @@ As section 7(c) and 7(e) of that license allow, the following are **not** licens
 - the names "Ari" and "Miller Suite", and any name confusingly similar to them
 - the app icon, logos, mascots and wordmarks
 - App Store, Google Play and website artwork, screenshots, preview videos and marketing text
-- these files and folders: `Ari/Ari.icon`, `Ari/Assets.xcassets`, `screenshots`, `appstore-creative`, `docs/appstore-screenshots` and the `appstore-metadata*.md` files
+- these files and folders: `docs/readme`, `Ari/Ari.icon`, `Ari/Assets.xcassets`, `screenshots`, `appstore-creative`, `docs/appstore-screenshots` and the `appstore-metadata*.md` files
 
 If you distribute a modified version, you must:
 
