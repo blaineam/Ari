@@ -6627,46 +6627,36 @@ struct ChatView: View {
         presentedPrompts = Array(prompts.prefix(4))
     }
     
-    private func modelSupportsVision() -> Bool {
+    /// The model currently selected for `selectedCloudProvider`.
+    private var selectedModelID: String {
         switch selectedCloudProvider {
-        case .openai:
-            // Every current OpenAI catalog model accepts image input
-            return ModelSelectionHelper.openAIModels.contains(selectedOpenAIModel)
-        case .grok:
-            // Every current Grok catalog model accepts image input
-            return ModelSelectionHelper.grokModels.contains(selectedGrokModel)
-        case .anthropic:
-            return true // All Claude 3 and 4 models support vision
-        case .gemini:
-            return true // All Gemini 2.x models support vision
-        case .ollama:
-            return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
-        case .local:
-            // Check if this MLX model is a VLM (has built-in vision support)
-            let mn = selectedLocalModel.lowercased()
-            let isGemma3n = mn.contains("gemma-3n") || mn.contains("gemma3n")
-            let isMLXVLM = mn.contains("-vlm") || mn.contains("vlm-") ||
-                           mn.contains("vl-") || mn.contains("-vl-") ||
-                           mn.contains("smolvlm") || mn.contains("qwen2.5-vl") ||
-                           mn.contains("qwen2-vl") ||
-                           mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
-                           (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
-                           mn.contains("gemma-4") || mn.contains("gemma4") ||
-                           mn.contains("paligemma")
-            if isMLXVLM { return true }
-            // Also check the model registry's isVLM flag
-            if let registryModel = MLXModelRegistry.availableModels.first(where: { $0.name == selectedLocalModel }),
-               registryModel.isVLM { return true }
-            // Legacy llama.cpp vision support
-            guard isLocalVisionEnabled else { return false }
-            return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
-        case .drawThings:
-            return false // Draw Things is for image generation, not vision input
-        case .bedrock:
-            return false
-        case .appleIntelligence:
-            return false // Image input arrives with the OS 27 Foundation Models SDK
+        case .openai: return selectedOpenAIModel
+        case .grok: return selectedGrokModel
+        case .anthropic: return selectedAnthropicModel
+        case .gemini: return selectedGeminiModel
+        case .ollama: return selectedOllamaModel
+        case .local: return selectedLocalModel
+        case .drawThings, .bedrock, .appleIntelligence: return ""
         }
+    }
+
+    /// Whether the composer should offer an image attachment.
+    ///
+    /// Capability lives in `ModelCatalog.supportsImageInput` — the same helper
+    /// every `ModelClients` request builder funnels through — so this gate can
+    /// no longer promise an attachment the network layer would drop.
+    private func modelSupportsVision() -> Bool {
+        if ModelCatalog.supportsImageInput(provider: selectedCloudProvider, modelID: selectedModelID) {
+            return true
+        }
+        // Local models carry runtime capability signals the catalog layer
+        // can't see; widen the catalog's string heuristic with those.
+        guard selectedCloudProvider == .local else { return false }
+        if let registryModel = MLXModelRegistry.availableModels.first(where: { $0.name == selectedLocalModel }),
+           registryModel.isVLM { return true }
+        // Legacy llama.cpp vision support
+        guard isLocalVisionEnabled else { return false }
+        return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
     }
 
     private func setupVoiceManager() {

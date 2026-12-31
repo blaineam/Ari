@@ -302,14 +302,104 @@ final class ModelClientsTests: XCTestCase {
 
     // MARK: - Vision Model Detection Tests
 
+    /// Asserts against `ModelCatalog.supportsImageInput` — the single source of
+    /// truth — rather than against the literal list under test, which is what
+    /// made the previous version of this test tautological.
     func testVisionCapableModels() {
-        let visionModels = [
-            "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+        for model in ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+                      "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-mini", "gpt-5.2", "gpt-5.1"] {
+            XCTAssertTrue(
+                ModelCatalog.supportsImageInput(provider: .openai, modelID: model),
+                "\(model) is a GPT-5 chat model and should accept image input")
+        }
+
+        for model in ["grok-4.3", "grok-4.20-0309-reasoning",
+                      "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"] {
+            XCTAssertTrue(
+                ModelCatalog.supportsImageInput(provider: .grok, modelID: model),
+                "\(model) is a Grok 4 model and should accept image input")
+        }
+
+        // Regression: the composer used to offer an image attachment for this
+        // model while the Grok request builder dropped it, so the user got an
+        // answer that ignored the image with no error.
+        XCTAssertFalse(
+            ModelCatalog.supportsImageInput(provider: .grok, modelID: "grok-build-0.1"),
+            "grok-build-0.1 has no vision support and must not be offered an attachment")
+
+        // Generation models are governed by supportsImageEditing on the
+        // generation path, not by the chat-vision gate.
+        XCTAssertFalse(ModelCatalog.supportsImageInput(provider: .openai, modelID: "gpt-image-2"))
+        XCTAssertFalse(ModelCatalog.supportsImageInput(provider: .gemini, modelID: "veo-3.1-generate-preview"))
+
+        for model in ModelSelectionHelper.anthropicModels {
+            XCTAssertTrue(
+                ModelCatalog.supportsImageInput(provider: .anthropic, modelID: model),
+                "\(model) is multimodal")
+        }
+    }
+
+    /// The mismatch guard: every model the picker can offer is classified by
+    /// exactly one helper, and no shipping chat model is left unclassified.
+    /// A new model added to a catalog without a matching capability prefix
+    /// fails here instead of silently dropping the user's attachment.
+    func testEveryCatalogModelIsClassified() {
+        let catalog: [(ModelProvider, [String])] = [
+            (.openai, ModelSelectionHelper.openAIModels),
+            (.grok, ModelSelectionHelper.grokModels),
+            (.anthropic, ModelSelectionHelper.anthropicModels),
+            (.gemini, ModelSelectionHelper.geminiModels),
         ]
 
-        for model in visionModels {
-            XCTAssertTrue(visionModels.contains(model), "\(model) should be in vision capable list")
+        for (provider, models) in catalog {
+            for model in models {
+                let acceptsChatImages = ModelCatalog.supportsImageInput(provider: provider, modelID: model)
+                let isGeneration = ModelCatalog.isImageGenerationModel(provider: provider, modelID: model)
+
+                XCTAssertFalse(
+                    acceptsChatImages && isGeneration,
+                    "\(provider.rawValue)/\(model) is classified as both a chat-vision and a generation model")
+
+                // Video-generation models are chat models in neither sense.
+                // ModelCatalog has no video predicate to defer to (ChatView
+                // and DevicePickerSheet each carry their own copy), so this
+                // mirrors ChatView.isVideoGenerationRequest.
+                let isVideoGeneration = (provider == .grok && model.hasPrefix("grok-imagine-video"))
+                    || (provider == .gemini && model.hasPrefix("veo-"))
+                    || (provider == .openai && ["sora-2", "sora-2-pro"].contains(model))
+
+                // grok-build-0.1 is the one deliberate gap: a chat model with
+                // neither vision nor generation support.
+                if !acceptsChatImages && !isGeneration && !isVideoGeneration {
+                    XCTAssertEqual(
+                        model, "grok-build-0.1",
+                        "\(provider.rawValue)/\(model) is unclassified — add a capability prefix for it in ModelCatalog")
+                }
+            }
         }
+    }
+
+    /// `sendableImages` is the funnel every request builder uses; it must
+    /// return the attachments untouched for a vision model and drop them for
+    /// a non-vision one. The drop path is intentionally not exercised here:
+    /// it trips `assertionFailure`, which traps under a Debug test run. The
+    /// UI gate reading the same helper is what keeps that path unreachable,
+    /// and `testEveryCatalogModelIsClassified` is what guards the pairing.
+    func testSendableImagesGatesOnCapability() {
+        let images = [Data([0x01]), Data([0x02])]
+
+        XCTAssertEqual(
+            ModelCatalog.sendableImages(images, provider: .grok, modelID: "grok-4.3"),
+            images,
+            "a vision model should receive every attached image")
+
+        XCTAssertTrue(
+            ModelCatalog.sendableImages(images, provider: .anthropic, modelID: "claude-sonnet-5").count == 2)
+
+        XCTAssertEqual(
+            ModelCatalog.sendableImages([], provider: .grok, modelID: "grok-4.3"),
+            [],
+            "no attachments in, none out")
     }
 
     func testGPT5FamilyModels() {

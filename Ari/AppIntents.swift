@@ -292,6 +292,93 @@ enum ModelCatalog {
         return (provider, modelID)
     }
 
+    /// True when the model accepts image input on the **chat** path — i.e. a
+    /// vision/multimodal model you can attach a photo to and ask about.
+    ///
+    /// This is the single source of truth for that question. The composer's
+    /// attach-image affordance and every request builder in `ModelClients`
+    /// read it, so the UI can never offer an attachment that the request
+    /// builder would then silently drop.
+    ///
+    /// Deliberately distinct from `supportsImageEditing`, which covers the
+    /// image *generation* path (`gpt-image-2`, `grok-imagine-image`, …). Those
+    /// models never reach the chat builders under their own ID — `Bot`
+    /// substitutes a chat model first (`Bot.swift:519`/`538`/`575`) — so they
+    /// are not chat-vision models and are excluded here.
+    static func supportsImageInput(provider: ModelProvider, modelID: String) -> Bool {
+        switch provider {
+        case .openai:
+            // The whole shipping chat catalog is the GPT-5 family, all of
+            // which accept image input.
+            return modelID.hasPrefix("gpt-5")
+        case .grok:
+            // Grok 4.x reasons over images. `grok-build-0.1` is a code-gen
+            // model with no vision support — offering the attachment for it
+            // is what produced silently-dropped images.
+            return modelID.hasPrefix("grok-4")
+        case .anthropic:
+            // Every Claude model in the catalog is multimodal.
+            return modelID.hasPrefix("claude-")
+        case .gemini:
+            // Gemini chat models are multimodal, but the `gemini-*-image`
+            // variants are generation models that share the prefix, so defer
+            // to the generation predicate to exclude them. `veo-*` (video) and
+            // `imagen-*` fail the prefix check outright.
+            return modelID.hasPrefix("gemini-")
+                && !isImageGenerationModel(provider: .gemini, modelID: modelID)
+        case .ollama:
+            // Capability depends on whichever model the user pulled, which we
+            // cannot know from the ID alone. Stay permissive and let the
+            // server reject it, matching long-standing behaviour.
+            return true
+        case .local:
+            // Pure-string VLM heuristic. ChatView widens this with the MLX
+            // registry's `isVLM` flag and the llama.cpp multimodal manager,
+            // neither of which is reachable from the catalog layer.
+            let mn = modelID.lowercased()
+            let isGemma3n = mn.contains("gemma-3n") || mn.contains("gemma3n")
+            return mn.contains("-vlm") || mn.contains("vlm-") ||
+                   mn.contains("vl-") || mn.contains("-vl-") ||
+                   mn.contains("smolvlm") || mn.contains("qwen2.5-vl") ||
+                   mn.contains("qwen2-vl") ||
+                   mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
+                   (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
+                   mn.contains("gemma-4") || mn.contains("gemma4") ||
+                   mn.contains("paligemma")
+        case .drawThings:
+            return false // Generation only; input images go via supportsImageEditing.
+        case .bedrock:
+            return false
+        case .appleIntelligence:
+            return false // Image input arrives with the OS 27 Foundation Models SDK.
+        }
+    }
+
+    /// The images that may actually be sent to `modelID`, given what the user
+    /// attached. Returns `[]` when the model has no chat-vision support.
+    ///
+    /// Request builders call this instead of writing their own capability
+    /// check, so there is no per-call-site predicate left to drift out of sync
+    /// with `supportsImageInput`. A non-empty input reduced to `[]` here means
+    /// the UI gate and this helper disagreed — that should be unreachable, so
+    /// it trips an assertion in debug and is logged in release rather than
+    /// failing silently the way the old hardcoded arrays did.
+    static func sendableImages(
+        _ images: [Data],
+        provider: ModelProvider,
+        modelID: String
+    ) -> [Data] {
+        guard !images.isEmpty else { return [] }
+        guard supportsImageInput(provider: provider, modelID: modelID) else {
+            assertionFailure(
+                "Dropped \(images.count) image(s) for \(provider.rawValue)/\(modelID): the composer offered an attachment for a model without chat-vision support."
+            )
+            print("⚠️ Dropping \(images.count) image(s): \(provider.rawValue)/\(modelID) has no chat-vision support")
+            return []
+        }
+        return images
+    }
+
     /// True when the model generates images rather than chat text.
     static func isImageGenerationModel(provider: ModelProvider, modelID: String) -> Bool {
         switch provider {

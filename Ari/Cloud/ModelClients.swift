@@ -273,10 +273,12 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .openai, modelID: model
+        )
 
-        if !imagesToProcess.isEmpty &&
-           (model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")) {
+        if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -381,7 +383,7 @@ extension CloudModelClient {
             ["role": "system", "content": systemContent]
         ]
 
-        let visionCapableForHistory = model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")
+        let visionCapableForHistory = ModelCatalog.supportsImageInput(provider: .openai, modelID: model)
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             // Re-emit historical user-turn images as image_url content blocks
@@ -402,9 +404,12 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .openai, modelID: model
+        )
 
-        if !imagesToProcess.isEmpty && visionCapableForHistory {
+        if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -558,7 +563,10 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .openai, modelID: model
+        )
 
         if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "input_text", "text": prompt]]
@@ -657,7 +665,10 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .openai, modelID: model
+        )
 
         if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "input_text", "text": prompt]]
@@ -837,7 +848,10 @@ extension CloudModelClient {
         }
         
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .anthropic, modelID: model
+        )
 
         if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
@@ -941,7 +955,10 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .anthropic, modelID: model
+        )
 
         if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
@@ -1105,10 +1122,12 @@ extension CloudModelClient {
         }
         
         // Add current prompt with optional images for vision models
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .grok, modelID: model
+        )
 
-        if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+        if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1181,10 +1200,12 @@ extension CloudModelClient {
         }
 
         // Add current prompt with optional images for vision models
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .grok, modelID: model
+        )
 
-        if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+        if !imagesToProcess.isEmpty {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1327,7 +1348,10 @@ extension CloudModelClient {
         }
 
         // Add current user message with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .gemini, modelID: model
+        )
 
         var userParts: [[String: Any]] = [["text": prompt]]
 
@@ -1438,7 +1462,10 @@ extension CloudModelClient {
         }
 
         // Add current user message with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .gemini, modelID: model
+        )
 
         var userParts: [[String: Any]] = [["text": prompt]]
 
@@ -1648,7 +1675,10 @@ extension CloudModelClient {
         }
 
         // Add current user message with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .ollama, modelID: model
+        )
 
         var userMessage: [String: Any] = ["role": "user", "content": prompt]
 
@@ -1726,7 +1756,10 @@ extension CloudModelClient {
         }
 
         // Add current user message with optional images
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .ollama, modelID: model
+        )
 
         var userMessage: [String: Any] = ["role": "user", "content": prompt]
 
@@ -1858,7 +1891,10 @@ extension CloudModelClient {
         }
 
         // Add images as base64-encoded strings if provided
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .ollama, modelID: model
+        )
         if !imagesToProcess.isEmpty {
             let base64Images = imagesToProcess.map { $0.base64EncodedString() }
             requestBody["images"] = base64Images
@@ -1962,7 +1998,10 @@ extension CloudModelClient {
         ]
 
         // Add images as base64-encoded strings if provided
-        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        let imagesToProcess = ModelCatalog.sendableImages(
+            imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray,
+            provider: .ollama, modelID: model
+        )
         if !imagesToProcess.isEmpty {
             let base64Images = imagesToProcess.map { $0.base64EncodedString() }
             requestBody["images"] = base64Images
