@@ -762,6 +762,8 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         // browser_open calls waitForPageLoad() straight after load(), and a flag that is
         // still false makes it return before the navigation has even started.
         isLoading = true
+        // The last page's title says nothing about this one, should this one be slow to arrive.
+        pageTitle = ""
         activeNavigation = webView.load(URLRequest(url: url))
         currentURL = url.absoluteString
         return true

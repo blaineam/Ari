@@ -164,8 +164,9 @@ enum ModelStorage {
                         break
                     }
                     let relinked = newTarget != absolute
-                    // Never point a link at a snapshot that did not make it across.
-                    if relinked && !fm.fileExists(atPath: newTarget) { report.leftInPlace.append(entry.path); continue }
+                    // Never point a link at a snapshot that did not make it across: one still at the old place was held
+                    // back (a different download may already sit under its name in the new one).
+                    if relinked && (fm.fileExists(atPath: absolute) || !fm.fileExists(atPath: newTarget)) { report.leftInPlace.append(entry.path); continue }
                     // Anything already at the destination (even a dangling link) is only replaced
                     // when it is itself a symlink, never a real folder.
                     if (try? fm.destinationOfSymbolicLink(atPath: dest.path)) != nil {

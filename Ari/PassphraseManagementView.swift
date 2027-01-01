@@ -23,6 +23,8 @@ struct PassphraseManagementView: View {
     @State private var showRestoreAlert = false
     @State private var passphraseToRestore: PassphraseManager.PassphraseEntry?
     @State private var isUnlocked = false
+    /// The device's own lock. A test passes its answer in.
+    var authenticate: @MainActor () async -> Bool = { await BiometricAuthManager.shared.authenticateIfPossible() }
 
     var body: some View {
         NavigationStack {
@@ -51,7 +53,7 @@ struct PassphraseManagementView: View {
 
     private func unlock() async {
         guard !isUnlocked else { return }
-        isUnlocked = await BiometricAuthManager.shared.authenticateIfPossible()
+        isUnlocked = await authenticate()
     }
 
     private var management: some View {

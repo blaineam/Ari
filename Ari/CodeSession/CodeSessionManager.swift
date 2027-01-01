@@ -6773,7 +6773,8 @@ class CodeSessionManager: ObservableObject {
         // model ends up describing visuals that aren't actually there.
         // `waitForPageLoad` is @MainActor + async; awaiting it directly
         // hops to the main actor for the property reads.
-        await agentBrowser.waitForPageLoad()
+        // The first page of a session can take longer than the usual four seconds while WebKit starts.
+        await agentBrowser.waitForPageLoad(timeoutSeconds: 15)
         let title = await MainActor.run { agentBrowser.pageTitle }
         return "Loaded \(trimmed)" + (title.isEmpty ? "" : " — title: \(title)")
     }

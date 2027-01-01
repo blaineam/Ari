@@ -389,7 +389,7 @@ struct ConversationModeContent: View {
                 BulletPoint(text: "Only the transcribed text is sent to the AI model")
             }
 
-            InfoBox(text: "Speech recognition and TTS use Apple's on-device frameworks (Speech and AVSpeechSynthesizer), ensuring your voice never leaves your device.")
+            InfoBox(text: "Ari speaks on your device. It also listens on your device wherever Apple offers that for your language; where Apple doesn't, Apple's servers turn your speech into text. In Fortress Mode, Ari only ever listens on the device.")
 
             Divider()
 

@@ -243,8 +243,17 @@ final class ShellSettingsHostingTests: XCTestCase {
 
     func testPassphraseManagementViewRenders() async throws {
         TestEncryptionKey.ensure()
-        let hosted = try await render(PassphraseManagementView())
+        let hosted = try await render(PassphraseManagementView(authenticate: { true }))
         defer { hosted.tearDown() }
         XCTAssertGreaterThan(hosted.contentExtent, 100)
+    }
+
+    func testPassphraseManagementStaysLockedUntilTheDeviceAnswers() async throws {
+        TestEncryptionKey.ensure()
+        let locked = try await render(PassphraseManagementView(authenticate: { false }))
+        defer { locked.tearDown() }
+        let open = try await render(PassphraseManagementView(authenticate: { true }))
+        defer { open.tearDown() }
+        XCTAssertLessThan(locked.contentExtent, open.contentExtent, "a refused unlock shows none of the passphrases")
     }
 }

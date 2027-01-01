@@ -3,6 +3,7 @@ Ari Changelog
 
 7.6.2
 --------------------
+* Small fixes to settings, downloaded models, the built-in browser and the privacy manifest.
 * A gem button at the top of the main screen opens the plans; once you own one it becomes a quiet outline. The plans screen no longer waits forever when the App Store is slow.
 * Security and reliability improvements.
 * The passphrase settings screen is fixed.

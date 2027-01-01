@@ -538,6 +538,10 @@
 		CV00000100000011WSPKR0T1 /* WatchSpeaker.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
 		CV00000100000011WCHAT0T1 /* WatchChatView.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = WA00000200000001WCHAT001 /* WatchChatView.swift */; };
 		CV00000100000011PHEDT0T1 /* PhotoEditingViewController.swift in Sources (AriTests) */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
+		7346C251D4E11050E4EB37F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4E1DBBE6A3AAA4A4AAB9A8A5 /* PrivacyInfo.xcprivacy */; };
+		7B3C39400D0DF2F18018D7FA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B981A18A47F2EEF5B4ED9A60 /* PrivacyInfo.xcprivacy */; };
+		5E4DA6FFC26E43EA40381253 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D6C55F319EE2D7051D20A158 /* PrivacyInfo.xcprivacy */; };
+		A766982BD8AC8A784D4C30BC /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 8C9AB5EBC26A476DB5406485 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -886,6 +890,10 @@
 		WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelayProtocol.swift; sourceTree = "<group>"; };
 		WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchRelay.swift; sourceTree = "<group>"; };
 		WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenReplyEngine.swift; sourceTree = "<group>"; };
+		4E1DBBE6A3AAA4A4AAB9A8A5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B981A18A47F2EEF5B4ED9A60 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D6C55F319EE2D7051D20A158 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		8C9AB5EBC26A476DB5406485 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -1390,6 +1398,7 @@
 				CT00000000000000000001 /* AriControls.swift */,
 				CT00000000000000000021 /* LookControlIntent.swift */,
 				CT00000000000000000002 /* Info.plist */,
+				D6C55F319EE2D7051D20A158 /* PrivacyInfo.xcprivacy */,
 			);
 			path = AriControls;
 			sourceTree = "<group>";
@@ -1400,6 +1409,7 @@
 				PE00000000000000000001 /* PhotoEditingViewController.swift */,
 				PE00000000000000000004 /* Info.plist */,
 				PE00000000000000000005 /* AriPhotoEditor.entitlements */,
+				8C9AB5EBC26A476DB5406485 /* PrivacyInfo.xcprivacy */,
 			);
 			path = AriPhotoEditor;
 			sourceTree = "<group>";
@@ -1413,6 +1423,7 @@
 				WA00000400000001WSPKR001 /* WatchSpeaker.swift */,
 				WA00000500000001WASSET01 /* Assets.xcassets */,
 				0DA110CC2BB28950009D69BC /* Localizable.xcstrings */,
+				4E1DBBE6A3AAA4A4AAB9A8A5 /* PrivacyInfo.xcprivacy */,
 			);
 			path = AriWatch;
 			sourceTree = "<group>";
@@ -1423,6 +1434,7 @@
 				WG00000100000001WWIDG001 /* AriWatchWidget.swift */,
 				WG00000200000001WINFO001 /* Info.plist */,
 				0DA110CD2BB28950009D69BD /* Localizable.xcstrings */,
+				B981A18A47F2EEF5B4ED9A60 /* PrivacyInfo.xcprivacy */,
 			);
 			path = AriWatchWidget;
 			sourceTree = "<group>";
@@ -1587,6 +1599,7 @@
 			buildPhases = (
 				CTSOURCES00000000000001 /* Sources */,
 				CTFRAMEWK00000000000001 /* Frameworks */,
+				D9476C6A5DE9365C5B435BCF /* Resources */,
 			);
 			buildRules = (
 			);
@@ -1735,6 +1748,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				PERESXCSTRINGS00000000001 /* Localizable.xcstrings in Resources */,
+				A766982BD8AC8A784D4C30BC /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1807,6 +1821,7 @@
 				WA00000500000011WASSET02 /* Assets.xcassets in Resources */,
 				WA00000600000011WICON002 /* Ari.icon in Resources */,
 				0DA110CA2BB28950009D69BA /* Localizable.xcstrings in Resources */,
+				7346C251D4E11050E4EB37F2 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1815,6 +1830,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				0DA110CB2BB28950009D69BB /* Localizable.xcstrings in Resources */,
+				7B3C39400D0DF2F18018D7FA /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D9476C6A5DE9365C5B435BCF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E4DA6FFC26E43EA40381253 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
