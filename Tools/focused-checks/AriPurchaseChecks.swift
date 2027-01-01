@@ -63,6 +63,8 @@ final class AriStoreKitPrimeTests: XCTestCase {
 private struct LocalStoreKit {
     private let session: NSObject
     init(path: String) throws {
+        // A missing file still gives a session object, and its purchases then go to the sandbox and ask for a sign-in.
+        _ = try XCTUnwrap(FileManager.default.contents(atPath: path), "no StoreKit file at " + path)
         // The install name, which the simulator resolves inside its own runtime; a test run also has that folder on its
         // framework path.
         if dlopen("/Developer/Library/Frameworks/StoreKitTest.framework/StoreKitTest", RTLD_NOW) == nil {
