@@ -1,0 +1,26 @@
+{
+  "app": "Ari",
+  "prepare": ".github/ci/prepare.sh",
+  "simulators": [
+    {"os": "iOS", "type": "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro", "name": "iPhone 17 Pro"}
+  ],
+  "builds": {
+    "ios": {"suite": "unit", "timeout": 120},
+    "mac-direct": {"suite": "direct-build", "timeout": 120},
+    "mac-store": {"suite": "mac-build", "timeout": 120}
+  },
+  "lint": "no check that only reads files yet",
+  "unit": [
+    {"name": "iphone", "suites": ["unit"], "build": "ios", "timeout": 120}
+  ],
+  "qa": "nothing beyond the unit tests, which also hold the migrations and the coverage floor",
+  "e2e": [
+    {"name": "iphone", "suites": ["ui"], "build": "ios", "timeout": 150}
+  ],
+  "cross-device": "its devices meet through iCloud, which a test machine can't sign in to; the sync and relay rules are in the unit tests",
+  "changes": [
+    {"paths": ["*.md", "LICENSE", "docs/**", "appstore-creative/**", "AppStore/**", "screenshots/**", ".local-ci.conf", ".local-screenshots.conf", "knox.config.mjs", ".github/workflows/semgrep.yml", ".github/dependabot.yml"], "jobs": []},
+    {"paths": ["AriUITests/**"], "jobs": ["e2e/*"]},
+    {"paths": ["AriTests/**"], "jobs": ["unit/*"]}
+  ]
+}

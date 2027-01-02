@@ -77,6 +77,8 @@ const TRUST_PLUGINS = ['-skipMacroValidation', '-skipPackagePluginValidation'];
 
 export default {
   name: 'Ari',
+  // GitHub's Macs run the same suites (.github/pipeline.json); `soren pull` brings the results to the QA page.
+  github: { repo: 'blaineam/Ari', workflow: 'pipeline.yml' },
   root: fileURLToPath(new URL('.', import.meta.url)),
 
   suites: {
